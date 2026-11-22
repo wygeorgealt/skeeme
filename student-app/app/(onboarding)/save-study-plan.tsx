@@ -1,14 +1,24 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
     Platform,
+    Pressable,
     ScrollView,
     StyleSheet,
     TouchableOpacity,
     View,
     useWindowDimensions,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import Animated, {
+    useAnimatedStyle,
+    useReducedMotion,
+    useSharedValue,
+    withDelay,
+    withSequence,
+    withSpring,
+    withTiming,
+} from 'react-native-reanimated';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ArrowLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +26,8 @@ import { Text } from '@/components/ui/Text';
 import StudyGlowMascot from '@/components/StudyGlowMascot';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import AppleSignInButton from '@/components/AppleSignInButton';
+import { haptics } from '@/lib/haptics';
+import { skeemy } from '@/lib/skeemyController';
 import {
     exchangeGoogleAccessToken,
     getSocialAuthErrorMessage,
@@ -60,6 +72,177 @@ export default function SaveStudyPlanScreen() {
     const canUpgradeNow = isGuestUpgrade || Boolean(answers);
     const [loadingProvider, setLoadingProvider] = useState<Provider | null>(null);
     const [errorMessage, setErrorMessage] = useState('');
+    const [emailPressed, setEmailPressed] = useState(false);
+    const reduceMotion = useReducedMotion();
+
+    // Welcome-style staggered entrance shared values (matches auth-select.tsx)
+    const mascotY = useSharedValue(reduceMotion ? 0 : -180);
+    const mascotScale = useSharedValue(reduceMotion ? 1 : 0.84);
+    const mascotOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const headlineY = useSharedValue(reduceMotion ? 0 : 26);
+    const headlineRotate = useSharedValue(reduceMotion ? 0 : -4.5);
+    const headlineScaleX = useSharedValue(reduceMotion ? 1 : 0.86);
+    const headlineScaleY = useSharedValue(reduceMotion ? 1 : 1.14);
+    const headlineOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const subtitleY = useSharedValue(reduceMotion ? 0 : 22);
+    const subtitleOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const actionsY = useSharedValue(reduceMotion ? 0 : 34);
+    const actionsScale = useSharedValue(reduceMotion ? 1 : 0.94);
+    const actionsOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const legalY = useSharedValue(reduceMotion ? 0 : 18);
+    const legalOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const runEntrance = useCallback(() => {
+        if (reduceMotion) {
+            mascotY.value = 0;
+            mascotScale.value = 1;
+            mascotOpacity.value = 1;
+            headlineY.value = 0;
+            headlineRotate.value = 0;
+            headlineScaleX.value = 1;
+            headlineScaleY.value = 1;
+            headlineOpacity.value = 1;
+            subtitleY.value = 0;
+            subtitleOpacity.value = 1;
+            actionsY.value = 0;
+            actionsScale.value = 1;
+            actionsOpacity.value = 1;
+            legalY.value = 0;
+            legalOpacity.value = 1;
+            return;
+        }
+
+        mascotY.value = -180;
+        mascotScale.value = 0.84;
+        mascotOpacity.value = 0;
+
+        headlineY.value = 26;
+        headlineRotate.value = -4.5;
+        headlineScaleX.value = 0.86;
+        headlineScaleY.value = 1.14;
+        headlineOpacity.value = 0;
+
+        subtitleY.value = 22;
+        subtitleOpacity.value = 0;
+
+        actionsY.value = 34;
+        actionsScale.value = 0.94;
+        actionsOpacity.value = 0;
+
+        legalY.value = 18;
+        legalOpacity.value = 0;
+
+        // 1. Mascot top-drop with lively spring bounce
+        mascotOpacity.value = withTiming(1, { duration: 220 });
+        mascotY.value = withSpring(0, { damping: 12, stiffness: 155, mass: 0.9 });
+        mascotScale.value = withSequence(
+            withTiming(1.04, { duration: 260 }),
+            withSpring(1, { damping: 12, stiffness: 180 }),
+        );
+
+        // 2. Headline unfurl/wrinkle snap-in
+        headlineOpacity.value = withDelay(120, withTiming(1, { duration: 180 }));
+        headlineY.value = withDelay(120, withSpring(0, { damping: 14, stiffness: 190 }));
+        headlineRotate.value = withDelay(
+            120,
+            withSequence(
+                withTiming(2, { duration: 130 }),
+                withTiming(-0.8, { duration: 110 }),
+                withSpring(0, { damping: 14, stiffness: 220 }),
+            ),
+        );
+        headlineScaleX.value = withDelay(
+            120,
+            withSequence(
+                withTiming(1.06, { duration: 130 }),
+                withTiming(0.97, { duration: 110 }),
+                withSpring(1, { damping: 14, stiffness: 220 }),
+            ),
+        );
+        headlineScaleY.value = withDelay(
+            120,
+            withSequence(
+                withTiming(0.94, { duration: 130 }),
+                withTiming(1.02, { duration: 110 }),
+                withSpring(1, { damping: 14, stiffness: 220 }),
+            ),
+        );
+
+        // 3. Subtitle spring-in
+        subtitleOpacity.value = withDelay(220, withTiming(1, { duration: 200 }));
+        subtitleY.value = withDelay(220, withSpring(0, { damping: 15, stiffness: 190 }));
+
+        // 4. Auth buttons spring up
+        actionsOpacity.value = withDelay(320, withTiming(1, { duration: 220 }));
+        actionsY.value = withDelay(320, withSpring(0, { damping: 15, stiffness: 190 }));
+        actionsScale.value = withDelay(320, withSpring(1, { damping: 14, stiffness: 190 }));
+
+        // 5. Legal copy settles last
+        legalOpacity.value = withDelay(420, withTiming(1, { duration: 220 }));
+        legalY.value = withDelay(420, withSpring(0, { damping: 16, stiffness: 190 }));
+    }, [
+        reduceMotion,
+        mascotY,
+        mascotScale,
+        mascotOpacity,
+        headlineY,
+        headlineRotate,
+        headlineScaleX,
+        headlineScaleY,
+        headlineOpacity,
+        subtitleY,
+        subtitleOpacity,
+        actionsY,
+        actionsScale,
+        actionsOpacity,
+        legalY,
+        legalOpacity,
+    ]);
+
+    useFocusEffect(
+        useCallback(() => {
+            runEntrance();
+            return () => {
+                // Prevent save-study-plan's autoRead ('reading') pose from leaking onto Home
+                skeemy.idle();
+            };
+        }, [runEntrance]),
+    );
+
+    const mascotAnimStyle = useAnimatedStyle(() => ({
+        opacity: mascotOpacity.value,
+        transform: [{ translateY: mascotY.value }, { scale: mascotScale.value }],
+    }));
+
+    const headlineAnimStyle = useAnimatedStyle(() => ({
+        opacity: headlineOpacity.value,
+        transform: [
+            { translateY: headlineY.value },
+            { rotateZ: `${headlineRotate.value}deg` },
+            { scaleX: headlineScaleX.value },
+            { scaleY: headlineScaleY.value },
+        ],
+    }));
+
+    const subtitleAnimStyle = useAnimatedStyle(() => ({
+        opacity: subtitleOpacity.value,
+        transform: [{ translateY: subtitleY.value }],
+    }));
+
+    const actionsAnimStyle = useAnimatedStyle(() => ({
+        opacity: actionsOpacity.value,
+        transform: [{ translateY: actionsY.value }, { scale: actionsScale.value }],
+    }));
+
+    const legalAnimStyle = useAnimatedStyle(() => ({
+        opacity: legalOpacity.value,
+        transform: [{ translateY: legalY.value }],
+    }));
+
     const contentWidth = Math.max(0, Math.min(width - 48, 480));
     const mascotSize = Math.min(
         210,
@@ -208,50 +391,56 @@ export default function SaveStudyPlanScreen() {
                 <View style={[styles.content, { width: contentWidth }]}>
                     <View style={styles.hero}>
                         {/* 3D floor with papers lying flat around & under Skeemy */}
-                        <View style={[styles.mascotStage, { width: mascotSize, height: mascotSize }]}>
-                            <ScatteredStudyFloor mascotSize={mascotSize} />
-                            <View style={{ transform: [{ translateY: -16 }] }}>
-                                <StudyGlowMascot size={mascotSize} />
+                        <Animated.View style={mascotAnimStyle}>
+                            <View style={[styles.mascotStage, { width: mascotSize, height: mascotSize }]}>
+                                <ScatteredStudyFloor mascotSize={mascotSize} />
+                                <View style={{ transform: [{ translateY: -16 }] }}>
+                                    <StudyGlowMascot size={mascotSize} />
+                                </View>
+                                <ScatteredStudyFloorFront mascotSize={mascotSize} />
                             </View>
-                            <ScatteredStudyFloorFront mascotSize={mascotSize} />
-                        </View>
+                        </Animated.View>
 
-                        <View
-                            style={styles.headline}
-                            accessible
-                            accessibilityRole="header"
-                            accessibilityLabel={
-                                isHardLimit
-                                    ? 'Keep your spark going'
+                        <Animated.View style={headlineAnimStyle}>
+                            <View
+                                style={styles.headline}
+                                accessible
+                                accessibilityRole="header"
+                                accessibilityLabel={
+                                    isHardLimit
+                                        ? 'Keep your spark going'
+                                        : isGuestUpgrade
+                                          ? 'Save your progress'
+                                          : 'Save your study plan'
+                                }
+                            >
+                                <Text style={styles.title}>
+                                    {isHardLimit ? (
+                                        <>
+                                            Keep your <Text style={styles.titleBold}>spark going</Text>
+                                        </>
+                                    ) : isGuestUpgrade ? (
+                                        <>
+                                            Save your <Text style={styles.titleBold}>progress</Text>
+                                        </>
+                                    ) : (
+                                        <>
+                                            Save your <Text style={styles.titleBold}>study plan</Text>
+                                        </>
+                                    )}
+                                </Text>
+                            </View>
+                        </Animated.View>
+
+                        <Animated.View style={subtitleAnimStyle}>
+                            <Text style={styles.subtitle}>
+                                {isHardLimit
+                                    ? 'Create a free account to keep your note, study results, and unlock daily quizzes, summaries & flashcards.'
                                     : isGuestUpgrade
-                                      ? 'Save your spark'
-                                      : 'Save your study plan'
-                            }
-                        >
-                            <Text style={styles.title}>
-                                {isHardLimit ? (
-                                    <>
-                                        Keep your <Text style={styles.titleBold}>spark going</Text>
-                                    </>
-                                ) : isGuestUpgrade ? (
-                                    <>
-                                        Save your <Text style={styles.titleBold}>progress</Text>
-                                    </>
-                                ) : (
-                                    <>
-                                        Save your <Text style={styles.titleBold}>study plan</Text>
-                                    </>
-                                )}
+                                      ? 'Everything you just created stays with you. Create a free account so your notes and progress never get lost.'
+                                      : 'Your notes, revisions, and rhythm stay synced wherever you go. Pick up right where you left off.'}
                             </Text>
-                        </View>
-
-                        <Text style={styles.subtitle}>
-                            {isHardLimit
-                                ? 'Create a free account to keep your note, study results, and unlock daily quizzes, summaries & flashcards.'
-                                : isGuestUpgrade
-                                  ? 'Everything you just created stays with you. Create a free account so your notes and progress never get lost.'
-                                  : 'Your notes, revisions, and rhythm stay synced wherever you go. Pick up right where you left off.'}
-                        </Text>
+                        </Animated.View>
                     </View>
 
                     <View style={styles.actions}>
@@ -272,74 +461,75 @@ export default function SaveStudyPlanScreen() {
                             </Text>
                         ) : null}
 
-                        <View style={styles.providers}>
-                            {Platform.OS === 'ios' ? (
-                                loadingProvider === 'apple' ? (
-                                    <View style={styles.appleLoading}>
-                                        <ActivityIndicator color="#000000" />
-                                        <Text style={styles.appleLoadingLabel}>
-                                            Connecting to Apple…
-                                        </Text>
-                                    </View>
-                                ) : (
-                                    <AppleSignInButton
-                                        dark={true}
-                                        disabled={!canUpgradeNow || loadingProvider !== null}
-                                        onPress={() => void handleNativeSignIn('apple')}
-                                    />
-                                )
-                            ) : null}
-                            {googleButton}
-
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                activeOpacity={0.8}
-                                disabled={loadingProvider !== null}
-                                onPress={() => router.push('/signup' as any)}
-                                style={styles.emailCtaButton}
-                            >
-                                <Text style={styles.emailCtaText}>Continue with Email</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                activeOpacity={0.75}
-                                disabled={loadingProvider !== null}
-                                onPress={() =>
-                                    router.push(
-                                        (isGuestUpgrade
-                                            ? '/login'
-                                            : '/login?saveStudyPlan=true') as any,
+                        <Animated.View style={actionsAnimStyle}>
+                            <View style={styles.providers}>
+                                {Platform.OS === 'ios' ? (
+                                    loadingProvider === 'apple' ? (
+                                        <View style={styles.appleLoading}>
+                                            <ActivityIndicator color="#000000" />
+                                            <Text style={styles.appleLoadingLabel}>
+                                                Connecting to Apple…
+                                            </Text>
+                                        </View>
+                                    ) : (
+                                        <AppleSignInButton
+                                            dark={true}
+                                            disabled={!canUpgradeNow || loadingProvider !== null}
+                                            onPress={() => void handleNativeSignIn('apple')}
+                                        />
                                     )
-                                }
-                                style={styles.loginLinkWrap}
-                            >
-                                <Text style={styles.loginLinkText}>
-                                    Already have an account?{' '}
-                                    <Text style={styles.loginLinkBold}>Log in</Text>
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
+                                ) : null}
+                                {googleButton}
 
-                        <Text style={styles.legal}>
-                            By continuing, you agree to our{' '}
-                            <Text
-                                accessibilityRole="link"
-                                onPress={() => openLegalLink(TERMS_URL)}
-                                style={styles.legalLink}
-                            >
-                                Terms of Service
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Continue with Email"
+                                    disabled={loadingProvider !== null}
+                                    onPressIn={() => setEmailPressed(true)}
+                                    onPressOut={() => setEmailPressed(false)}
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        router.push('/signup' as any);
+                                    }}
+                                    style={styles.emailCapsulePressable}
+                                >
+                                    <View style={styles.emailCapsuleBase}>
+                                        <View
+                                            style={[
+                                                styles.emailCapsuleFace,
+                                                emailPressed && styles.emailCapsuleFacePressed,
+                                            ]}
+                                        >
+                                            <Text style={styles.emailCapsuleText}>
+                                                Continue with Email
+                                            </Text>
+                                        </View>
+                                    </View>
+                                </Pressable>
+                            </View>
+                        </Animated.View>
+
+                        <Animated.View style={legalAnimStyle}>
+                            <Text style={styles.legal}>
+                                By continuing, you agree to our{' '}
+                                <Text
+                                    accessibilityRole="link"
+                                    onPress={() => openLegalLink(TERMS_URL)}
+                                    style={styles.legalLink}
+                                >
+                                    Terms of Service
+                                </Text>
+                                {' '}and confirm you&apos;ve read our{' '}
+                                <Text
+                                    accessibilityRole="link"
+                                    onPress={() => openLegalLink(PRIVACY_URL)}
+                                    style={styles.legalLink}
+                                >
+                                    Privacy Policy
+                                </Text>
+                                .
                             </Text>
-                            {' '}and confirm you&apos;ve read our{' '}
-                            <Text
-                                accessibilityRole="link"
-                                onPress={() => openLegalLink(PRIVACY_URL)}
-                                style={styles.legalLink}
-                            >
-                                Privacy Policy
-                            </Text>
-                            .
-                        </Text>
+                        </Animated.View>
                     </View>
                 </View>
             </ScrollView>
@@ -709,36 +899,41 @@ const styles = StyleSheet.create({
         borderRightColor: '#CBD5E1',
         borderBottomLeftRadius: 2,
     },
-    emailCtaButton: {
+    emailCapsulePressable: {
+        width: '100%',
+    },
+    emailCapsuleBase: {
+        width: '100%',
+        backgroundColor: '#C99E00',
+        borderRadius: 30,
+        borderCurve: 'continuous',
+        paddingBottom: 5,
+        shadowColor: '#002255',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.28,
+        shadowRadius: 14,
+        elevation: 6,
+    },
+    emailCapsuleFace: {
         width: '100%',
         height: 54,
         borderRadius: 27,
         borderCurve: 'continuous',
-        backgroundColor: 'rgba(255, 255, 255, 0.14)',
+        backgroundColor: '#FFDF00',
         borderWidth: 1.5,
-        borderColor: 'rgba(255, 223, 0, 0.72)',
+        borderColor: '#E5B800',
         alignItems: 'center',
         justifyContent: 'center',
+        paddingHorizontal: 28,
     },
-    emailCtaText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        color: '#FFDF00',
+    emailCapsuleFacePressed: {
+        transform: [{ translateY: 3.5 }],
     },
-    loginLinkWrap: {
-        minHeight: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 4,
-    },
-    loginLinkText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14,
-        color: 'rgba(255, 223, 0, 0.88)',
-    },
-    loginLinkBold: {
-        fontFamily: 'Allo-Bold',
-        color: '#FFDF00',
-        textDecorationLine: 'underline',
+    emailCapsuleText: {
+        fontFamily: 'Allo-Black',
+        fontSize: 17,
+        lineHeight: 21,
+        letterSpacing: -0.2,
+        color: '#0057B8',
     },
 });

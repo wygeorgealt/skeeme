@@ -12,9 +12,9 @@ import ValidationIcon from '@/assets/icons/streamline-stickies-duo/Validation-1-
 import { api, apiStandard } from '@/lib/api';
 import { DAILY_BRIGHTNESS_QUERY_KEY } from '@/lib/dailyBrightness';
 import {
-    DAILY_BRIGHTNESS_CATEGORIES,
     dashboardMascotMode,
     normalizeDailyBrightnessSnapshot,
+    orderedDailyBrightnessCategories,
     skeemyGlowWhisper,
     type DailyBrightnessCategory,
     type DailyBrightnessSnapshot,
@@ -213,11 +213,19 @@ export function DailyBrightnessSection() {
         Math.max(100, Math.min(width * 0.8, availableMascotHeight)),
     );
 
+    const syncHomeMascot = useCallback((completedCount: number) => {
+        const mode = dashboardMascotMode(completedCount, getSkeemyMode());
+        if (mode === 'idle') skeemy.idle();
+        else if (mode === 'encourages') skeemy.encourage();
+        else if (mode === 'celebrates') skeemy.celebrate();
+    }, []);
+
     useFocusEffect(
         useCallback(() => {
+            syncHomeMascot(count);
             if (token) void refetch();
             void loadLatestResumeItem(token).then(setResumeItem);
-        }, [refetch, token]),
+        }, [count, refetch, syncHomeMascot, token]),
     );
 
     useEffect(() => {
@@ -230,15 +238,11 @@ export function DailyBrightnessSection() {
     }, [data?.next_reset_at, refetch]);
 
     useEffect(() => {
-        if (!data) return;
-        // A newly-earned celebration is sent by the completion response. Never
-        // infer it from a 3/3 snapshot, which may be a refresh or a later login.
-        const mode = dashboardMascotMode(count, getSkeemyMode());
-        if (mode === 'idle') skeemy.idle();
-        else if (mode === 'encourages') skeemy.encourage();
-    }, [count, data]);
+        syncHomeMascot(count);
+    }, [count, data, syncHomeMascot]);
 
     const completed = new Set(data?.completed_categories ?? []);
+    const orderedCategories = orderedDailyBrightnessCategories(data?.completed_categories);
     const ResumeIcon = resumeItem ? ACTIVITY_META[resumeItem.category].icon : LibraryResearchIcon;
 
     return (
@@ -271,7 +275,7 @@ export function DailyBrightnessSection() {
                     style={styles.activities}
                     accessibilityLabel={`Daily progress ${count} of 3`}
                 >
-                    {DAILY_BRIGHTNESS_CATEGORIES.map((category) => {
+                    {orderedCategories.map((category) => {
                         const meta = ACTIVITY_META[category];
                         const Icon = meta.icon;
                         const isComplete = completed.has(category);

@@ -22,6 +22,8 @@ interface GuestCoachMarkProps {
     sublabel?: string;
     direction?: 'down' | 'up' | 'right' | 'left';
     compact?: boolean;
+    align?: 'center' | 'right' | 'left';
+    arrowOffset?: number;
 }
 
 /**
@@ -33,6 +35,8 @@ export function GuestCoachMark({
     sublabel,
     direction = 'down',
     compact = false,
+    align = 'center',
+    arrowOffset = 12,
 }: GuestCoachMarkProps) {
     const reduceMotion = useReducedMotion();
     const bounce = useSharedValue(0);
@@ -75,49 +79,58 @@ export function GuestCoachMark({
                 ? '90deg'
                 : '0deg';
 
+    const arrowOffsetStyle =
+        align === 'right'
+            ? { marginRight: arrowOffset }
+            : align === 'left'
+              ? { marginLeft: arrowOffset }
+              : undefined;
+
     const arrowEl = (
-        <Animated.View style={arrowAnimStyle}>
-            <View style={{ transform: [{ rotate: arrowRotation }] }}>
-                <Svg width={compact ? 26 : 32} height={compact ? 28 : 36} viewBox="0 0 36 40" fill="none">
-                    <Defs>
-                        <LinearGradient id="cmg" x1="12%" y1="6%" x2="88%" y2="94%">
-                            <Stop offset="0%" stopColor="#FFFDF2" />
-                            <Stop offset="18%" stopColor="#FFF199" />
-                            <Stop offset="48%" stopColor="#FFE033" />
-                            <Stop offset="78%" stopColor="#F7B200" />
-                            <Stop offset="100%" stopColor="#C97E00" />
-                        </LinearGradient>
-                        <LinearGradient id="cmb" x1="4" y1="2" x2="32" y2="38" gradientUnits="userSpaceOnUse">
-                            <Stop offset="0%" stopColor="#3388FF" />
-                            <Stop offset="45%" stopColor="#0B5ED7" />
-                            <Stop offset="100%" stopColor="#052A6B" />
-                        </LinearGradient>
-                        <LinearGradient id="cms" x1="4" y1="2" x2="32" y2="38" gradientUnits="userSpaceOnUse">
-                            <Stop offset="0%" stopColor="#2274E8" />
-                            <Stop offset="52%" stopColor="#0848A3" />
-                            <Stop offset="100%" stopColor="#042359" />
-                        </LinearGradient>
-                    </Defs>
-                    <Path
-                        d={ARROW_PATH}
-                        transform="translate(0, 2.5)"
-                        fill="url(#cmb)"
-                        stroke="url(#cms)"
-                        strokeWidth={1.75}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                    <Path
-                        d={ARROW_PATH}
-                        fill="url(#cmg)"
-                        stroke="url(#cms)"
-                        strokeWidth={1.75}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                </Svg>
-            </View>
-        </Animated.View>
+        <View style={arrowOffsetStyle}>
+            <Animated.View style={arrowAnimStyle}>
+                <View style={{ transform: [{ rotate: arrowRotation }] }}>
+                    <Svg width={compact ? 26 : 32} height={compact ? 28 : 36} viewBox="0 0 36 40" fill="none">
+                        <Defs>
+                            <LinearGradient id="cmg" x1="12%" y1="6%" x2="88%" y2="94%">
+                                <Stop offset="0%" stopColor="#FFFDF2" />
+                                <Stop offset="18%" stopColor="#FFF199" />
+                                <Stop offset="48%" stopColor="#FFE033" />
+                                <Stop offset="78%" stopColor="#F7B200" />
+                                <Stop offset="100%" stopColor="#C97E00" />
+                            </LinearGradient>
+                            <LinearGradient id="cmb" x1="4" y1="2" x2="32" y2="38" gradientUnits="userSpaceOnUse">
+                                <Stop offset="0%" stopColor="#3388FF" />
+                                <Stop offset="45%" stopColor="#0B5ED7" />
+                                <Stop offset="100%" stopColor="#052A6B" />
+                            </LinearGradient>
+                            <LinearGradient id="cms" x1="4" y1="2" x2="32" y2="38" gradientUnits="userSpaceOnUse">
+                                <Stop offset="0%" stopColor="#2274E8" />
+                                <Stop offset="52%" stopColor="#0848A3" />
+                                <Stop offset="100%" stopColor="#042359" />
+                            </LinearGradient>
+                        </Defs>
+                        <Path
+                            d={ARROW_PATH}
+                            transform="translate(0, 2.5)"
+                            fill="url(#cmb)"
+                            stroke="url(#cms)"
+                            strokeWidth={1.75}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                        <Path
+                            d={ARROW_PATH}
+                            fill="url(#cmg)"
+                            stroke="url(#cms)"
+                            strokeWidth={1.75}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </Svg>
+                </View>
+            </Animated.View>
+        </View>
     );
 
     const pillEl = (
@@ -149,9 +162,16 @@ export function GuestCoachMark({
         );
     }
 
+    const colAlignStyle =
+        align === 'right'
+            ? styles.colAlignRight
+            : align === 'left'
+              ? styles.colAlignLeft
+              : styles.colAlignCenter;
+
     if (direction === 'up') {
         return (
-            <View pointerEvents="none" style={styles.colWrap}>
+            <View pointerEvents="none" style={[styles.colWrap, colAlignStyle]}>
                 {arrowEl}
                 {pillEl}
             </View>
@@ -159,7 +179,7 @@ export function GuestCoachMark({
     }
 
     return (
-        <View pointerEvents="none" style={styles.colWrap}>
+        <View pointerEvents="none" style={[styles.colWrap, colAlignStyle]}>
             {pillEl}
             {arrowEl}
         </View>
@@ -168,9 +188,17 @@ export function GuestCoachMark({
 
 const styles = StyleSheet.create({
     colWrap: {
-        alignItems: 'center',
         justifyContent: 'center',
-        gap: 6,
+        gap: 8,
+    },
+    colAlignCenter: {
+        alignItems: 'center',
+    },
+    colAlignRight: {
+        alignItems: 'flex-end',
+    },
+    colAlignLeft: {
+        alignItems: 'flex-start',
     },
     rowWrap: {
         flexDirection: 'row',
@@ -180,47 +208,49 @@ const styles = StyleSheet.create({
     },
     pillBase: {
         backgroundColor: '#042A66',
-        borderRadius: 18,
+        borderRadius: 20,
         borderCurve: 'continuous',
-        paddingBottom: 3,
+        paddingBottom: 3.5,
         shadowColor: DASHBOARD_THEME.ink,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.22,
-        shadowRadius: 12,
-        elevation: 6,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.28,
+        shadowRadius: 16,
+        elevation: 8,
     },
     pillFace: {
         backgroundColor: DASHBOARD_THEME.ink,
-        borderRadius: 16,
+        borderRadius: 18,
         borderCurve: 'continuous',
-        borderWidth: 1.75,
+        borderWidth: 2,
         borderColor: DASHBOARD_THEME.accent,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        maxWidth: 260,
+        paddingHorizontal: 18,
+        paddingVertical: 11,
+        minWidth: 168,
+        maxWidth: 288,
     },
     pillFaceCompact: {
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        maxWidth: 220,
+        paddingHorizontal: 16,
+        paddingVertical: 9,
+        minWidth: 156,
+        maxWidth: 260,
     },
     message: {
         fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        lineHeight: 18,
+        fontSize: 15,
+        lineHeight: 20,
         color: '#FFFFFF',
         textAlign: 'center',
     },
     messageCompact: {
-        fontSize: 12.5,
-        lineHeight: 16,
+        fontSize: 14,
+        lineHeight: 19,
     },
     sublabel: {
         fontFamily: 'Allo-Medium',
-        fontSize: 11.5,
-        lineHeight: 15,
+        fontSize: 12.5,
+        lineHeight: 17,
         color: DASHBOARD_THEME.accentSoft,
         textAlign: 'center',
-        marginTop: 2,
+        marginTop: 3,
     },
 });

@@ -80,7 +80,7 @@ func recordDailyActivity(ctx context.Context, db dailyBrightnessDB, userID int64
 	if err := db.SelectContext(ctx, &categories, `
 		SELECT category FROM daily_brightness_completions
 		WHERE user_id = $1 AND activity_date = $2
-		ORDER BY CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END
+		ORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END
 	`, userID, date); err != nil {
 		return dailyBrightnessSnapshot{}, err
 	}
@@ -113,7 +113,7 @@ func (h *DailyBrightnessHandler) Today(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.SelectContext(r.Context(), &categories, `
 		SELECT category FROM daily_brightness_completions
 		WHERE user_id = $1 AND activity_date = $2
-		ORDER BY CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END
+		ORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END
 	`, user.ID, date); err != nil {
 		http.Error(w, "Could not load daily activity", http.StatusInternalServerError)
 		return

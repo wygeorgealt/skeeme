@@ -34,10 +34,39 @@ export function skeemyGlowWhisper(count: number, firstName?: string) {
         : 'My filament’s dim — spark one activity to light me up.';
 }
 
-/** On refresh, a completed day settles on Encourages; only a completion event can trigger a celebration. */
-export function dashboardMascotMode(count: number, currentMode: string): DashboardMascotMode {
-    if (currentMode === 'celebrates') return null;
-    return count < 2 ? 'idle' : 'encourages';
+/**
+ * Dashboard mascot steady state by Daily Glow completion count:
+ * - 0 or 1 completed -> 'idle'
+ * - 2 completed      -> 'encourages'
+ * - 3 completed      -> 'celebrates'
+ */
+export function dashboardMascotMode(count: number, _currentMode?: string): DashboardMascotMode {
+    if (count >= 3) return 'celebrates';
+    if (count === 2) return 'encourages';
+    return 'idle';
+}
+
+/**
+ * Place completed categories first (in the order they were completed),
+ * followed by remaining uncompleted categories in default order,
+ * so the yellow progress segments always fill cleanly from left to right.
+ */
+export function orderedDailyBrightnessCategories(
+    completedCategories?: readonly DailyBrightnessCategory[] | null,
+): DailyBrightnessCategory[] {
+    const valid = new Set<DailyBrightnessCategory>(DAILY_BRIGHTNESS_CATEGORIES);
+    const ordered: DailyBrightnessCategory[] = [];
+    for (const cat of completedCategories ?? []) {
+        if (valid.has(cat) && !ordered.includes(cat)) {
+            ordered.push(cat);
+        }
+    }
+    for (const cat of DAILY_BRIGHTNESS_CATEGORIES) {
+        if (!ordered.includes(cat)) {
+            ordered.push(cat);
+        }
+    }
+    return ordered;
 }
 
 export function shouldCelebrateDailyBrightness(value: unknown): value is { daily_brightness: DailyBrightnessCompletion } {

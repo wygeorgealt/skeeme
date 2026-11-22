@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react';
 import { Tabs, usePathname } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 import { ArrowUp, Plus } from 'lucide-react-native';
 import AppWindowIcon from '@/assets/icons/streamline-stickies-duo/App-Window--Streamline-Stickies.svg';
@@ -25,6 +27,7 @@ const primaryTabs = [
 ] as const;
 
 export default function MainTabsLayout() {
+    const safeInsets = useSafeAreaInsets();
     const [createVisible, setCreateVisible] = useState(false);
     const [scrolledTabs, setScrolledTabs] = useState<Partial<Record<PrimaryTabRoute, boolean>>>({});
     const skyPeriod = useHomeSkyPeriod();
@@ -36,6 +39,18 @@ export default function MainTabsLayout() {
         typeof pathname === 'string' &&
         pathname.includes('/history/') &&
         !pathname.endsWith('/history');
+    const isOnHomeTab =
+        !pathname ||
+        pathname === '/' ||
+        pathname === '/index' ||
+        pathname === '/(drawer)/(tabs)' ||
+        pathname === '/(drawer)/(tabs)/index';
+    const showPlusSpotlight =
+        isGuest &&
+        walkthroughStep === 'tap_plus' &&
+        isOnHomeTab &&
+        !createVisible &&
+        !hideTabBar;
 
     const handleScrollChange = useCallback(
         (route: PrimaryTabRoute, isScrolled: boolean) => {
@@ -145,21 +160,6 @@ export default function MainTabsLayout() {
                                 </View>
 
                                 <View style={styles.createButtonWrap}>
-                                    {isGuest &&
-                                    walkthroughStep === 'tap_plus' &&
-                                    activeRoute === 'index' &&
-                                    !createVisible ? (
-                                        <View
-                                            pointerEvents="none"
-                                            style={styles.walkthroughHintWrap}
-                                        >
-                                            <GuestCoachMark
-                                                message="Tap + to start your first note"
-                                                direction="down"
-                                                compact
-                                            />
-                                        </View>
-                                    ) : null}
                                     <Pressable
                                         accessibilityRole="button"
                                         accessibilityLabel={createVisible ? 'Close create menu' : 'Create'}
@@ -197,7 +197,7 @@ export default function MainTabsLayout() {
                                         )}
                                     </Pressable>
                                     {activeRoute === 'index' ? (
-                                        <CreateButtonHint suppressed={createVisible} />
+                                        <CreateButtonHint suppressed={createVisible || showPlusSpotlight} />
                                     ) : null}
                                 </View>
                             </View>
@@ -230,6 +230,63 @@ export default function MainTabsLayout() {
                 <Tabs.Screen name="history" options={{ href: null }} />
                 <Tabs.Screen name="chat" options={{ href: null }} />
             </Tabs>
+
+            {showPlusSpotlight ? (
+                <View pointerEvents="auto" style={styles.spotlightOverlay}>
+                    <BlurView
+                        intensity={22}
+                        tint="dark"
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <View style={styles.spotlightScrim} />
+
+                    <View
+                        pointerEvents="box-none"
+                        style={[
+                            styles.spotlightDock,
+                            { paddingBottom: Math.max(safeInsets.bottom, 12) },
+                        ]}
+                    >
+                        <View pointerEvents="none" style={styles.spotlightCoachRow}>
+                            <GuestCoachMark
+                                message="Tap + for your first note"
+                                direction="down"
+                                align="right"
+                                arrowOffset={12}
+                            />
+                        </View>
+
+                        <View pointerEvents="box-none" style={styles.tabBarContent}>
+                            <View pointerEvents="none" style={styles.spotlightPillSpacer} />
+                            <View style={styles.createButtonWrap}>
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Tap plus to start your first note"
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        setCreateVisible(true);
+                                        void advanceWalkthrough('tap_notes');
+                                    }}
+                                    style={[styles.createButton, styles.spotlightPlusButton]}
+                                >
+                                    {({ pressed }) => (
+                                        <Animated.View
+                                            style={{
+                                                transform: [{ scale: pressed ? 0.92 : 1 }],
+                                                transitionProperty: 'transform',
+                                                transitionDuration: '120ms',
+                                                transitionTimingFunction: 'ease-out',
+                                            }}
+                                        >
+                                            <Plus size={25} color="#FFFFFF" strokeWidth={2.7} />
+                                        </Animated.View>
+                                    )}
+                                </Pressable>
+                            </View>
+                        </View>
+                    </View>
+                </View>
+            ) : null}
 
             <CreateBottomSheet
                 visible={createVisible}
@@ -324,12 +381,46 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         overflow: 'visible',
     },
-    walkthroughHintWrap: {
+    spotlightOverlay: {
         position: 'absolute',
-        bottom: 66,
-        right: -4,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 30,
+    },
+    spotlightScrim: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: 'rgba(16, 27, 84, 0.34)',
+    },
+    spotlightDock: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        alignItems: 'center',
+    },
+    spotlightCoachRow: {
+        width: 282,
         alignItems: 'flex-end',
-        zIndex: 40,
+        marginBottom: 10,
+    },
+    spotlightPillSpacer: {
+        width: 216,
+        height: 64,
+    },
+    spotlightPlusButton: {
+        borderWidth: 3,
+        borderColor: DASHBOARD_THEME.accent,
+        shadowColor: DASHBOARD_THEME.accent,
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.72,
+        shadowRadius: 16,
+        elevation: 10,
     },
     createButton: {
         width: 56,

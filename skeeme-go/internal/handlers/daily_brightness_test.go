@@ -50,7 +50,7 @@ func TestRecordDailyActivityCelebratesOnlyNewThirdCategory(t *testing.T) {
 	db := sqlx.NewDb(rawDB, "postgres")
 	now := time.Date(2026, time.June, 2, 12, 0, 0, 0, time.UTC)
 	insert := regexp.QuoteMeta("\n\t\tINSERT INTO daily_brightness_completions (user_id, activity_date, category)\n\t\tVALUES ($1, $2, $3)\n\t\tON CONFLICT (user_id, activity_date, category) DO NOTHING\n\t")
-	selectCategories := regexp.QuoteMeta("\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END\n\t")
+	selectCategories := regexp.QuoteMeta("\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END\n\t")
 	for index, category := range dailyActivityCategories {
 		mock.ExpectExec(insert).WithArgs(int64(7), "2026-06-02", category).WillReturnResult(sqlmock.NewResult(1, 1))
 		completed := append([]string(nil), dailyActivityCategories[:index+1]...)
@@ -94,7 +94,7 @@ func TestTodayReturnsPersistedActivityOnRepeatedLoads(t *testing.T) {
 	handler := &DailyBrightnessHandler{DB: db}
 	user := &models.User{ID: 21, Timezone: "UTC"}
 	date := time.Now().UTC().Format("2006-01-02")
-	query := regexp.QuoteMeta("\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END\n\t")
+	query := regexp.QuoteMeta("\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END\n\t")
 
 	for range 2 { // a fresh request simulates a dashboard reload after app restart
 		mock.ExpectQuery(query).WithArgs(int64(21), date).

@@ -33,6 +33,7 @@ import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox
 import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import { FloatingSaveCapsule } from '@/components/dashboard/FloatingSaveCapsule';
+import { SkeemyGenerationState } from '@/components/ui/SkeemyGenerationState';
 import { MathText, formatMathPlainText } from '@/components/ui/MathText';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
@@ -166,11 +167,19 @@ function buildSummaryPdfHtml(summary: AiSummary): string {
 export default function SummaryScreen() {
     const insets = useSafeAreaInsets();
     const reduceMotion = useReducedMotion();
-    const params = useLocalSearchParams<{ topic?: string; fromNote?: string }>();
+    const params = useLocalSearchParams<{
+        topic?: string;
+        fromNote?: string;
+        autoStart?: string;
+    }>();
     const isGuest = useAuthStore((s) => s.isGuest);
     const [mode, setMode] = useState<'topic' | 'file'>('topic');
     const [topic, setTopic] = useState(params.topic || '');
     const [fromNoteLabel, setFromNoteLabel] = useState<string | null>(null);
+    const [isAutoGenerating, setIsAutoGenerating] = useState(
+        params.fromNote === 'true' && params.autoStart === 'true',
+    );
+    const [autoGenError, setAutoGenError] = useState<string | null>(null);
     const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(
         null,
     );
@@ -187,13 +196,71 @@ export default function SummaryScreen() {
     const pendingSummaryRef = useRef<AiSummary | null>(null);
     const noteContentRef = useRef<string | null>(null);
     const noteExtractionIdRef = useRef<string | null>(null);
+    const autoGenPayloadRef = useRef<{
+        topic: string;
+        content: string | null;
+        extractionId: string | null;
+    } | null>(null);
+
+    const runAutoSummaryGeneration = useCallback(
+        (payload: { topic: string; content: string | null; extractionId: string | null }) => {
+            autoGenPayloadRef.current = payload;
+            setAutoGenError(null);
+            setIsAutoGenerating(true);
+            const minAnimDelay = reduceMotion
+                ? Promise.resolve()
+                : new Promise<void>((resolve) => setTimeout(resolve, 5200));
+
+            Promise.all([
+                generateAiSummary(
+                    payload.topic,
+                    payload.extractionId,
+                    undefined,
+                    celebrateDailyBrightnessCompletion,
+                    payload.content,
+                ),
+                minAnimDelay,
+            ])
+                .then(async ([summary]) => {
+                    setOpenedFromCreator(true);
+                    setActiveTab('notes');
+                    setViewingSummary(summary);
+                    noteContentRef.current = null;
+                    noteExtractionIdRef.current = null;
+                    setFromNoteLabel(null);
+                    setIsAutoGenerating(false);
+                    const stored = await getStoredSummaries();
+                    setPastSummaries(stored);
+                    if (useAuthStore.getState().isGuest) {
+                        void useGuestWalkthroughStore.getState().advanceTo('trial_used');
+                    }
+                })
+                .catch((e: any) => {
+                    setIsAutoGenerating(false);
+                    if (e instanceof SummaryError && e.code === 'daily_limit_reached') {
+                        return;
+                    }
+                    const message =
+                        e instanceof SummaryError && e.code === 'non_educational'
+                            ? 'Skeemy summaries are for study subjects like maths, science, history, languages and exam prep.'
+                            : e instanceof SummaryError && e.code === 'incomplete'
+                              ? 'The AI returned an incomplete summary. Please try again.'
+                              : 'Could not reach the study server. Check your connection and try again.';
+                    setAutoGenError(message);
+                });
+        },
+        [reduceMotion],
+    );
 
     useEffect(() => {
         if (params.fromNote !== 'true') return;
         const payload = useGuestWalkthroughStore
             .getState()
             .consumePendingTransform('summary');
-        if (!payload) return;
+        if (!payload) {
+            setIsAutoGenerating(false);
+            return;
+        }
         setViewingSummary(null);
         setMode('topic');
         const resolvedTopic = payload.title?.trim() || 'My Study Note';
@@ -201,7 +268,15 @@ export default function SummaryScreen() {
         setFromNoteLabel(resolvedTopic);
         noteContentRef.current = payload.content || null;
         noteExtractionIdRef.current = payload.extractionId || null;
-    }, [params.fromNote]);
+
+        if (params.autoStart === 'true') {
+            runAutoSummaryGeneration({
+                topic: resolvedTopic,
+                content: payload.content || null,
+                extractionId: payload.extractionId || null,
+            });
+        }
+    }, [params.fromNote, params.autoStart, runAutoSummaryGeneration]);
 
     useEffect(() => {
         setCheckedPoints({});
@@ -385,6 +460,34 @@ export default function SummaryScreen() {
 
     const canGenerate = mode === 'topic' ? topic.trim().length > 0 : selectedFile !== null;
     const isLongTopic = topic.length > 34;
+
+    // ── AUTO-GENERATING / ERROR FROM NOTE ───────────────────────────────────────
+    if (isAutoGenerating) {
+        return (
+            <SkeemyGenerationState
+                phase="loading"
+                loadingTitle="Lighting up your summary..."
+            />
+        );
+    }
+
+    if (autoGenError) {
+        return (
+            <SkeemyGenerationState
+                phase="error"
+                errorMessage={autoGenError}
+                onRetry={
+                    autoGenPayloadRef.current
+                        ? () => runAutoSummaryGeneration(autoGenPayloadRef.current!)
+                        : undefined
+                }
+                onBack={() => {
+                    setAutoGenError(null);
+                    handleNavigateBack();
+                }}
+            />
+        );
+    }
 
     // ── VIEWING ACTIVE SUMMARY ──────────────────────────────────────────────────
     if (viewingSummary) {
@@ -1670,5 +1773,27 @@ const styles = StyleSheet.create({
         fontFamily: 'Allo-Bold',
         fontSize: 12,
         color: DASHBOARD_THEME.ink,
+    },
+    autoGenContainer: {
+        backgroundColor: DASHBOARD_THEME.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 32,
+        gap: 10,
+    },
+    autoGenTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 21,
+        lineHeight: 27,
+        color: DASHBOARD_THEME.ink,
+        textAlign: 'center',
+        marginTop: 8,
+    },
+    autoGenSubtitle: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 14,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.textSecondary,
+        textAlign: 'center',
     },
 });

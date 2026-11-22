@@ -4,6 +4,7 @@ import {
   dailyBrightnessMessage,
   dashboardMascotMode,
   normalizeDailyBrightnessSnapshot,
+  orderedDailyBrightnessCategories,
   shouldCelebrateDailyBrightness,
   skeemyGlowWhisper,
 } from './dailyBrightnessModel.ts';
@@ -30,12 +31,23 @@ test('daily progress presents each value from zero through three', () => {
   }
 });
 
-test('dashboard refresh never infers a celebration from a stored 3/3 snapshot', () => {
-  assert.equal(dashboardMascotMode(3, 'idle'), 'encourages');
-  assert.equal(dashboardMascotMode(3, 'celebrates'), null);
-  assert.equal(dashboardMascotMode(2, 'idle'), 'encourages');
-  assert.equal(dashboardMascotMode(1, 'encourages'), 'idle');
+test('dashboard mascot mode maps 0-1 to idle, 2 to encourages, and 3 to celebrates', () => {
   assert.equal(dashboardMascotMode(0, 'idle'), 'idle');
+  assert.equal(dashboardMascotMode(1, 'reading'), 'idle');
+  assert.equal(dashboardMascotMode(1, 'encourages'), 'idle');
+  assert.equal(dashboardMascotMode(2, 'idle'), 'encourages');
+  assert.equal(dashboardMascotMode(3, 'idle'), 'celebrates');
+  assert.equal(dashboardMascotMode(3, 'encourages'), 'celebrates');
+});
+
+test('orderedDailyBrightnessCategories places completed activities first in order', () => {
+  assert.deepEqual(orderedDailyBrightnessCategories([]), ['notes', 'quizzes', 'flashcards']);
+  assert.deepEqual(orderedDailyBrightnessCategories(['quizzes']), ['quizzes', 'notes', 'flashcards']);
+  assert.deepEqual(orderedDailyBrightnessCategories(['flashcards', 'quizzes']), [
+    'flashcards',
+    'quizzes',
+    'notes',
+  ]);
 });
 
 test('only a newly recorded third category requests celebration', () => {

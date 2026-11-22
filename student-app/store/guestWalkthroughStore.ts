@@ -6,6 +6,7 @@ export type GuestWalkthroughStep =
     | 'tap_plus'
     | 'tap_notes'
     | 'write_note'
+    | 'save_note'
     | 'pick_transform'
     | 'trial_active'
     | 'trial_used'
@@ -22,6 +23,12 @@ export interface PendingNoteTransform {
 }
 
 const WALKTHROUGH_STORAGE_KEY = 'skeeme_guest_walkthrough_step_v1';
+
+// TEMPORARY DEV FLAG: while iterating on the guest walkthrough UI, disable
+// persistence so reloading the app resets guest walkthrough steps to 'tap_plus'
+// and rotates a fresh guest session with a reset trial quota.
+// Set to false once walkthrough polish is complete.
+export const DEV_RESET_WALKTHROUGH_ON_RELOAD = __DEV__ && true;
 
 interface GuestWalkthroughState {
     step: GuestWalkthroughStep;
@@ -48,6 +55,10 @@ export const useGuestWalkthroughStore = create<GuestWalkthroughState>((set, get)
     flashcardNoteContent: null,
 
     hydrate: async () => {
+        if (DEV_RESET_WALKTHROUGH_ON_RELOAD) {
+            set({ step: 'tap_plus', hydrated: true });
+            return;
+        }
         try {
             const raw = await appStorage.getItem(WALKTHROUGH_STORAGE_KEY);
             const valid: GuestWalkthroughStep[] = [
@@ -55,6 +66,7 @@ export const useGuestWalkthroughStore = create<GuestWalkthroughState>((set, get)
                 'tap_plus',
                 'tap_notes',
                 'write_note',
+                'save_note',
                 'pick_transform',
                 'trial_active',
                 'trial_used',
@@ -72,6 +84,7 @@ export const useGuestWalkthroughStore = create<GuestWalkthroughState>((set, get)
 
     startWalkthrough: async () => {
         set({ step: 'tap_plus' });
+        if (DEV_RESET_WALKTHROUGH_ON_RELOAD) return;
         try {
             await appStorage.setItem(WALKTHROUGH_STORAGE_KEY, 'tap_plus');
         } catch {
@@ -83,6 +96,7 @@ export const useGuestWalkthroughStore = create<GuestWalkthroughState>((set, get)
         const current = get().step;
         if (current === step) return;
         set({ step });
+        if (DEV_RESET_WALKTHROUGH_ON_RELOAD) return;
         try {
             await appStorage.setItem(WALKTHROUGH_STORAGE_KEY, step);
         } catch {
@@ -92,6 +106,7 @@ export const useGuestWalkthroughStore = create<GuestWalkthroughState>((set, get)
 
     completeWalkthrough: async () => {
         set({ step: 'done', pendingTransform: null, flashcardNoteContent: null });
+        if (DEV_RESET_WALKTHROUGH_ON_RELOAD) return;
         try {
             await appStorage.setItem(WALKTHROUGH_STORAGE_KEY, 'done');
         } catch {

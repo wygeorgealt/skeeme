@@ -104,10 +104,21 @@ export function streamFromAI(
             es.close();
 
             let errorData: any = null;
-            if (event.data) {
+            const rawCandidates = [event.data, event.message];
+            for (const candidate of rawCandidates) {
+                if (typeof candidate !== 'string' || !candidate.trim()) continue;
                 try {
-                    errorData = JSON.parse(event.data);
-                } catch (_) {}
+                    errorData = JSON.parse(candidate);
+                    break;
+                } catch (_) {
+                    const match = candidate.match(/\{[\s\S]*\}/);
+                    if (match) {
+                        try {
+                            errorData = JSON.parse(match[0]);
+                            break;
+                        } catch (_) {}
+                    }
+                }
             }
 
             if (errorData?.code === 'guest_limit_reached' || errorData?.error === 'guest_limit_reached') {
@@ -139,15 +150,23 @@ export function streamFromAI(
                 useAuthStore.getState().togglePlanLimitModal(true, feature);
             }
 
-            const errorMsg = errorData?.error || event.message || 'Stream connection failed';
+            const rawErrorCode = typeof errorData?.error === 'string' ? errorData.error : '';
+            const friendlyMsg =
+                typeof errorData?.message === 'string' && errorData.message.trim().length > 0
+                    ? errorData.message.trim()
+                    : rawErrorCode === 'non_educational'
+                      ? 'non_educational'
+                      : rawErrorCode === 'incomplete_response'
+                        ? 'incomplete_response'
+                        : 'Something went wrong while generating. Please try again.';
 
             // If the server explicitly emitted an error event (e.g. incomplete_response or stream_interrupted),
-            // or if no text was received, report a clean error.
+            // or if no text was received, report a clean user-facing error (never raw JSON).
             if (errorData?.error || fullText.length === 0 || isDailyLimitReached) {
                 if (__DEV__) {
-                    console.warn(`[AI Stream] ❌ Stream error on ${endpoint}:`, errorMsg);
+                    console.warn(`[AI Stream] ❌ Stream error on ${endpoint}:`, event.data || event.message || rawErrorCode);
                 }
-                callbacks.onError?.(errorMsg, isDailyLimitReached);
+                callbacks.onError?.(friendlyMsg, isDailyLimitReached);
             } else {
                 // If we have full text and connection simply closed without error event
                 callbacks.onComplete?.(fullText);

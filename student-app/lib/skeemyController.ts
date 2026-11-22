@@ -73,9 +73,6 @@ function applyMode(mode: SkeemyMode) {
             desiredMode = 'encourages';
             return;
         }
-        // Remember the steady state immediately. The requested celebration is
-        // now in flight, so a remount during the clip must not replay it.
-        desiredMode = 'encourages';
     }
 }
 
@@ -94,7 +91,7 @@ export function reportSkeemyPose(poseId: string) {
     if (!graph || !player) return;
     const poseName = graph.nodes?.find((node) => node.id === poseId)?.name?.toLowerCase();
     if (poseName) currentPoseName = poseName;
-    if (poseName === 'encourages' && celebrationPending) {
+    if (poseName === 'encourages' && (celebrationPending || desiredMode === 'celebrates')) {
         const celebrateInput = transitionInput('Encourages', 'Celebrates');
         if (!celebrateInput) {
             celebrationPending = false;
@@ -102,12 +99,9 @@ export function reportSkeemyPose(poseId: string) {
         }
         celebrationPending = false;
         inputValue(celebrateInput, true);
-    } else if (poseName === 'celebrates') {
+    } else if (poseName === 'celebrates' && desiredMode !== 'celebrates') {
         const celebrateInput = transitionInput('Encourages', 'Celebrates');
         if (celebrateInput) inputValue(celebrateInput, false);
-        // The Masko graph returns to Encourages after one loop. Keep the
-        // application controller aligned with that steady state.
-        desiredMode = 'encourages';
     }
 }
 

@@ -421,6 +421,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                             name: user.name,
                         });
                     } catch (e) { /* ignore */ }
+                } else {
+                    const { DEV_RESET_WALKTHROUGH_ON_RELOAD } = await import(
+                        './guestWalkthroughStore'
+                    );
+                    if (DEV_RESET_WALKTHROUGH_ON_RELOAD) {
+                        // TEMPORARY DEV RESET: issue a fresh guest device/session on reload
+                        // so the 1-trial guest quota resets while polishing the walkthrough.
+                        try {
+                            await secureStorage.deleteItem('guest_device_id');
+                            await get().startGuestSession(user.name || undefined);
+                            return;
+                        } catch {
+                            // Fall through to standard session validation if offline
+                        }
+                    }
                 }
 
                 // C5: Validate token in background — if expired, force logout

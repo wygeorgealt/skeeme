@@ -1,4 +1,4 @@
-import { Stack, router, usePathname } from 'expo-router';
+import { Stack } from 'expo-router';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useEffect } from 'react';
 import { useAuthStore } from '@/store/authStore';
@@ -12,10 +12,8 @@ export default function DrawerLayout() {
     const user = useAuthStore((s) => s.user);
     const token = useAuthStore((s) => s.token);
     const notificationsEnabled = useAuthStore((s) => s.notificationsEnabled);
-    const onboardingComplete = useAuthStore((s) => s.onboardingComplete);
     const onboardingJustCompleted = useAuthStore((s) => s.onboardingJustCompleted);
     const clearOnboardingJustCompleted = useAuthStore((s) => s.clearOnboardingJustCompleted);
-    const pathname = usePathname();
 
     useEffect(() => {
         if (!onboardingJustCompleted) return;
@@ -36,28 +34,13 @@ export default function DrawerLayout() {
     }, []);
 
     useEffect(() => {
-        if (
-            token &&
-            user &&
-            onboardingComplete &&
-            !onboardingJustCompleted &&
-            (!user.ai_preferences || !user.ai_preferences.tone) &&
-            !String(pathname || '').startsWith('/(onboarding)')
-        ) {
-            if (pathname !== '/(drawer)/preferences') {
-                router.replace('/(drawer)/preferences');
-            }
-        }
-    }, [token, user, pathname, onboardingComplete, onboardingJustCompleted]);
-
-    useEffect(() => {
         const timer = setTimeout(() => {
-            if (token && user && notificationsEnabled) {
+            if (token && user?.id && notificationsEnabled) {
                 registerForPushNotificationsAsync(token).catch(() => {});
             }
         }, 500);
         return () => clearTimeout(timer);
-    }, [token, user, notificationsEnabled]);
+    }, [token, user?.id, notificationsEnabled]);
 
     return (
         <>

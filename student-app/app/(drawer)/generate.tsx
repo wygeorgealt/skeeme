@@ -1,205 +1,185 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
-    Animated,
     BackHandler,
-    Modal,
-    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
     TouchableOpacity,
     View,
 } from 'react-native';
+import Animated, {
+    FadeInDown,
+    ZoomIn,
+    useAnimatedStyle,
+    useReducedMotion,
+    useSharedValue,
+    withSpring,
+    withTiming,
+} from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
-import { ArrowLeft } from 'lucide-react-native';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
-import ReanimatedAnimated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ExpoHaptics from 'expo-haptics';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Check } from 'lucide-react-native';
+import ValidationIcon from '@/assets/icons/streamline-stickies-duo/Validation-1--Streamline-Stickies.svg';
+import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
+import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
+import RecycleIcon from '@/assets/icons/streamline-stickies-duo/Recycle--Streamline-Stickies.svg';
 import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { QuizSetupView } from '@/components/quiz/QuizSetupView';
-import { Icon } from '@/components/ui/Icon';
-import { MathText, formatMathPlainText } from '@/components/ui/MathText';
+import { MCQCard } from '@/components/quiz/MCQCard';
+import { TheoryCard } from '@/components/quiz/TheoryCard';
+import { SkeemyGenerationState } from '@/components/ui/SkeemyGenerationState';
+import { Text } from '@/components/ui/Text';
+import type { Difficulty, FormatType, Question, QuizMode } from '@/components/quiz/QuizTypes';
 import { streamQuizGenerate } from '@/lib/aiStream';
-
-import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { api } from '@/lib/api';
-import { useQueryClient } from '@tanstack/react-query';
-import { useAuthStore } from '@/store/authStore';
-import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
-import * as DocumentPicker from 'expo-document-picker';
-import { captureRef } from 'react-native-view-shot';
-import * as Sharing from 'expo-sharing';
-import * as Print from 'expo-print';
-import { ShareCard } from '@/components/ui/ShareCard';
-import { generateQuizHTML } from '@/lib/pdfGenerator';
-// import { generateUUID } from '@/lib/utils';
 import { posthog } from '@/lib/posthog';
 import { markGenerationSuccess } from '@/lib/storeReview';
 import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
-import { markFreePaywallOfferShown, shouldShowFreePaywallOffer } from '@/lib/freeOffer';
-import GlobalErrorModal from '@/components/GlobalErrorModal';
-
-import { saveOfflineQuiz } from '@/lib/offlineSaved';
-
-
 import { haptics } from '@/lib/haptics';
-import { QuizMode, Difficulty, FormatType, Question } from '@/components/quiz/QuizTypes';
-import { MCQCard } from '@/components/quiz/MCQCard';
-import { TheoryCard } from '@/components/quiz/TheoryCard';
-import { Glass } from '@/components/ui/Glass';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QuizCelebration } from '@/components/quiz/QuizCelebration';
-import { Colors, Spacing, Radius } from '@/constants/theme';
-import { LoadingSpinner } from '@/components/LoadingSpinner';
-import { GlassSurface } from '@/components/liquid-glass/GlassSurface';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import Svg, { Circle } from 'react-native-svg';
-import { Text } from '@/components/ui/Text';
-import { TextInput } from '@/components/ui/TextInput';
+import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 
-// ── SKELETON COMPONENTS ──────────────────────────────────────────────────────
-const SkeletonCard = ({ isDark }: { isDark: boolean }) => {
-    const opacity = useRef(new Animated.Value(0.3)).current;
-    useEffect(() => {
-        Animated.loop(
-            Animated.sequence([
-                Animated.timing(opacity, { toValue: 0.7, duration: 800, useNativeDriver: true }),
-                Animated.timing(opacity, { toValue: 0.3, duration: 800, useNativeDriver: true }),
-            ])
-        ).start();
-    }, []);
+const LOADING_STAGES_TOPIC = [
+    'Lighting up your quiz...',
+    'Crafting thoughtful questions...',
+    'Polishing answer explanations...',
+];
 
-    const bgColor = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+const LOADING_STAGES_FILE = [
+    'Reading your study material...',
+    'Crafting thoughtful questions...',
+    'Polishing answer explanations...',
+];
 
-    return (
-        <View style={{ flex: 1 }}>
-            <Animated.View style={{ height: 40, width: '90%', backgroundColor: bgColor, borderRadius: 8, marginBottom: 12, opacity }} />
-            <Animated.View style={{ height: 40, width: '70%', backgroundColor: bgColor, borderRadius: 8, marginBottom: 40, opacity }} />
-            
-            {[1, 2, 3, 4].map(i => (
-                <Animated.View key={i} style={{ height: 64, width: '100%', backgroundColor: bgColor, borderRadius: 32, marginBottom: 12, opacity }} />
-            ))}
-        </View>
-    );
-};
-// Card shadow helper
-const cardShadow = (C: typeof Colors.light) => ({
-    backgroundColor: C.card,
-    borderRadius: 20,
-    shadowColor: C.cardShadowColor,
-    shadowOpacity: C.cardShadowOpacity,
-    shadowRadius: C.cardShadowRadius,
-    shadowOffset: C.cardShadowOffset,
-    elevation: C.cardElevation,
-});
+function parsePartialQuestionsJson(json: string): Question[] | null {
+    try {
+        let testJson = json.trim();
+        testJson = testJson.replace(/```(?:json)?|```/g, '').trim();
 
-const LOADING_STAGES_FILE = ['Skeeming...', 'Solving...', 'Extracting Context...', 'Generating Questions...', 'Almost Ready...'];
-const LOADING_STAGES_TOPIC = ['Skeeming...', 'Solving...', 'Researching Topic...', 'Generating Questions...', 'Almost Ready...'];
-const PROGRESS_STAGES = ['Skeeming', 'Extracting', 'Generating', 'Finalizing'];
+        if (!testJson.endsWith(']') && !testJson.endsWith('}')) {
+            if (testJson.startsWith('[')) {
+                const lastObjEnd = testJson.lastIndexOf('}');
+                if (lastObjEnd !== -1) {
+                    testJson = testJson.substring(0, lastObjEnd + 1) + ']';
+                } else {
+                    testJson += ']';
+                }
+            } else if (testJson.includes('"questions":[')) {
+                const lastObjEnd = testJson.lastIndexOf('}');
+                if (lastObjEnd !== -1) {
+                    testJson = testJson.substring(0, lastObjEnd + 1) + ']}';
+                } else {
+                    testJson += ']}';
+                }
+            }
+        }
+        const parsed = JSON.parse(testJson);
+        const arr = Array.isArray(parsed) ? parsed : parsed?.questions || [];
+        return Array.isArray(arr) ? arr : null;
+    } catch {
+        return null;
+    }
+}
 
-// ══════════════════════════════════════════════════════════════════════════════
-// MAIN SCREEN
-// ══════════════════════════════════════════════════════════════════════════════
 export default function GenerateQuizScreen() {
-    const user = useAuthStore((s) => s.user);
+    const insets = useSafeAreaInsets();
+    const reduceMotion = useReducedMotion();
     const queryClient = useQueryClient();
 
-    const insets = useSafeAreaInsets();
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
-    const bgColor = isDark ? '#121212' : '#ffffff';
-    const tintColor = isDark ? '#fff' : '#121212';
-    const C = Colors[isDark ? 'dark' : 'light'];
+    const user = useAuthStore((s) => s.user);
+    const isGuest = useAuthStore((s) => s.isGuest);
 
     // Setup state
     const [mode, setMode] = useState<QuizMode>('topic');
     const [topic, setTopic] = useState('');
-    const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+    const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(
+        null,
+    );
     const [isProcessingFile, setIsProcessingFile] = useState(false);
-    const [loadingStage, setLoadingStage] = useState('');
-    const [questionCount, setQuestionCount] = useState('10');
+    const [extractionId, setExtractionId] = useState<string | null>(null);
+    const [isExtracting, setIsExtracting] = useState(false);
+    const [questionCount, setQuestionCount] = useState('5');
     const [difficulty, setDifficulty] = useState<Difficulty>('medium');
-    const [format, setFormat] = useState<FormatType>('mcq');
+    const [format] = useState<FormatType>('mcq');
     const [timerEnabled, setTimerEnabled] = useState(false);
     const [timerMinutes, setTimerMinutes] = useState('10');
+    const [timeLeft, setTimeLeft] = useState(0);
 
-    // Quiz state
-    const [isLoading, setIsLoading] = useState(false);
+    // Runtime quiz state
     const [questions, setQuestions] = useState<Question[]>([]);
     const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string>>({});
     const [theoryResults, setTheoryResults] = useState<Record<number, boolean>>({});
     const [currentQIndex, setCurrentQIndex] = useState(0);
-    const [isRevealed, setIsRevealed] = useState(false);
-    const [isCelebration, setIsCelebration] = useState(false);
-    const [isSharing, setIsSharing] = useState(false);
-    const viewShotRef = useRef<View>(null);
+    const [isFinished, setIsFinished] = useState(false);
 
-    const [timeLeft, setTimeLeft] = useState(0);
-    const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-    // Reward Modal State
+    // Loading / error / save state
+    const [isLoading, setIsLoading] = useState(false);
+    const [minLoaderDone, setMinLoaderDone] = useState(true);
+    const [loadingStage, setLoadingStage] = useState('Lighting up your quiz...');
+    const [generationError, setGenerationError] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
-    const [saveError, setSaveError] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
-    const [isExporting, setIsExporting] = useState(false);
-    const [explanationQ, setExplanationQ] = useState<{ q: Question; qi: number; isCorrect: boolean } | null>(null);
-    const [globalError, setGlobalError] = useState<string | null>(null);
-    const [showErrorModal, setShowErrorModal] = useState(false);
-    const [extractionId, setExtractionId] = useState<string | null>(null);
-    const [isExtracting, setIsExtracting] = useState(false);
 
-    // Offline save
-    const [isSavingOffline, setIsSavingOffline] = useState(false);
-    const [isOfflineSaved, setIsOfflineSaved] = useState(false);
+    // Tactile button press states
+    const [ctaPressed, setCtaPressed] = useState(false);
+    const [retakePressed, setRetakePressed] = useState(false);
 
-    useEffect(() => {
-        return useAuthStore.subscribe((state, previousState) => {
-            if (state.connectionState === 'offline' && previousState.connectionState !== 'offline') {
-                setShowErrorModal(false);
-            }
-        });
-    }, []);
-
-    const showGenerationError = (message: string) => {
-        setGlobalError(message);
-        setShowErrorModal(useAuthStore.getState().connectionState !== 'offline');
-    };
-
-    // P5: Memoize score calculation — was running .filter() across all answers
-    // on every render of this 1649-line component.
-    const correctCount = useMemo(() =>
-        Object.entries(selectedAnswers).filter(([qi, ans]) => questions[+qi]?.correct_answer === ans).length
-        + Object.values(theoryResults).filter(Boolean).length,
-        [selectedAnswers, questions, theoryResults]
-    );
-    const percentage = useMemo(() =>
-        questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0,
-        [correctCount, questions.length]
-    );
-
-    // Read topic or pending note transform from route params
-    const isGuest = useAuthStore((s) => s.isGuest);
+    const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const minLoaderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const streamCleanupRef = useRef<(() => void) | null>(null);
     const noteContentRef = useRef<string | null>(null);
-    const params = useLocalSearchParams<{ topic?: string; fromNote?: string }>();
+    const lastAutoQuizPayloadRef = useRef<{
+        topic: string;
+        content: string | null;
+        extractionId: string | null;
+    } | null>(null);
+
+    const [pendingAutoQuiz, setPendingAutoQuiz] = useState<{
+        topic: string;
+        content: string | null;
+        extractionId: string | null;
+    } | null>(null);
+
+    const params = useLocalSearchParams<{
+        topic?: string;
+        fromNote?: string;
+        autoStart?: string;
+    }>();
+
     useEffect(() => {
         if (params.fromNote === 'true') {
             const payload = useGuestWalkthroughStore
                 .getState()
                 .consumePendingTransform('quiz');
             if (payload) {
+                const resolvedTopic = payload.title?.trim() || 'My Study Note';
                 setQuestions([]);
                 setSelectedAnswers({});
                 setTheoryResults({});
                 setCurrentQIndex(0);
-                setIsRevealed(false);
-                setIsCelebration(false);
+                setIsFinished(false);
+                setIsSaved(false);
+                setGenerationError(null);
                 setMode('topic');
-                setTopic(payload.title?.trim() || 'My Study Note');
+                setTopic(resolvedTopic);
                 noteContentRef.current = payload.content || null;
                 if (payload.extractionId) {
                     setExtractionId(payload.extractionId);
+                }
+                if (params.autoStart === 'true') {
+                    setIsLoading(true);
+                    setLoadingStage('Lighting up your quiz...');
+                    setPendingAutoQuiz({
+                        topic: resolvedTopic,
+                        content: payload.content || null,
+                        extractionId: payload.extractionId || null,
+                    });
                 }
                 return;
             }
@@ -208,9 +188,18 @@ export default function GenerateQuizScreen() {
             setTopic(params.topic);
             setMode('topic');
         }
-    }, [params.topic, params.fromNote]);
+    }, [params.topic, params.fromNote, params.autoStart]);
 
-    const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
+    useEffect(() => {
+        return () => {
+            if (timerRef.current) clearInterval(timerRef.current);
+            if (minLoaderTimerRef.current) clearTimeout(minLoaderTimerRef.current);
+            streamCleanupRef.current?.();
+        };
+    }, []);
+
+    const formatTime = (s: number) =>
+        `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
 
     const startTimer = useCallback((minutes: number) => {
         if (timerRef.current) {
@@ -219,13 +208,13 @@ export default function GenerateQuizScreen() {
         }
         setTimeLeft(minutes * 60);
         timerRef.current = setInterval(() => {
-            setTimeLeft(prev => {
+            setTimeLeft((prev) => {
                 if (prev <= 1) {
                     if (timerRef.current) {
                         clearInterval(timerRef.current);
                         timerRef.current = null;
                     }
-                    Alert.alert("Time's Up!", "Your study session has ended.");
+                    Alert.alert("Time's Up!", 'Your study session has ended.');
                     return 0;
                 }
                 return prev - 1;
@@ -233,98 +222,160 @@ export default function GenerateQuizScreen() {
         }, 1000);
     }, []);
 
-    const handleShare = async () => {
-        if (!viewShotRef.current) return;
-        setIsSharing(true);
-        try {
-            const uri = await captureRef(viewShotRef.current, { format: 'png', quality: 1.0 });
-            await Sharing.shareAsync(uri);
-        } catch (e) {
-            if (__DEV__) console.error('Sharing failed', e);
-            Alert.alert('Sharing failed', 'Could not generate result image.');
-        } finally {
-            setIsSharing(false);
+    const { correctCount, missedCount, computedScore } = useMemo(() => {
+        if (!questions.length) {
+            return { correctCount: 0, missedCount: 0, computedScore: 0 };
         }
-    };
+        let correct = 0;
+        questions.forEach((q, idx) => {
+            if (q.question_type === 'essay') {
+                if (theoryResults[idx]) correct += 1;
+            } else if (selectedAnswers[idx] && selectedAnswers[idx] === q.correct_answer) {
+                correct += 1;
+            }
+        });
+        const missed = Math.max(0, questions.length - correct);
+        const pct = Math.round((correct / questions.length) * 100);
+        return { correctCount: correct, missedCount: missed, computedScore: pct };
+    }, [questions, selectedAnswers, theoryResults]);
 
-    const handleExportPDF = async () => {
-        if (questions.length === 0) return;
-        setIsExporting(true);
-        try {
-            const quizTitle = mode === 'topic' ? topic : (selectedFile?.name || 'Quiz');
-            const questionsForExport = questions.map((q, qi) => {
-                const isTheory = q.question_type === 'essay';
-                const isCorrect = isTheory ? !!theoryResults[qi] : selectedAnswers[qi] === q.correct_answer;
+    const currentQ = questions[currentQIndex];
+    const isTheory = currentQ?.question_type === 'essay';
+
+    const hasSelectedAction = useMemo(() => {
+        if (!questions.length || !currentQ) return false;
+        if (isTheory) return theoryResults[currentQIndex] !== undefined;
+        return selectedAnswers[currentQIndex] !== undefined;
+    }, [questions.length, currentQ, isTheory, theoryResults, selectedAnswers, currentQIndex]);
+
+    // Appearing 3D Gold/Cobalt Capsule spring entrance (matches saved quiz screen)
+    const capsuleProgress = useSharedValue(hasSelectedAction ? 1 : 0);
+
+    useEffect(() => {
+        capsuleProgress.value = reduceMotion
+            ? withTiming(hasSelectedAction ? 1 : 0, { duration: 150 })
+            : withSpring(hasSelectedAction ? 1 : 0, {
+                  damping: 18,
+                  stiffness: 240,
+                  mass: 0.8,
+              });
+    }, [hasSelectedAction, reduceMotion, capsuleProgress]);
+
+    const capsuleAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: capsuleProgress.value,
+        transform: [
+            { translateY: (1 - capsuleProgress.value) * 76 },
+            { scale: 0.9 + capsuleProgress.value * 0.1 },
+        ],
+    }));
+
+    const saveHistory = useCallback(async () => {
+        if (questions.length === 0 || isSaved || isSavingHistory) return;
+        setIsSavingHistory(true);
+
+        const timeSpent = timerEnabled
+            ? (parseInt(timerMinutes, 10) || 10) * 60 - timeLeft
+            : null;
+        const payload = {
+            topic: mode === 'topic' ? topic || 'Study Quiz' : selectedFile?.name || 'File Upload',
+            difficulty,
+            total_questions: questions.length,
+            correct_answers: correctCount,
+            score_percentage: (correctCount / questions.length) * 100,
+            time_spent_seconds: timeSpent,
+            questions: questions.map((q, qi) => {
+                const isEssay = q.question_type === 'essay';
+                const isCorrect = isEssay
+                    ? !!theoryResults[qi]
+                    : selectedAnswers[qi] === q.correct_answer;
                 return {
                     question: q.question_text,
-                    question_text: q.question_text,
                     type: q.question_type,
-                    question_type: q.question_type,
                     options: q.options,
                     correct_answer: q.correct_answer || q.explanation || '',
-                    user_answer: isTheory ? '(Theory Answer)' : selectedAnswers[qi],
+                    user_answer: isEssay ? '(Theory Answer)' : selectedAnswers[qi] || '',
                     is_correct: isCorrect,
-                    explanation: q.explanation,
+                    explanation: q.explanation || '',
                 };
-            });
-            const html = generateQuizHTML(quizTitle, percentage, questionsForExport);
-            const { uri } = await Print.printToFileAsync({ html, base64: false });
-            setIsExporting(false);
-            await Sharing.shareAsync(uri);
-        } catch (e) {
-            setIsExporting(false);
-            if (__DEV__) console.error('PDF Export failed', e);
-            Alert.alert('Export Failed', 'Could not generate PDF report.');
+            }),
+        };
+
+        try {
+            const res = await api.post('quizzes/history', payload);
+            setIsSaved(true);
+            celebrateDailyBrightnessCompletion(res.data);
+            queryClient.invalidateQueries({ queryKey: ['student', 'me'] });
+            queryClient.invalidateQueries({ queryKey: ['quiz-history'] });
+            queryClient.invalidateQueries({ queryKey: ['offline-saved-quizzes'] });
+        } catch (err) {
+            if (__DEV__) console.warn('Failed to save quiz history', err);
+        } finally {
+            setIsSavingHistory(false);
         }
-    };
+    }, [
+        questions,
+        isSaved,
+        isSavingHistory,
+        timerEnabled,
+        timerMinutes,
+        timeLeft,
+        mode,
+        topic,
+        selectedFile,
+        difficulty,
+        correctCount,
+        theoryResults,
+        selectedAnswers,
+        queryClient,
+    ]);
 
-    const [reviewFilter, setReviewFilter] = useState<'all' | 'missed' | 'correct'>('all');
-
-    const handleRetakeQuiz = () => {
-        haptics.impactAsync();
-        setSelectedAnswers({});
-        setTheoryResults({});
-        setCurrentQIndex(0);
-        setIsRevealed(false);
-        setIsCelebration(false);
-        setReviewFilter('all');
-        if (timerEnabled) startTimer(parseInt(timerMinutes));
-    };
-
-    const handleResetQuiz = () => {
-        haptics.impactAsync();
+    const handleResetOrDone = useCallback(() => {
+        void haptics.selectionAsync();
         if (useAuthStore.getState().isGuest) {
-            router.push('/(onboarding)/save-study-plan?reason=trial_complete' as any);
+            router.replace('/(onboarding)/save-study-plan?reason=trial_complete' as any);
             return;
         }
         setQuestions([]);
         setSelectedAnswers({});
         setTheoryResults({});
         setCurrentQIndex(0);
-        setIsRevealed(false);
-        setIsCelebration(false);
-        setReviewFilter('all');
+        setIsFinished(false);
+        setIsSaved(false);
         setTimeLeft(0);
         if (timerRef.current) {
             clearInterval(timerRef.current);
             timerRef.current = null;
         }
-        setTopic('');
-        setSelectedFile(null);
-    };
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(drawer)/(tabs)' as any);
+        }
+    }, []);
+
+    const handleRetake = useCallback(() => {
+        void haptics.selectionAsync();
+        setSelectedAnswers({});
+        setTheoryResults({});
+        setCurrentQIndex(0);
+        setIsFinished(false);
+        setIsSaved(false);
+        if (timerEnabled) startTimer(parseInt(timerMinutes, 10) || 10);
+    }, [timerEnabled, timerMinutes, startTimer]);
 
     const handleDiscardOrBack = useCallback(() => {
-        const isQuizActive = (questions.length > 0 && currentQIndex < questions.length) || isLoading;
+        const isQuizActive = (questions.length > 0 && !isFinished) || isLoading;
         if (isQuizActive) {
             Alert.alert(
                 'Discard Quiz?',
                 'Leaving now will discard your current progress. This quiz will not be saved.',
                 [
-                    { text: 'Stay', style: 'cancel', onPress: () => {} },
+                    { text: 'Stay', style: 'cancel' },
                     {
                         text: 'Discard',
                         style: 'destructive',
                         onPress: () => {
+                            streamCleanupRef.current?.();
                             setQuestions([]);
                             setIsLoading(false);
                             if (timerRef.current) clearInterval(timerRef.current);
@@ -332,17 +383,18 @@ export default function GenerateQuizScreen() {
                             else router.replace('/(drawer)/(tabs)' as any);
                         },
                     },
-                ]
+                ],
             );
+        } else if (isFinished && useAuthStore.getState().isGuest) {
+            router.replace('/(onboarding)/save-study-plan?reason=trial_complete' as any);
         } else {
             if (router.canGoBack()) router.back();
             else router.replace('/(drawer)/(tabs)' as any);
         }
-    }, [questions.length, currentQIndex, isLoading]);
+    }, [questions.length, isFinished, isLoading]);
 
-    // Handle hardware back on Android
     useEffect(() => {
-        const isQuizActive = (questions.length > 0 && currentQIndex < questions.length) || isLoading;
+        const isQuizActive = (questions.length > 0 && !isFinished) || isLoading;
         if (!isQuizActive) return;
 
         const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -350,47 +402,78 @@ export default function GenerateQuizScreen() {
             return true;
         });
         return () => sub.remove();
-    }, [questions.length, currentQIndex, isLoading, handleDiscardOrBack]);
+    }, [questions.length, isFinished, isLoading, handleDiscardOrBack]);
 
-    // File picker
+    const isResultsActiveRef = useRef(false);
+    isResultsActiveRef.current = isFinished;
+
+    useFocusEffect(
+        useCallback(() => {
+            return () => {
+                if (isResultsActiveRef.current) {
+                    setQuestions([]);
+                    setSelectedAnswers({});
+                    setTheoryResults({});
+                    setCurrentQIndex(0);
+                    setIsFinished(false);
+                    setIsSaved(false);
+                    setTopic('');
+                    setSelectedFile(null);
+                }
+            };
+        }, []),
+    );
+
     const handleFileSelect = async () => {
         try {
             const r = await DocumentPicker.getDocumentAsync({
-                type: ['text/plain', 'text/markdown', 'application/pdf',
-                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+                type: [
+                    'text/plain',
+                    'text/markdown',
+                    'application/pdf',
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                ],
                 copyToCacheDirectory: false,
             });
             if (!r.canceled && r.assets?.length) {
                 const asset = r.assets[0];
                 if (asset.size && asset.size > 5 * 1024 * 1024) {
-                    Alert.alert('File too large', 'Please upload a file smaller than 5MB. Ensure it contains extractable text.');
+                    Alert.alert(
+                        'File too large',
+                        'Please upload a file smaller than 5MB. Ensure it contains extractable text.',
+                    );
                     return;
                 }
 
                 setIsProcessingFile(true);
-                // Set file instantly so UI updates
                 setSelectedFile(asset);
                 setMode('file');
                 setTopic('');
                 setIsProcessingFile(false);
-                
-                // Start background extraction
+
                 setIsExtracting(true);
                 try {
                     const fd = new FormData();
-                    fd.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as any);
+                    fd.append('file', {
+                        uri: asset.uri,
+                        name: asset.name,
+                        type: asset.mimeType || 'application/octet-stream',
+                    } as any);
                     fd.append('type', 'quiz');
-                    
+
                     const res = await api.post('files/extract', fd, {
                         headers: { 'Content-Type': 'multipart/form-data' },
-                        skipGlobalError: true
+                        skipGlobalError: true,
                     } as any);
-                    
+
                     if (res.data?.extraction_id) {
                         setExtractionId(res.data.extraction_id);
                     }
                 } catch (e: any) {
-                    Alert.alert('Extraction Failed', e.response?.data?.message || 'Could not extract text from document.');
+                    Alert.alert(
+                        'Extraction Failed',
+                        e.response?.data?.message || 'Could not extract text from document.',
+                    );
                     setSelectedFile(null);
                     setExtractionId(null);
                 } finally {
@@ -404,129 +487,13 @@ export default function GenerateQuizScreen() {
         }
     };
 
-    // Generate
-    const handleGenerate = async () => {
-        if (mode === 'topic' && !topic.trim()) return Alert.alert('Required', 'Please enter a topic.');
-        if (mode === 'file' && !selectedFile) return Alert.alert('Required', 'Please select a document.');
-        
-        setIsLoading(true);
-        setLoadingStage(mode === 'file' ? 'Analyzing Document...' : 'Analyzing Topic...');
-        setQuestions([]); setSelectedAnswers({}); setTheoryResults({}); 
-        setCurrentQIndex(0); setIsRevealed(false);
-        if (timerRef.current) {
-            clearInterval(timerRef.current);
-            timerRef.current = null;
-        }
-        if (timerEnabled) {
-            setTimeLeft((parseInt(timerMinutes) || 10) * 60);
-        }
-
-        // Stage cycling logic
-        const stages = mode === 'file' ? LOADING_STAGES_FILE : LOADING_STAGES_TOPIC;
-        let stageIdx = 0;
-        const stageInterval = setInterval(() => {
-            stageIdx = Math.min(stageIdx + 1, stages.length - 1);
-            setLoadingStage(stages[stageIdx]);
-        }, 4000);
-
-        try {
-            const types = format === 'both' ? ['mcq', 'theory'] : [format === 'theory' ? 'theory' : 'mcq'];
-            let accumulatedJson = '';
-
-            streamQuizGenerate(
-                {
-                    topic: topic || (selectedFile?.name ?? ''),
-                    question_count: parseInt(questionCount),
-                    difficulty,
-                    question_types: types,
-                    extraction_id: extractionId,
-                    content: mode === 'topic' ? (noteContentRef.current || undefined) : undefined,
-                },
-                {
-                    onStatus: (message) => {
-                        setLoadingStage(message);
-                    },
-                    onToken: (token) => {
-                        accumulatedJson += token;
-                        try {
-                            const partial = parsePartialJson(accumulatedJson);
-                            if (partial) {
-                                const qs = Array.isArray(partial) ? partial : (partial.questions || []);
-                                if (qs.length > 0) {
-                                    setQuestions(qs);
-                                    if (timerEnabled && !timerRef.current) {
-                                        startTimer(parseInt(timerMinutes) || 10);
-                                    }
-                                }
-                            }
-                        } catch (e) {}
-                    },
-                    onComplete: (fullText) => {
-                        clearInterval(stageInterval);
-                        finishGeneration(fullText || accumulatedJson);
-                    },
-                    onError: (error, isDailyLimitReached) => {
-                        clearInterval(stageInterval);
-                        setIsLoading(false);
-                        if (!isDailyLimitReached) {
-                            showGenerationError(error || 'Skeeme is down, Please try again later.');
-                        }
-                    },
-                }
-            );
-
-        } catch (e: any) {
-            clearInterval(stageInterval);
+    const finishGeneration = useCallback(
+        (fullJson: string) => {
             setIsLoading(false);
-            showGenerationError('Failed to start generation. Please check your connection.');
-        }
-    };
-
-    const parsePartialJson = (json: string) => {
-        try {
-            let testJson = json.trim();
-            // Remove markdown code blocks if present
-            testJson = testJson.replace(/```(?:json)?|```/g, '').trim();
-            
-            if (!testJson.endsWith(']') && !testJson.endsWith('}')) {
-                // Try to close an array
-                if (testJson.startsWith('[')) {
-                    const lastObjEnd = testJson.lastIndexOf('}');
-                    if (lastObjEnd !== -1) {
-                        testJson = testJson.substring(0, lastObjEnd + 1) + ']';
-                    } else {
-                        testJson += ']';
-                    }
-                } 
-                // Try to close a "questions": [] object
-                else if (testJson.includes('"questions":[')) {
-                    const lastObjEnd = testJson.lastIndexOf('}');
-                    if (lastObjEnd !== -1) {
-                        testJson = testJson.substring(0, lastObjEnd + 1) + ']}';
-                    } else {
-                        testJson += ']}';
-                    }
-                }
-            }
-            return JSON.parse(testJson);
-        } catch (e) {
-            return null;
-        }
-    };
-
-    const finishGeneration = async (fullJson: string) => {
-        setIsLoading(false);
-        try {
-            const cleanJson = fullJson.replace(/```(?:json)?|```/g, '').trim();
-            const data = JSON.parse(cleanJson);
-            const questionsArr = Array.isArray(data) ? data : (data.questions || []);
-
-            // C5: Empty questions — show actionable message, don't strand user on blank screen
-            if (questionsArr.length === 0) {
-                Alert.alert(
-                    'No Questions Generated',
-                    "We couldn't generate questions from that. Try a different topic or document.",
-                    [{ text: 'Try Again', style: 'cancel' }]
+            const questionsArr = parsePartialQuestionsJson(fullJson);
+            if (!questionsArr || questionsArr.length === 0) {
+                setGenerationError(
+                    "We couldn't generate questions from that material. Try a different topic or note.",
                 );
                 return;
             }
@@ -536,1410 +503,523 @@ export default function GenerateQuizScreen() {
             if (useAuthStore.getState().isGuest) {
                 void useGuestWalkthroughStore.getState().advanceTo('trial_used');
             }
-            
+
             posthog.capture('quiz_generated_stream', { mode, difficulty, format });
             markGenerationSuccess('quiz').catch(() => {});
 
-            if (timerEnabled && !timerRef.current) startTimer(parseInt(timerMinutes) || 10);
-            
-            // Reset saved state for new quiz
+            if (timerEnabled && !timerRef.current) {
+                startTimer(parseInt(timerMinutes, 10) || 10);
+            }
             setIsSaved(false);
-        } catch (e) {
-            Alert.alert('Error', 'Failed to finalize quiz results.');
-        }
-    };
-
-    const handleMCQAnswer = (qi: number, opt: string) => {
-        setSelectedAnswers(p => ({ ...p, [qi]: opt }));
-    };
-
-    const handleTheoryGraded = (qi: number, passed: boolean) => {
-        setTheoryResults(p => ({ ...p, [qi]: passed }));
-    };
-
-    const mcqAnswered = Object.keys(selectedAnswers).length;
-    const theoryAnswered = Object.keys(theoryResults).length;
-    const totalAnswered = mcqAnswered + theoryAnswered;
-
-    const saveHistory = useCallback(async () => {
-        if (questions.length === 0 || isSaved || isSavingHistory) return;
-
-        setIsSavingHistory(true);
-        setSaveError(false);
-
-        const timeSpent = timerEnabled ? ((parseInt(timerMinutes) || 10) * 60) - timeLeft : null;
-        const payload = {
-            topic: mode === 'topic' ? topic : (selectedFile?.name || 'File Upload'),
-            difficulty,
-            total_questions: questions.length,
-            correct_answers: correctCount,
-            score_percentage: (correctCount / questions.length) * 100,
-            time_spent_seconds: timeSpent,
-            questions: questions.map((q, qi) => {
-                const isTheory = q.question_type === 'essay';
-                const isCorrect = isTheory ? !!theoryResults[qi] : selectedAnswers[qi] === q.correct_answer;
-                return {
-                    question: q.question_text,
-                    type: q.question_type,
-                    options: q.options,
-                    correct_answer: q.correct_answer || q.explanation || '',
-                    user_answer: isTheory ? '(Theory Answer)' : (selectedAnswers[qi] || ''),
-                    is_correct: isCorrect,
-                    explanation: q.explanation || '',
-                };
-            }),
-        };
-
-        try {
-            const res = await api.post('quizzes/history', payload);
-            setIsSaved(true);
-            celebrateDailyBrightnessCompletion(res.data);
-            
-            // Refresh user stats & history via React Query
-            queryClient.invalidateQueries({ queryKey: ['student', 'me'] });
-            queryClient.invalidateQueries({ queryKey: ['quiz-history'] });
-            queryClient.invalidateQueries({ queryKey: ['offline-saved-quizzes'] });
-        } catch (err) {
-            if (__DEV__) console.warn('Failed to save quiz history', err);
-            setSaveError(true);
-        } finally {
-            setIsSavingHistory(false);
-        }
-    }, [questions, isSaved, isSavingHistory, mode, topic, selectedFile, difficulty, correctCount, theoryResults, selectedAnswers, timerEnabled, timerMinutes, timeLeft, queryClient]);
-
-    // Fallback: Ensure quiz history is saved once on results view if not already saved
-    useEffect(() => {
-        if (questions.length > 0 && currentQIndex >= questions.length && !isSaved && !isSavingHistory && !saveError) {
-            saveHistory();
-        }
-    }, [questions.length, currentQIndex, isSaved, isSavingHistory, saveError, saveHistory]);
-
-
-    // Track whether the user is currently viewing final results so we only reset when leaving the screen
-    const isResultsActiveRef = useRef(false);
-    isResultsActiveRef.current = questions.length > 0 && currentQIndex >= questions.length;
-
-    useFocusEffect(
-        useCallback(() => {
-            return () => {
-                if (isResultsActiveRef.current) {
-                    setQuestions([]);
-                    setSelectedAnswers({});
-                    setTheoryResults({});
-                    setCurrentQIndex(0);
-                    setIsRevealed(false);
-                    setIsCelebration(false);
-                    setReviewFilter('all');
-                    setTimeLeft(0);
-                    if (timerRef.current) {
-                        clearInterval(timerRef.current);
-                        timerRef.current = null;
-                    }
-                    setTopic('');
-                    setSelectedFile(null);
-                }
-            };
-        }, [])
+        },
+        [mode, difficulty, format, timerEnabled, timerMinutes, startTimer],
     );
 
-    // ── SETUP FORM ─────────────────────────────────────────────────────────────
+    const handleGenerate = async (override?: {
+        topic: string;
+        content?: string | null;
+        extractionId?: string | null;
+    }) => {
+        const effectiveTopic = override?.topic ?? topic;
+        const effectiveContent =
+            override !== undefined
+                ? override.content || undefined
+                : mode === 'topic'
+                  ? noteContentRef.current || undefined
+                  : undefined;
+        const effectiveExtractionId =
+            override !== undefined ? (override.extractionId ?? null) : extractionId;
+
+        if (!override) {
+            if (mode === 'topic' && !effectiveTopic.trim()) {
+                return Alert.alert('Required', 'Please enter a topic.');
+            }
+            if (mode === 'file' && !selectedFile) {
+                return Alert.alert('Required', 'Please select a document.');
+            }
+        }
+
+        setGenerationError(null);
+        if (override) {
+            lastAutoQuizPayloadRef.current = {
+                topic: override.topic,
+                content: override.content ?? null,
+                extractionId: override.extractionId ?? null,
+            };
+        }
+        setIsLoading(true);
+        if (minLoaderTimerRef.current) {
+            clearTimeout(minLoaderTimerRef.current);
+            minLoaderTimerRef.current = null;
+        }
+        if (reduceMotion) {
+            setMinLoaderDone(true);
+        } else {
+            setMinLoaderDone(false);
+            minLoaderTimerRef.current = setTimeout(() => {
+                setMinLoaderDone(true);
+                minLoaderTimerRef.current = null;
+            }, 5200);
+        }
+        setLoadingStage('Lighting up your quiz...');
+        setQuestions([]);
+        setSelectedAnswers({});
+        setTheoryResults({});
+        setCurrentQIndex(0);
+        setIsFinished(false);
+        setIsSaved(false);
+
+        if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+        }
+        if (timerEnabled) {
+            setTimeLeft((parseInt(timerMinutes, 10) || 10) * 60);
+        }
+
+        const stages = mode === 'file' ? LOADING_STAGES_FILE : LOADING_STAGES_TOPIC;
+        let stageIdx = 0;
+        const stageInterval = setInterval(() => {
+            stageIdx = Math.min(stageIdx + 1, stages.length - 1);
+            setLoadingStage(stages[stageIdx]);
+        }, 4000);
+
+        try {
+            const types =
+                format === 'both' ? ['mcq', 'theory'] : [format === 'theory' ? 'theory' : 'mcq'];
+            let accumulatedJson = '';
+
+            streamCleanupRef.current?.();
+            streamCleanupRef.current = streamQuizGenerate(
+                {
+                    topic: effectiveTopic || (selectedFile?.name ?? ''),
+                    question_count: override ? 5 : parseInt(questionCount, 10) || 5,
+                    difficulty,
+                    question_types: types,
+                    extraction_id: effectiveExtractionId,
+                    content: effectiveContent,
+                },
+                {
+                    onStatus: (message) => {
+                        setLoadingStage(message);
+                    },
+                    onToken: (token) => {
+                        accumulatedJson += token;
+                        const partial = parsePartialQuestionsJson(accumulatedJson);
+                        if (partial && partial.length > 0) {
+                            setQuestions(partial);
+                            if (timerEnabled && !timerRef.current) {
+                                startTimer(parseInt(timerMinutes, 10) || 10);
+                            }
+                        }
+                    },
+                    onComplete: (fullText) => {
+                        clearInterval(stageInterval);
+                        finishGeneration(fullText || accumulatedJson);
+                    },
+                    onError: (error, isDailyLimitReached) => {
+                        clearInterval(stageInterval);
+                        setIsLoading(false);
+                        setMinLoaderDone(true);
+                        if (!isDailyLimitReached) {
+                            setGenerationError(
+                                error ||
+                                    'Could not generate your quiz right now. Please try again.',
+                            );
+                        }
+                    },
+                },
+            );
+        } catch {
+            clearInterval(stageInterval);
+            setIsLoading(false);
+            setGenerationError('Failed to start generation. Please check your connection.');
+        }
+    };
+
+    useEffect(() => {
+        if (!pendingAutoQuiz) return;
+        const payload = pendingAutoQuiz;
+        setPendingAutoQuiz(null);
+        void handleGenerate(payload);
+    }, [pendingAutoQuiz]);
+
+    const handleNextQuestion = async () => {
+        if (!hasSelectedAction) return;
+        void haptics.selectionAsync();
+
+        if (currentQIndex >= questions.length - 1) {
+            if (isLoading) return;
+            if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+            }
+            void haptics.notificationAsync(
+                computedScore >= 50
+                    ? ExpoHaptics.NotificationFeedbackType.Success
+                    : ExpoHaptics.NotificationFeedbackType.Warning,
+                true,
+            );
+            setIsFinished(true);
+            void saveHistory();
+            return;
+        }
+
+        setCurrentQIndex((p) => p + 1);
+    };
+
+    // ── LOADING / ERROR / SETUP FORM ───────────────────────────────────────────
+    if (generationError && questions.length === 0) {
+        return (
+            <SkeemyGenerationState
+                phase="error"
+                errorMessage={generationError}
+                onRetry={() => {
+                    setGenerationError(null);
+                    void handleGenerate(lastAutoQuizPayloadRef.current || undefined);
+                }}
+                onBack={() => {
+                    setGenerationError(null);
+                    handleDiscardOrBack();
+                }}
+            />
+        );
+    }
+
+    if ((isLoading && questions.length === 0) || (!minLoaderDone && !generationError)) {
+        return (
+            <SkeemyGenerationState
+                phase="loading"
+                loadingTitle={loadingStage || 'Lighting up your quiz...'}
+            />
+        );
+    }
+
     if (questions.length === 0) {
         const canGenerate =
             mode === 'topic' ? topic.trim().length > 0 : selectedFile !== null && !isExtracting;
-        const maxQuizCount = user?.plan_name && user.plan_name !== 'free' ? 30 : 10;
+        const maxQuizCount =
+            !isGuest &&
+            user?.plan_name &&
+            user.plan_name !== 'free' &&
+            user.plan_name !== 'guest'
+                ? 30
+                : 10;
 
         return (
-            <View style={[setupStyles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
                 <StatusBar style="dark" />
 
-                {/* Top Header */}
-                <View style={[setupStyles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                <View style={[styles.setupHeader, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
                     <TouchableOpacity
                         activeOpacity={0.78}
                         accessibilityRole="button"
                         accessibilityLabel="Back"
                         onPress={handleDiscardOrBack}
-                        style={setupStyles.backButton}
+                        style={styles.backButton}
                     >
                         <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
-                    <Text style={setupStyles.headerTitle}>Create quiz</Text>
+                    <Text style={styles.setupHeaderTitle}>Create quiz</Text>
                 </View>
 
-                {isLoading ? (
-                    <View style={setupStyles.loadingStageWrap}>
-                        <AnimatedMascot
-                            size={240}
-                            animation="quietly-writes-looks"
-                        />
-                        <Text style={setupStyles.loadingStageTitle}>
-                            {loadingStage || 'Writing your quiz...'}
-                        </Text>
-                    </View>
-                ) : (
-                    <QuizSetupView
-                        mode={mode}
-                        setMode={setMode}
-                        topic={topic}
-                        setTopic={setTopic}
-                        selectedFile={selectedFile}
-                        onClearFile={() => setSelectedFile(null)}
-                        onPickFile={handleFileSelect}
-                        isProcessingFile={isProcessingFile}
-                        isExtracting={isExtracting}
-                        questionCount={questionCount}
-                        setQuestionCount={setQuestionCount}
-                        maxCount={maxQuizCount}
-                        difficulty={difficulty}
-                        setDifficulty={setDifficulty}
-                        timerEnabled={timerEnabled}
-                        setTimerEnabled={setTimerEnabled}
-                        timerMinutes={timerMinutes}
-                        setTimerMinutes={setTimerMinutes}
-                        canGenerate={canGenerate}
-                        isLoading={isLoading}
-                        onGenerate={handleGenerate}
-                    />
-                )}
-
-                <GlobalErrorModal
-                    visible={showErrorModal}
-                    error={globalError}
-                    onDismiss={() => setShowErrorModal(false)}
+                <QuizSetupView
+                    mode={mode}
+                    setMode={setMode}
+                    topic={topic}
+                    setTopic={setTopic}
+                    selectedFile={selectedFile}
+                    onClearFile={() => setSelectedFile(null)}
+                    onPickFile={handleFileSelect}
+                    isProcessingFile={isProcessingFile}
+                    isExtracting={isExtracting}
+                    questionCount={questionCount}
+                    setQuestionCount={setQuestionCount}
+                    maxCount={maxQuizCount}
+                    difficulty={difficulty}
+                    setDifficulty={setDifficulty}
+                    timerEnabled={timerEnabled}
+                    setTimerEnabled={setTimerEnabled}
+                    timerMinutes={timerMinutes}
+                    setTimerMinutes={setTimerMinutes}
+                    canGenerate={canGenerate}
+                    isLoading={isLoading}
+                    onGenerate={() => void handleGenerate()}
                 />
             </View>
         );
     }
 
-    // ── QUIZ VIEW ───────────────────────────────────────────────────────────────
-    if (isLoading || (questions.length > 0 && currentQIndex < questions.length)) {
-        if (questions.length === 0) {
-            return (
-                <View className="flex-1 bg-surface pt-safe">
-                    <View className="px-5 h-16 flex-row items-center justify-between" style={{ paddingTop: insets.top }}>
-                        <Pressable 
-                            onPress={() => { setIsLoading(false); }}
-                            className="w-10 h-10 items-center justify-center rounded-full bg-surface-container shadow-xs"
-                        >
-                            <Icon name="X" size={20} color="text" />
-                        </Pressable>
-                        <View className="flex-col items-center flex-1 px-2">
-                            <Text className="text-[14px] font-[800] text-primary uppercase tracking-[1px]">{loadingStage || 'Skeeming...'}</Text>
-                        </View>
-                        <View className="w-10 h-10" />
-                    </View>
+    // ── RESULTS VIEW (MATCHES SAVED QUIZ REDESIGN) ─────────────────────────────
+    if (isFinished) {
+        const isHighScore = computedScore >= 70;
+        const isMidScore = computedScore >= 50 && computedScore < 70;
 
-                    <View className="flex-1 px-5 pt-4">
-                        <SkeletonCard isDark={isDark} />
-                    </View>
-                </View>
-            );
-        }
-
-        const q = questions[currentQIndex];
-        const isTheory = q.question_type === 'essay';
-        const rawProgressPct = (currentQIndex / questions.length) * 100;
-        const hasSelectedAction = isTheory ? theoryResults[currentQIndex] !== undefined : selectedAnswers[currentQIndex] !== undefined;
-
-        const handleNextPress = async () => {
-            haptics.impactAsync();
-            if (!isRevealed && !isTheory) {
-                // Reveal the answer logic for MCQ
-                setIsRevealed(true);
-            } else {
-                // Move to next question or finish
-                if (currentQIndex === questions.length - 1) {
-                    if (timerRef.current) {
-                        clearInterval(timerRef.current);
-                        timerRef.current = null;
-                    }
-                    // Manual submission before celebration
-                    if (!isSaved && !isSavingHistory) {
-                        await saveHistory();
-                    }
-                    setIsCelebration(true);
-                } else {
-                    setIsRevealed(false);
-                    setCurrentQIndex(p => p + 1);
-                }
-            }
-        };
-
-        const handleRetake = () => {
-            haptics.impactAsync();
-            setSelectedAnswers({});
-            setTheoryResults({});
-            setCurrentQIndex(0);
-            setIsRevealed(false);
-            setIsCelebration(false);
-            if (timerEnabled) startTimer(parseInt(timerMinutes));
-        };
-
-        if (isCelebration) {
-            return (
-                <QuizCelebration 
-                    score={percentage}
-                    isDark={isDark}
-                    onShowResults={() => {
-                        setIsCelebration(false);
-                        setCurrentQIndex(questions.length); // Trigger results view
-                    }}
-                    onRetake={handleRetake}
-                />
-            );
-        }
-
-        const totalTimerSeconds = Math.max(1, (parseInt(timerMinutes) || 10) * 60);
-        const timerProgress = Math.min(1, Math.max(0, timeLeft / totalTimerSeconds));
-        const isCriticalTime = timerEnabled && timeLeft > 0 && timeLeft <= 60;
-        const isWarningTime = timerEnabled && timeLeft > 60 && timeLeft <= 120;
-        const timerAccent = isCriticalTime ? '#EF4444' : isWarningTime ? '#F59E0B' : '#007AFF';
-        const timerRingSize = 26;
-        const timerRingStroke = 2.5;
-        const timerRingRadius = (timerRingSize - timerRingStroke) / 2;
-        const timerRingCirc = 2 * Math.PI * timerRingRadius;
-        const timerRingOffset = timerRingCirc * (1 - timerProgress);
+        const resultMascot = isHighScore ? 'celebrates' : isMidScore ? 'encourages' : 'error';
+        const resultSubcopy = isHighScore
+            ? 'You lit up this quiz with sharp recall.'
+            : isMidScore
+              ? 'Solid flow — one more run will lock this in.'
+              : 'Take a fresh pass while the answers are warm.';
 
         return (
-            <View style={{ flex: 1, backgroundColor: C.background }}>
-                <ScreenHeader 
-                    title={`Question ${currentQIndex + 1} of ${questions.length}`}
-                    subtitle={topic || selectedFile?.name || 'Quiz'}
-                    onBack={handleDiscardOrBack}
-                    rightAction={timerEnabled ? (
-                        <View
-                            style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 7,
-                                paddingLeft: 6,
-                                paddingRight: 11,
-                                paddingVertical: 5,
-                                borderRadius: 999,
-                                backgroundColor: isCriticalTime
-                                    ? (isDark ? 'rgba(239,68,68,0.16)' : '#FEF2F2')
-                                    : isWarningTime
-                                        ? (isDark ? 'rgba(245,158,11,0.14)' : '#FFFBEB')
-                                        : C.card,
-                                borderWidth: 1,
-                                borderColor: isCriticalTime
-                                    ? 'rgba(239,68,68,0.45)'
-                                    : isWarningTime
-                                        ? 'rgba(245,158,11,0.4)'
-                                        : C.border,
-                                shadowColor: isCriticalTime ? '#EF4444' : '#000',
-                                shadowOffset: { width: 0, height: 2 },
-                                shadowOpacity: isCriticalTime ? 0.18 : 0.05,
-                                shadowRadius: 6,
-                                elevation: 2,
-                            }}
-                        >
-                            <View style={{ width: timerRingSize, height: timerRingSize, alignItems: 'center', justifyContent: 'center' }}>
-                                <Svg width={timerRingSize} height={timerRingSize}>
-                                    <Circle
-                                        cx={timerRingSize / 2}
-                                        cy={timerRingSize / 2}
-                                        r={timerRingRadius}
-                                        stroke={isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.07)'}
-                                        strokeWidth={timerRingStroke}
-                                        fill="none"
-                                    />
-                                    <Circle
-                                        cx={timerRingSize / 2}
-                                        cy={timerRingSize / 2}
-                                        r={timerRingRadius}
-                                        stroke={timerAccent}
-                                        strokeWidth={timerRingStroke}
-                                        strokeDasharray={timerRingCirc}
-                                        strokeDashoffset={timerRingOffset}
-                                        strokeLinecap="round"
-                                        fill="none"
-                                        transform={`rotate(-90 ${timerRingSize / 2} ${timerRingSize / 2})`}
-                                    />
-                                </Svg>
-                                <View style={{ position: 'absolute', alignItems: 'center', justifyContent: 'center' }}>
-                                    <Icon
-                                        name="Timer"
-                                        size={12}
-                                        color={isCriticalTime ? 'destructive' : isWarningTime ? 'warning' : 'default'}
-                                        animated={isCriticalTime ? 'pulse' : undefined}
-                                    />
-                                </View>
+            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+                <StatusBar style="dark" />
+
+                <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                    <TouchableOpacity
+                        activeOpacity={0.78}
+                        accessibilityRole="button"
+                        accessibilityLabel="Back"
+                        onPress={handleResetOrDone}
+                        style={styles.backButton}
+                    >
+                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                    contentContainerStyle={[
+                        styles.resultScroll,
+                        { paddingBottom: Math.max(insets.bottom, 20) + 116 },
+                    ]}
+                    showsVerticalScrollIndicator={false}
+                >
+                    <Animated.View
+                        entering={ZoomIn.springify().damping(15).stiffness(170)}
+                        style={styles.heroStageWrap}
+                    >
+                        <AnimatedMascot
+                            size={224}
+                            animation={resultMascot}
+                            stopAfterMs={resultMascot === 'error' ? 4800 : undefined}
+                            playbackKey={`live-quiz-done-${computedScore}`}
+                        />
+                    </Animated.View>
+
+                    <Animated.View
+                        entering={FadeInDown.delay(70).springify().damping(16).stiffness(180)}
+                    >
+                        <View style={styles.scoreBlock}>
+                            <Text style={styles.resultScore}>{computedScore}%</Text>
+                            <Text style={styles.resultSubcopy}>{resultSubcopy}</Text>
+                        </View>
+                    </Animated.View>
+
+                    <Animated.View
+                        entering={FadeInDown.delay(145).springify().damping(16).stiffness(180)}
+                    >
+                        <View style={styles.statsBentoRow}>
+                            <View style={styles.statBentoCard}>
+                                <ValidationIcon width={24} height={24} />
+                                <Text style={styles.statBentoValue}>{correctCount}</Text>
+                                <Text style={styles.statBentoLabel}>Correct</Text>
                             </View>
 
-                            <Text
-                                style={{
-                                    fontSize: 13,
-                                    fontWeight: '800',
-                                    letterSpacing: 0.3,
-                                    fontVariant: ['tabular-nums'],
-                                    color: isCriticalTime
-                                        ? '#EF4444'
-                                        : isWarningTime
-                                            ? '#D97706'
-                                            : C.text,
-                                }}
-                            >
-                                {formatTime(timeLeft)}
-                            </Text>
+                            <View style={styles.statBentoCard}>
+                                <CancelIcon width={24} height={24} />
+                                <Text style={styles.statBentoValue}>{missedCount}</Text>
+                                <Text style={styles.statBentoLabel}>Missed</Text>
+                            </View>
+
+                            <View style={styles.statBentoCard}>
+                                <EducationDegreeIcon width={24} height={24} />
+                                <Text style={styles.statBentoValue}>{questions.length}</Text>
+                                <Text style={styles.statBentoLabel}>Total</Text>
+                            </View>
                         </View>
-                    ) : undefined}
-                />
-
-                <ScrollView className="flex-1 w-full" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
-                    
-                    {/* Segmented completion bar */}
-                    <View className="flex-row items-center gap-1.5 w-full mt-2 mb-7">
-                        {questions.map((_, i) => (
-                            <View 
-                                key={i} 
-                                className={`h-2 flex-1 rounded-full ${i <= currentQIndex ? 'bg-accent-electric-blue' : ''}`}
-                                style={i <= currentQIndex ? undefined : { backgroundColor: C.border }}
-                            />
-                        ))}
-                    </View>
-
-                    {/* Question Typography */}
-                    <View className="flex-col items-center text-center pt-2 mb-6">
-                        <View className="w-20 h-20 rounded-full shadow-sm items-center justify-center mb-4" style={{ backgroundColor: C.surfaceLow, borderColor: C.border, borderWidth: 1 }}>
-                            <Icon name="HelpCircle" size={36} color="default" />
-                        </View>
-                        <MathText content={q.question_text} color={C.text} fontSize={18} fontWeight="700" textAlign="center" />
-                    </View>
-
-                    {/* Options */}
-                    {!isTheory ? (
-                        <View className="flex-col gap-3 pt-1">
-                            {q.options?.map((opt, oi) => {
-                                const isSelected = selectedAnswers[currentQIndex] === opt;
-                                const isCorrectOpt = opt === q.correct_answer;
-                                const letters = ['A', 'B', 'C', 'D', 'E'];
-                                const letter = letters[oi] || `${oi + 1}`;
-
-                                let bgStyle = { backgroundColor: C.card, borderColor: C.border, borderWidth: 1 };
-                                let badgeBg = C.surfaceLow;
-                                let badgeColor = C.text;
-                                let icon = null;
-
-                                if (isRevealed) {
-                                    if (isCorrectOpt) {
-                                        bgStyle = { backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#ecfdf5', borderColor: '#10b981', borderWidth: 2 };
-                                        badgeBg = '#10b981';
-                                        badgeColor = '#FFFFFF';
-                                        icon = <Icon name="CheckCircle2" size={18} color="success" />;
-                                    } else if (isSelected && !isCorrectOpt) {
-                                        bgStyle = { backgroundColor: isDark ? 'rgba(239,68,68,0.15)' : '#fef2f2', borderColor: '#ef4444', borderWidth: 2 };
-                                        badgeBg = '#ef4444';
-                                        badgeColor = '#FFFFFF';
-                                        icon = <Icon name="XCircle" size={18} color="destructive" />;
-                                    }
-                                } else if (isSelected) {
-                                    bgStyle = { backgroundColor: isDark ? 'rgba(0,122,255,0.2)' : '#e0edff', borderColor: C.primary, borderWidth: 2 };
-                                    badgeBg = C.primary;
-                                    badgeColor = '#FFFFFF';
-                                }
-
-                                return (
-                                    <Pressable
-                                        key={oi}
-                                        onPress={() => {
-                                            if (!isRevealed) {
-                                                haptics.selectionAsync();
-                                                setSelectedAnswers(p => ({ ...p, [currentQIndex]: opt }));
-                                            }
-                                        }}
-                                        className="p-3.5 rounded-2xl shadow-sm flex-row items-center justify-between"
-                                        style={bgStyle}
-                                    >
-                                        <View className="flex-row items-center gap-2.5 flex-1 pr-2">
-                                            <View className="w-8 h-8 rounded-full items-center justify-center" style={{ backgroundColor: badgeBg }}>
-                                                <Text className="font-[700] text-[13px]" style={{ color: badgeColor }}>{letter}</Text>
-                                            </View>
-                                            <View className="flex-1">
-                                                <MathText content={opt} color={C.text} fontSize={14} fontWeight="600" />
-                                            </View>
-                                        </View>
-                                        {icon && <View className="ml-2">{icon}</View>}
-                                    </Pressable>
-                                );
-                            })}
-                        </View>
-                    ) : (
-                        <TheoryCard key={currentQIndex} q={q} qi={currentQIndex} onGraded={(qi, correct) => {
-                            setTheoryResults(p => ({ ...p, [qi]: correct }));
-                        }} />
-                    )}
-
-                    {/* Explanation */}
-                    {isRevealed && (
-                        <View className="rounded-2xl p-4 shadow-sm flex-col space-y-3 mt-6" style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: 1 }}>
-                            <Text className="font-[700] text-[15px] mb-1" style={{ color: C.text }}>AI Explanation</Text>
-                            <MathText
-                                content={(() => {
-                                    const isCorrect = selectedAnswers[currentQIndex] === q.correct_answer;
-                                    let rawExpl = isCorrect ? (q.explanation_right || q.explanation) : (q.explanation_wrong || q.explanation);
-                                    let cleanExpl = rawExpl || `The correct answer is: ${q.correct_answer}.`;
-                                    if (!q.explanation_right && !q.explanation_wrong) {
-                                        cleanExpl = cleanExpl.replace(/^(correct|perfect|yes|exactly|that is correct|right|spot on|exactly right|that's right|that's correct|you're right|exactly correct|spot on|correct answer|the correct answer is)[,!\.]?\s*/i, '');
-                                        cleanExpl = cleanExpl.charAt(0).toUpperCase() + cleanExpl.slice(1);
-                                    }
-                                    return cleanExpl;
-                                })()}
-                                color={C.textSecondary}
-                                fontSize={14}
-                            />
-                        </View>
-                    )}
-
+                    </Animated.View>
                 </ScrollView>
 
-                {/* Navigation Footer */}
-                <View 
-                    className="absolute bottom-0 left-0 right-0 p-5 z-40" 
-                    style={{ 
-                        paddingBottom: Math.max(insets.bottom, 20),
-                        backgroundColor: isDark ? 'rgba(18,18,18,0.92)' : 'rgba(255,255,255,0.92)',
-                        borderTopColor: C.border,
-                        borderTopWidth: StyleSheet.hairlineWidth,
-                    }}
+                <Animated.View
+                    entering={FadeInDown.delay(220).springify().damping(16).stiffness(180)}
+                    style={[
+                        styles.resultBottomDock,
+                        { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+                    ]}
                 >
-                    <View className="flex-row gap-3">
-                        <Pressable 
-                            disabled={currentQIndex === 0}
-                            onPress={() => {
-                                haptics.selectionAsync();
-                                setCurrentQIndex(p => p - 1);
-                                setIsRevealed(true); 
-                            }}
-                            className="h-12 flex-1 rounded-full flex-row items-center justify-center"
-                            style={{ 
-                                backgroundColor: C.surfaceLow, 
-                                borderColor: C.border, 
-                                borderWidth: 1,
-                                opacity: currentQIndex === 0 ? 0.5 : 1,
-                            }}
+                    <View style={styles.resultDockRow}>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Retake quiz"
+                            onPressIn={() => setRetakePressed(true)}
+                            onPressOut={() => setRetakePressed(false)}
+                            onPress={handleRetake}
+                            style={styles.dockBtnFlexSecondary}
                         >
-                            <Icon name="ArrowLeft" size={18} color="default" style={{ marginRight: 4 }} />
-                            <Text className="font-[600] text-[14px]" style={{ color: C.text }}>Previous</Text>
+                            <View style={styles.capsuleBase}>
+                                <View
+                                    style={[
+                                        styles.secondaryCapsuleFace,
+                                        retakePressed && styles.capsuleFacePressed,
+                                    ]}
+                                >
+                                    <RecycleIcon width={20} height={20} />
+                                    <Text style={styles.capsuleLabel}>Retake</Text>
+                                </View>
+                            </View>
                         </Pressable>
-                        
-                        <Pressable 
-                            onPress={handleNextPress}
-                            disabled={!hasSelectedAction && !isRevealed}
-                            className="h-12 flex-1 rounded-full flex-row items-center justify-center"
-                            style={{
-                                backgroundColor: (hasSelectedAction || isRevealed) ? '#007AFF' : C.surfaceLow,
-                                opacity: (!hasSelectedAction && !isRevealed) ? 0.6 : 1,
-                            }}
+
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={isGuest ? 'Save and sign up' : 'Done'}
+                            onPressIn={() => setCtaPressed(true)}
+                            onPressOut={() => setCtaPressed(false)}
+                            onPress={handleResetOrDone}
+                            style={styles.dockBtnFlexPrimary}
                         >
-                            <Text className="font-[600] text-[14px] mr-1" style={{ color: (hasSelectedAction || isRevealed) ? '#FFFFFF' : C.textSecondary }}>
-                                {isTheory ? (currentQIndex === questions.length - 1 ? 'Finish' : 'Next') : (!isRevealed ? 'Check' : (currentQIndex === questions.length - 1 ? 'Finish' : 'Next'))}
-                            </Text>
-                            {(hasSelectedAction || isRevealed) && <Icon name="ArrowRight" size={18} color="white" />}
+                            <View style={styles.capsuleBase}>
+                                <View
+                                    style={[
+                                        styles.capsuleFace,
+                                        ctaPressed && styles.capsuleFacePressed,
+                                    ]}
+                                >
+                                    <View style={styles.checkBadge}>
+                                        <Check size={14} color="#FFD500" strokeWidth={3.2} />
+                                    </View>
+                                    <Text style={styles.capsuleLabel}>
+                                        {isGuest ? 'Save & Sign Up' : 'Done'}
+                                    </Text>
+                                </View>
+                            </View>
                         </Pressable>
                     </View>
-                </View>
+                </Animated.View>
             </View>
         );
     }
 
-    // ── RESULTS VIEW ────────────────────────────────────────────────────────────
-    const getRemark = (pct: number) => {
-        if (pct >= 90) return { title: 'Excellent Mastery', subtitle: 'You have a strong grasp of this topic.', tier: 'A+ · Mastery', accent: '#10B981', icon: 'Trophy' as const };
-        if (pct >= 75) return { title: 'Solid Performance', subtitle: 'A quick review of missed items will lock this in.', tier: 'B+ · Strong', accent: '#007AFF', icon: 'Award' as const };
-        if (pct >= 50) return { title: 'Building Momentum', subtitle: 'Review the missed questions below and try another pass.', tier: 'C · Developing', accent: '#F59E0B', icon: 'Target' as const };
-        return { title: 'Needs Another Pass', subtitle: 'Read through the AI explanations carefully and retake.', tier: 'Review Mode', accent: '#EF4444', icon: 'Flame' as const };
-    };
-    const remark = getRemark(percentage);
-    const missedCount = Math.max(0, questions.length - correctCount);
-    const ringSize = 92;
-    const ringStroke = 8;
-    const ringRadius = (ringSize - ringStroke) / 2;
-    const ringCircumference = 2 * Math.PI * ringRadius;
-    const ringDashoffset = ringCircumference * (1 - Math.min(100, Math.max(0, percentage)) / 100);
-
-    const filteredQuestions = questions
-        .map((q, qi) => {
-            const isTheory = q.question_type === 'essay';
-            const isCorrect = isTheory ? !!theoryResults[qi] : selectedAnswers[qi] === q.correct_answer;
-            return { q, qi, isTheory, isCorrect };
-        })
-        .filter(item => {
-            if (reviewFilter === 'missed') return !item.isCorrect;
-            if (reviewFilter === 'correct') return item.isCorrect;
-            return true;
-        });
-
-    const handleSaveOfflinePress = async () => {
-        if (questions.length === 0) {
-            Alert.alert('No Content', 'There are no questions to save.');
-            return;
-        }
-        if (isSavingOffline || isOfflineSaved) return;
-        try {
-            setSaveError(false);
-            setIsSavingOffline(true);
-            const deckTopic = mode === 'topic' ? topic : (selectedFile?.name || 'File Upload');
-
-            await saveOfflineQuiz({
-                id: `quiz_${Date.now().toString()}`,
-                mode,
-                topic: deckTopic,
-                difficulty,
-                percentage,
-                questions: questions.map((q, qi) => ({
-                    id: qi.toString(),
-                    type: q.question_type,
-                    question_type: q.question_type,
-                    question_text: q.question_text,
-                    options: q.options,
-                    correct_answer: q.correct_answer,
-                    explanation: q.explanation,
-                    explanation_right: q.explanation_right,
-                    explanation_wrong: q.explanation_wrong,
-                    user_answer: q.question_type === 'essay' ? '(Theory Answer)' : selectedAnswers[qi],
-                })),
-            });
-
-            setIsOfflineSaved(true);
-            haptics.notificationAsync('success' as any);
-        } catch (error) {
-            setSaveError(true);
-            const message = error instanceof Error ? error.message : 'Could not save this quiz for offline use.';
-            Alert.alert('Save Failed', message);
-        } finally {
-            setIsSavingOffline(false);
-        }
-    };
+    // ── QUIZ RUNNER (MATCHES SAVED QUIZ REDESIGN) ──────────────────────────────
+    const expectedTotal = Math.max(questions.length, parseInt(questionCount, 10) || questions.length);
+    const displayTotal = isLoading ? expectedTotal : questions.length;
+    const progressPct = ((currentQIndex + 1) / Math.max(1, displayTotal)) * 100;
+    const isLastQuestion = !isLoading && currentQIndex === questions.length - 1;
+    const ctaTitle = isLastQuestion ? 'Finish' : 'Next';
 
     return (
-        <View style={{ flex: 1, backgroundColor: C.background }}>
-            <ScreenHeader
-                title="Quiz Report"
-                subtitle={formatMathPlainText(topic || selectedFile?.name || 'Study Session')}
-                onBack={handleResetQuiz}
-                rightAction={
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Pressable
-                            onPress={handleShare}
-                            disabled={isSharing}
-                            style={{
-                                width: 38,
-                                height: 38,
-                                borderRadius: 12,
-                                backgroundColor: C.surfaceLow,
-                                borderWidth: 1,
-                                borderColor: C.border,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            {isSharing ? (
-                                <LoadingSpinner size={16} color={C.primary} strokeWidth={2.5} />
-                            ) : (
-                                <Icon name="Share2" size={17} color="default" />
-                            )}
-                        </Pressable>
-                        <Pressable
-                            onPress={handleExportPDF}
-                            disabled={isExporting}
-                            style={{
-                                width: 38,
-                                height: 38,
-                                borderRadius: 12,
-                                backgroundColor: C.surfaceLow,
-                                borderWidth: 1,
-                                borderColor: C.border,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            {isExporting ? (
-                                <LoadingSpinner size={16} color={C.primary} strokeWidth={2.5} />
-                            ) : (
-                                <Icon name="Download" size={17} color="default" />
-                            )}
-                        </Pressable>
-                    </View>
-                }
-            />
+        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+            <StatusBar style="dark" />
 
+            {/* Clean Top Bar: Circular Back + Compact Progress Track + Counter/Timer Pill */}
+            <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    onPress={handleDiscardOrBack}
+                    style={styles.backButton}
+                >
+                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                </TouchableOpacity>
+
+                <View style={styles.progressCenterWrap}>
+                    <View style={styles.progressTrack}>
+                        <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
+                    </View>
+                </View>
+
+                <View style={styles.counterPill}>
+                    <Text style={styles.counterText}>
+                        {timerEnabled && timeLeft > 0
+                            ? formatTime(timeLeft)
+                            : `${currentQIndex + 1} / ${displayTotal}`}
+                    </Text>
+                </View>
+            </View>
+
+            {/* Quiz Question Body */}
             <ScrollView
-                contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 175 }}
+                style={styles.scroll}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    { paddingBottom: Math.max(insets.bottom, 20) + 108 },
+                ]}
                 showsVerticalScrollIndicator={false}
             >
-                {/* Split Bento Scorecard Hero */}
-                <View
-                    style={{
-                        backgroundColor: C.card,
-                        borderRadius: 28,
-                        padding: 22,
-                        borderWidth: 1,
-                        borderColor: C.border,
-                        marginBottom: 14,
-                    }}
-                >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-                        {/* Left Column: Tier Pill + Giant Score + Remark */}
-                        <View style={{ flex: 1 }}>
-                            <View
-                                style={{
-                                    alignSelf: 'flex-start',
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 6,
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 5,
-                                    borderRadius: 999,
-                                    backgroundColor: C.surfaceLow,
-                                    marginBottom: 10,
-                                }}
-                            >
-                                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: remark.accent }} />
-                                <Text style={{ fontSize: 11, fontWeight: '700', color: C.textSecondary, letterSpacing: 0.3 }}>
-                                    {remark.tier}
-                                </Text>
-                            </View>
-
-                            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-                                <Text style={{ fontSize: 48, fontWeight: '900', color: C.text, letterSpacing: -1.8, lineHeight: 52 }}>
-                                    {percentage}%
-                                </Text>
-                                <Text style={{ fontSize: 13, fontWeight: '700', color: C.textSecondary }}>
-                                    SCORE
-                                </Text>
-                            </View>
-
-                            <Text style={{ fontSize: 16, fontWeight: '800', color: C.text, marginTop: 6 }}>
-                                {remark.title}
-                            </Text>
-                            <Text style={{ fontSize: 13, color: C.textSecondary, marginTop: 2, lineHeight: 18 }}>
-                                {remark.subtitle}
-                            </Text>
-                        </View>
-
-                        {/* Right Column: Radial Ring + Squircle Icon */}
-                        <View style={{ width: ringSize, height: ringSize, alignItems: 'center', justifyContent: 'center' }}>
-                            <Svg width={ringSize} height={ringSize}>
-                                <Circle
-                                    cx={ringSize / 2}
-                                    cy={ringSize / 2}
-                                    r={ringRadius}
-                                    stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'}
-                                    strokeWidth={ringStroke}
-                                    fill="none"
-                                />
-                                <Circle
-                                    cx={ringSize / 2}
-                                    cy={ringSize / 2}
-                                    r={ringRadius}
-                                    stroke={remark.accent}
-                                    strokeWidth={ringStroke}
-                                    strokeDasharray={ringCircumference}
-                                    strokeDashoffset={ringDashoffset}
-                                    strokeLinecap="round"
-                                    fill="none"
-                                    transform={`rotate(-90 ${ringSize / 2} ${ringSize / 2})`}
-                                />
-                            </Svg>
-                            <View
-                                style={{
-                                    position: 'absolute',
-                                    width: 46,
-                                    height: 46,
-                                    borderRadius: 15,
-                                    backgroundColor: C.surfaceLow,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                }}
-                            >
-                                <Icon name={remark.icon} size={22} color="default" />
-                            </View>
-                        </View>
-                    </View>
-
-                    {/* Segmented Accuracy Bar + Offline Save Chip */}
-                    <View style={{ marginTop: 18, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: C.textSecondary }}>
-                                Accuracy Breakdown
-                            </Text>
-                            <Pressable
-                                onPress={handleSaveOfflinePress}
-                                disabled={isSavingOffline || isOfflineSaved}
-                                style={{
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 4,
-                                    borderRadius: 999,
-                                    backgroundColor: isOfflineSaved
-                                        ? (isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5')
-                                        : C.surfaceLow,
-                                }}
-                            >
-                                <Icon
-                                    name={isOfflineSaved ? 'CheckCircle2' : 'Bookmark'}
-                                    size={13}
-                                    color={isOfflineSaved ? 'success' : 'default'}
-                                />
-                                <Text
-                                    style={{
-                                        fontSize: 11,
-                                        fontWeight: '700',
-                                        color: isOfflineSaved ? '#10B981' : C.text,
-                                    }}
-                                >
-                                    {isSavingOffline ? 'Saving...' : isOfflineSaved ? 'Saved Offline' : 'Save Offline'}
-                                </Text>
-                            </Pressable>
-                        </View>
-
-                        <View style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: C.surfaceLow, gap: 3 }}>
-                            {correctCount > 0 && (
-                                <View
-                                    style={{
-                                        flex: correctCount,
-                                        backgroundColor: '#10B981',
-                                        borderRadius: 4,
-                                    }}
-                                />
-                            )}
-                            {missedCount > 0 && (
-                                <View
-                                    style={{
-                                        flex: missedCount,
-                                        backgroundColor: '#EF4444',
-                                        borderRadius: 4,
-                                    }}
-                                />
-                            )}
-                        </View>
-                    </View>
-                </View>
-
-                {/* 3-Column Bento Metrics Strip (New Squircle Icon Pattern) */}
-                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 22 }}>
-                    <View
-                        style={{
-                            flex: 1,
-                            backgroundColor: C.card,
-                            borderRadius: 22,
-                            padding: 14,
-                            borderWidth: 1,
-                            borderColor: C.border,
-                            gap: 10,
+                {!isTheory ? (
+                    <MCQCard
+                        q={currentQ as any}
+                        qi={currentQIndex}
+                        quizFinished={isFinished}
+                        selectedAnswer={selectedAnswers[currentQIndex]}
+                        onAnswer={(qi, opt) => {
+                            setSelectedAnswers((p) => ({ ...p, [qi]: opt }));
                         }}
-                    >
-                        <View
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 12,
-                                backgroundColor: C.surfaceLow,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <Icon name="CheckCircle2" size={18} color="default" />
-                        </View>
-                        <View>
-                            <Text style={{ fontSize: 20, fontWeight: '800', color: C.text }}>
-                                {correctCount}/{questions.length}
-                            </Text>
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: C.textSecondary, marginTop: 1 }}>
-                                Correct
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View
-                        style={{
-                            flex: 1,
-                            backgroundColor: C.card,
-                            borderRadius: 22,
-                            padding: 14,
-                            borderWidth: 1,
-                            borderColor: C.border,
-                            gap: 10,
-                        }}
-                    >
-                        <View
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 12,
-                                backgroundColor: C.surfaceLow,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <Icon name="XCircle" size={18} color="default" />
-                        </View>
-                        <View>
-                            <Text style={{ fontSize: 20, fontWeight: '800', color: C.text }}>
-                                {missedCount}
-                            </Text>
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: C.textSecondary, marginTop: 1 }}>
-                                Missed
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View
-                        style={{
-                            flex: 1,
-                            backgroundColor: C.card,
-                            borderRadius: 22,
-                            padding: 14,
-                            borderWidth: 1,
-                            borderColor: C.border,
-                            gap: 10,
-                        }}
-                    >
-                        <View
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 12,
-                                backgroundColor: C.surfaceLow,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <Icon name="Timer" size={18} color="default" />
-                        </View>
-                        <View>
-                            <Text style={{ fontSize: 20, fontWeight: '800', color: C.text }} numberOfLines={1}>
-                                {timerEnabled ? formatTime(((parseInt(timerMinutes) || 10) * 60) - timeLeft) : 'Untimed'}
-                            </Text>
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: C.textSecondary, marginTop: 1 }}>
-                                Duration
-                            </Text>
-                        </View>
-                    </View>
-                </View>
-
-                {/* Non-blocking history-save failure banner */}
-                {saveError && (
-                    <View
-                        style={{
-                            marginBottom: 18,
-                            paddingHorizontal: 16,
-                            paddingVertical: 14,
-                            borderRadius: 18,
-                            backgroundColor: isDark ? 'rgba(245,158,11,0.12)' : '#FFF8E1',
-                            borderWidth: 1,
-                            borderColor: isDark ? 'rgba(245,158,11,0.3)' : 'rgba(245,158,11,0.4)',
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 12,
-                        }}
-                    >
-                        <Icon name="AlertTriangle" size={18} color="warning" />
-                        <Text style={{ flex: 1, fontSize: 13, fontWeight: '500', color: isDark ? '#fcd34d' : '#92400e', lineHeight: 19 }}>
-                            Couldn&apos;t sync this session to Study History.
-                        </Text>
-                        <Pressable
-                            onPress={saveHistory}
-                            disabled={isSavingHistory}
-                            style={{ paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#f59e0b', borderRadius: 10 }}
-                        >
-                            <Text style={{ color: 'white', fontWeight: '700', fontSize: 12 }}>
-                                {isSavingHistory ? '...' : 'Retry'}
-                            </Text>
-                        </Pressable>
-                    </View>
-                )}
-
-                {/* Filterable Question Breakdown Header */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <View
-                            style={{
-                                width: 30,
-                                height: 30,
-                                borderRadius: 10,
-                                backgroundColor: C.surfaceLow,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <Icon name="Layers" size={15} color="default" />
-                        </View>
-                        <Text style={{ fontSize: 16, fontWeight: '800', color: C.text }}>
-                            Question Breakdown
-                        </Text>
-                    </View>
-
-                    </View>
-
-                {/* Filtered Questions List */}
-                {filteredQuestions.length === 0 ? (
-                    <View
-                        style={{
-                            backgroundColor: C.card,
-                            borderRadius: 22,
-                            padding: 28,
-                            alignItems: 'center',
-                            borderWidth: 1,
-                            borderColor: C.border,
-                            gap: 8,
-                        }}
-                    >
-                        <View
-                            style={{
-                                width: 44,
-                                height: 44,
-                                borderRadius: 14,
-                                backgroundColor: C.surfaceLow,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <Icon name="CheckCircle2" size={22} color="default" />
-                        </View>
-                        <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>
-                            {reviewFilter === 'missed' ? 'Zero Missed Questions!' : 'No Matching Questions'}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: C.textSecondary, textAlign: 'center' }}>
-                            {reviewFilter === 'missed'
-                                ? 'You answered every single question in this set correctly.'
-                                : 'Switch filter tabs above to view other questions.'}
-                        </Text>
-                    </View>
+                    />
                 ) : (
-                    <View style={{ gap: 12 }}>
-                        {filteredQuestions.map(({ q, qi, isTheory, isCorrect }) => {
-                            const canExplain = !isTheory;
-                            const userAns = selectedAnswers[qi];
-                            return (
-                                <Pressable
-                                    key={qi}
-                                    onPress={() => canExplain && setExplanationQ({ q, qi, isCorrect })}
-                                    style={{
-                                        backgroundColor: C.card,
-                                        borderRadius: 22,
-                                        padding: 16,
-                                        borderWidth: 1,
-                                        borderColor: C.border,
-                                        gap: 10,
-                                    }}
-                                >
-                                    {/* Top Row: Question Number + Status Badge + Explain Action */}
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                            <View
-                                                style={{
-                                                    paddingHorizontal: 9,
-                                                    paddingVertical: 4,
-                                                    borderRadius: 8,
-                                                    backgroundColor: C.surfaceLow,
-                                                }}
-                                            >
-                                                <Text style={{ fontSize: 11, fontWeight: '800', color: C.text }}>
-                                                    Q{qi + 1}
-                                                </Text>
-                                            </View>
-
-                                            <View
-                                                style={{
-                                                    flexDirection: 'row',
-                                                    alignItems: 'center',
-                                                    gap: 5,
-                                                    paddingHorizontal: 9,
-                                                    paddingVertical: 4,
-                                                    borderRadius: 999,
-                                                    backgroundColor: isCorrect
-                                                        ? (isDark ? 'rgba(16,185,129,0.14)' : '#ECFDF5')
-                                                        : (isDark ? 'rgba(239,68,68,0.14)' : '#FEF2F2'),
-                                                }}
-                                            >
-                                                <Icon
-                                                    name={isCorrect ? 'CheckCircle2' : 'XCircle'}
-                                                    size={13}
-                                                    color={isCorrect ? 'success' : 'destructive'}
-                                                />
-                                                <Text
-                                                    style={{
-                                                        fontSize: 11,
-                                                        fontWeight: '700',
-                                                        color: isCorrect ? '#10B981' : '#EF4444',
-                                                    }}
-                                                >
-                                                    {isTheory ? (isCorrect ? 'Mastered' : 'Needs Review') : (isCorrect ? 'Correct' : 'Missed')}
-                                                </Text>
-                                            </View>
-                                        </View>
-
-                                        {canExplain && (
-                                            <View
-                                                style={{
-                                                    flexDirection: 'row',
-                                                    alignItems: 'center',
-                                                    paddingHorizontal: 10,
-                                                    paddingVertical: 5,
-                                                    borderRadius: 999,
-                                                    backgroundColor: C.surfaceLow,
-                                                }}
-                                            >
-                                                <Text style={{ fontSize: 11, fontWeight: '700', color: C.textSecondary }}>
-                                                    Explain
-                                                </Text>
-                                            </View>
-                                        )}
-                                    </View>
-
-                                    {/* Question Text */}
-                                    <MathText
-                                        content={q.question_text}
-                                        color={C.text}
-                                        fontSize={14}
-                                        fontWeight="600"
-                                    />
-
-                                    {/* Inline Answer Comparison Strip */}
-                                    {!isTheory && (
-                                        <View
-                                            style={{
-                                                backgroundColor: C.surfaceLow,
-                                                borderRadius: 14,
-                                                paddingHorizontal: 12,
-                                                paddingVertical: 9,
-                                                gap: 4,
-                                            }}
-                                        >
-                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                                <Text style={{ fontSize: 11, fontWeight: '700', color: C.textSecondary }}>
-                                                    Your Answer:
-                                                </Text>
-                                                <Text
-                                                    style={{
-                                                        fontSize: 12,
-                                                        fontWeight: '700',
-                                                        color: isCorrect ? '#10B981' : '#EF4444',
-                                                        flex: 1,
-                                                    }}
-                                                    numberOfLines={1}
-                                                >
-                                                    {formatMathPlainText(userAns || 'Skipped')}
-                                                </Text>
-                                            </View>
-
-                                            {!isCorrect && q.correct_answer && (
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                                    <Text style={{ fontSize: 11, fontWeight: '700', color: C.textSecondary }}>
-                                                        Correct:
-                                                    </Text>
-                                                    <Text
-                                                        style={{
-                                                            fontSize: 12,
-                                                            fontWeight: '700',
-                                                            color: '#10B981',
-                                                            flex: 1,
-                                                        }}
-                                                        numberOfLines={1}
-                                                    >
-                                                        {formatMathPlainText(q.correct_answer)}
-                                                    </Text>
-                                                </View>
-                                            )}
-                                        </View>
-                                    )}
-                                </Pressable>
-                            );
-                        })}
-                    </View>
+                    <TheoryCard
+                        key={currentQIndex}
+                        q={currentQ as any}
+                        qi={currentQIndex}
+                        onGraded={(qi: number, passed: boolean) =>
+                            setTheoryResults((p) => ({ ...p, [qi]: passed }))
+                        }
+                    />
                 )}
             </ScrollView>
 
-            {/* Hidden capture view for sharing */}
-            <ShareCard
-                type="quiz"
-                data={{ 
-                    topic: mode === 'topic' ? topic : (selectedFile?.name || 'File Upload'), 
-                    score_percentage: percentage 
-                }}
-                viewShotRef={viewShotRef}
-            />
-
-            {/* Compact Dual-Action Bottom Bar */}
+            {/* Appearing Centered 3D Gold/Cobalt Capsule */}
             <View
-                style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    paddingBottom: Math.max(insets.bottom, 16) + 74,
-                    paddingHorizontal: 20,
-                }}
+                pointerEvents={hasSelectedAction ? 'box-none' : 'none'}
+                style={[
+                    styles.floatingPositioner,
+                    { bottom: Math.max(insets.bottom, 16) + 8 },
+                ]}
             >
-                <Glass
-                    fallbackColor={C.card}
-                    fallbackStyle={{ borderRadius: 999, borderColor: C.border }}
-                    style={{ borderRadius: 999, padding: 8 }}
-                >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                        <Pressable
-                            onPress={handleRetakeQuiz}
-                            accessibilityRole="button"
-                            style={{
-                                minHeight: 50,
-                                paddingHorizontal: 20,
-                                borderRadius: 999,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 8,
-                            }}
-                        >
-                            <Icon name="RotateCcw" size={20} color="default" />
-                            <Text style={{ fontSize: 14, fontWeight: '700', color: C.text }}>
-                                Retake
-                            </Text>
-                        </Pressable>
-
-                        <View style={{ flex: 1 }}>
-                            <AnimatedButton
-                                title={isGuest ? 'Save & Sign Up' : 'New Quiz'}
-                                onPress={handleResetQuiz}
-                                type="capsule"
-                                backgroundColor={isGuest ? '#FFD500' : '#007AFF'}
-                                shadowColor={isGuest ? '#0755B5' : '#0066D6'}
-                                textColor={isGuest ? '#101B54' : '#FFFFFF'}
-                                fullWidth
-                            />
+                <Animated.View style={capsuleAnimatedStyle}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={ctaTitle}
+                        disabled={!hasSelectedAction || (isLoading && currentQIndex >= questions.length - 1)}
+                        onPressIn={() => setCtaPressed(true)}
+                        onPressOut={() => setCtaPressed(false)}
+                        onPress={() => void handleNextQuestion()}
+                    >
+                        <View style={styles.capsuleBase}>
+                            <View
+                                style={[
+                                    styles.capsuleFace,
+                                    ctaPressed && styles.capsuleFacePressed,
+                                ]}
+                            >
+                                <View style={styles.checkBadge}>
+                                    <Check size={14} color="#FFD500" strokeWidth={3.2} />
+                                </View>
+                                <Text style={styles.capsuleLabel}>{ctaTitle}</Text>
+                            </View>
                         </View>
-                    </View>
-                </Glass>
+                    </Pressable>
+                </Animated.View>
             </View>
-
-            {/* Explanation Modal */}
-            <Modal
-                visible={explanationQ !== null}
-                animationType="slide"
-                transparent
-                onRequestClose={() => setExplanationQ(null)}
-            >
-                <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' }}>
-                    <View style={[
-                        s.explanationSheet,
-                        { backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF', paddingBottom: insets.bottom + 24 }
-                    ]}>
-                        {/* Handle */}
-                        <View style={s.sheetHandle} />
-
-                        {/* Header */}
-                        <View style={s.sheetHeader}>
-                            <View style={[
-                                s.reviewStatusBox,
-                                { backgroundColor: C.surfaceLow, marginRight: 0 }
-                            ]}>
-                                <Icon
-                                    name={explanationQ?.isCorrect ? 'CheckCircle2' : 'XCircle'}
-                                    size={18}
-                                    color={explanationQ?.isCorrect ? 'success' : 'destructive'}
-                                />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                                <MathText
-                                    content={explanationQ?.q.question_text || ''}
-                                    color={C.text}
-                                    fontSize={16}
-                                    fontWeight="700"
-                                />
-                            </View>
-                        </View>
-
-                        {/* Correct Answer */}
-                        {explanationQ?.q.correct_answer && (
-                            <View style={{ marginBottom: 16 }}>
-                                <Text style={[s.sheetSectionLabel, { color: C.textTertiary }]}>CORRECT ANSWER</Text>
-                                <View style={[s.sheetAnswerBox, { backgroundColor: 'rgba(16,185,129,0.08)', borderColor: 'rgba(16,185,129,0.25)' }]}>
-                                    <MathText
-                                        content={(() => {
-                                            const options = explanationQ.q.options || [];
-                                            const correctIdx = options.indexOf(explanationQ.q.correct_answer);
-                                            const letter = ['A', 'B', 'C', 'D', 'E'][correctIdx];
-                                            return letter ? `**Option ${letter}:** ${explanationQ.q.correct_answer}` : explanationQ.q.correct_answer;
-                                        })()}
-                                        color="#10b981"
-                                        fontSize={15}
-                                        fontWeight="600"
-                                    />
-                                </View>
-                            </View>
-                        )}
-
-                        {/* Your Answer */}
-                        {explanationQ && selectedAnswers[explanationQ.qi] && (
-                            <View style={{ marginBottom: 16 }}>
-                                <Text style={[s.sheetSectionLabel, { color: C.textTertiary }]}>YOUR CHOICE</Text>
-                                <View style={[
-                                    s.sheetAnswerBox, 
-                                    { 
-                                        backgroundColor: explanationQ.isCorrect ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)', 
-                                        borderColor: explanationQ.isCorrect ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.25)' 
-                                    }
-                                ]}>
-                                    <MathText
-                                        content={(() => {
-                                            const options = explanationQ.q.options || [];
-                                            const userIdx = options.indexOf(selectedAnswers[explanationQ.qi]);
-                                            const letter = ['A', 'B', 'C', 'D', 'E'][userIdx];
-                                            return letter ? `**Option ${letter}:** ${selectedAnswers[explanationQ.qi]}` : selectedAnswers[explanationQ.qi];
-                                        })()}
-                                        color={explanationQ.isCorrect ? '#10b981' : '#ef4444'}
-                                        fontSize={15}
-                                        fontWeight="600"
-                                    />
-                                </View>
-                            </View>
-                        )}
-
-                        {/* Explanation */}
-                        <Text style={[s.sheetSectionLabel, { color: C.textTertiary }]}>EXPLANATION</Text>
-                        <ScrollView style={s.explanationScroll} showsVerticalScrollIndicator={false}>
-                            <MathText
-                                content={(() => {
-                                    if (!explanationQ) return '';
-                                    const { q, isCorrect } = explanationQ;
-                                    const targeted = isCorrect ? q.explanation_right : q.explanation_wrong;
-                                    return targeted || q.explanation || 'No explanation was provided for this question.';
-                                })()}
-                                color={C.textSecondary}
-                                fontSize={15}
-                            />
-                        </ScrollView>
-
-                        {/* Close */}
-                        <Pressable
-                            onPress={() => setExplanationQ(null)}
-                            style={[s.sheetCloseBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F2F2F7' }]}
-                        >
-                            <Text style={[s.sheetCloseBtnText, { color: C.text }]}>Close</Text>
-                        </Pressable>
-                    </View>
-                </View>
-            </Modal>
         </View>
     );
 }
 
-const s = StyleSheet.create({
-    // ── Setup Layout Components ──
-    segmentedControl: { flexDirection: 'row', borderRadius: 999, padding: 4, marginBottom: 24 },
-    segmentedControlLight: { backgroundColor: 'rgba(255,255,255,0.6)', borderWidth: 1, borderColor: '#FFFFFF' },
-    segmentedControlDark: { backgroundColor: 'rgba(0,0,0,0.5)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-    segmentBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 999 },
-    segmentBtnActiveLight: { backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
-    segmentBtnActiveDark: { backgroundColor: 'rgba(255,255,255,0.1)', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 8 },
-    segmentText: { fontSize: 14, letterSpacing: -0.2 },
-    
-    card: { borderRadius: 20, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.03, shadowRadius: 16, elevation: 2, borderWidth: 1, borderColor: 'transparent' },
-    textInput: { fontSize: 16, fontWeight: '600', padding: 8 },
-    
-    uploadBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 36, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(0,122,255,0.3)' },
-    uploadTitle: { fontSize: 16, fontWeight: '700', marginBottom: 6 },
-    uploadSub: { fontSize: 13, fontWeight: '500' },
-    centered: { alignItems: 'center' },
-    processingText: { marginTop: 12, fontSize: 14, fontWeight: '600' },
-
-    sectionTitle: { fontSize: 12, fontWeight: '800', letterSpacing: 1.2, marginBottom: 12, marginLeft: 8, color: '#94a3b8' },
-
-    stepperCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
-    stepperLabel: { fontSize: 16, fontWeight: '600' },
-    stepperControls: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-    stepperBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,122,255,0.1)' },
-    stepperBtnText: { fontSize: 24, fontWeight: '400', lineHeight: 28 },
-    stepperValue: { fontSize: 18, fontWeight: '800', minWidth: 24, textAlign: 'center' },
-
-    optionCard: { flexDirection: 'row', alignItems: 'center' },
-    iconBoxRow: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,122,255,0.1)' },
-    optionTitle: { fontSize: 16, fontWeight: '700', marginBottom: 2 },
-    optionDesc: { fontSize: 13, fontWeight: '500' },
-
-    // Footer actions
-    formFooter: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 24, paddingTop: 16 },
-    generatePillButton: { width: '100%', borderRadius: 100, paddingVertical: 18, alignItems: 'center', shadowColor: '#007AFF', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 12, elevation: 6 },
-    generatePillText: { color: '#FFF', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
-    loadingContainer: { alignItems: 'center', paddingVertical: 12 },
-    loadingText: { fontSize: 15, fontWeight: '700' },
-
-    // Shared Styles
-    header: { paddingHorizontal: 24, paddingBottom: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    headerTitle: { fontSize: 34, fontWeight: '800', letterSpacing: -1 },
-    menuBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-    menuBtnDark: { backgroundColor: 'rgba(255,255,255,0.1)' },
-    menuBtnLight: { backgroundColor: '#F8FAFF', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 1 },
-    textWhite: { color: 'white' },
-    textSlate900: { color: '#0f172a' },
-    sectionHeader: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1.2, color: '#94a3b8', marginBottom: 16, marginLeft: 4 },
-    footer: { paddingVertical: 16 },
-
-    // Quiz View
-    quizHeader: { paddingTop: 60, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.1)' },
-    quizHeaderContent: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, justifyContent: 'space-between' },
-    quitBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.05)' },
-    progressContainer: { flex: 1, alignItems: 'center' },
-    progressText: { fontWeight: '900', fontSize: 17 },
-    timerBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, borderWidth: 1 },
-    timerDark: { borderColor: 'rgba(255,255,255,0.1)', backgroundColor: 'rgba(255,255,255,0.05)' },
-    timerLight: { borderColor: '#E2E8F0', backgroundColor: '#fff' },
-    timerCritical: { borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)' },
-    timerValue: { fontWeight: '700', fontSize: 12 },
-    quizNumBox: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-    quizNumText: { fontWeight: '600', fontSize: 13 },
-    quizProgressLabel: { color: '#94a3b8', fontWeight: '700', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1 },
-    // Results View
-    resultsHeader: { borderRadius: 20, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, padding: 24, alignItems: 'center', marginBottom: 28 },
-    resultsIconBox: { width: 80, height: 80, backgroundColor: 'rgba(0,122,255,0.12)', borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 20, borderWidth: 1, borderColor: 'rgba(0,122,255,0.15)' },
-    resultsTitle: { fontWeight: '600', fontSize: 15, marginBottom: 6 },
-    scoreValue: { fontSize: 46, fontWeight: '700', letterSpacing: -1.5 },
-    resultsSubtitle: { color: '#6D6D72', fontWeight: '400', fontSize: 15, marginTop: 8, textAlign: 'center', paddingHorizontal: 16, lineHeight: 20 },
-    resultsMeta: { flexDirection: 'row', marginTop: 32, gap: 12, width: '100%' },
-    metaCard: { flex: 1, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-    metaText: { fontWeight: '700', fontSize: 12, marginLeft: 8 },
-    reviewCard: { padding: 16, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, marginBottom: 10, overflow: 'hidden', flexDirection: 'row', alignItems: 'center' },
-    reviewCardDark: { borderColor: 'rgba(255,255,255,0.05)', backgroundColor: 'rgba(255,255,255,0.05)' },
-    reviewCardLight: { backgroundColor: '#fff', borderColor: '#F1F5F9' },
-    reviewStatusBox: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 16 },
-    reviewQuestion: { fontWeight: '600', fontSize: 14 },
-    reviewMeta: { color: '#64748b', fontSize: 11, fontWeight: '500', marginTop: 2 },
-    shareBtn: { height: 52, borderRadius: 16, flex: 1, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', borderWidth: 1 },
-    shareBtnDark: { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.05)' },
-    shareBtnLight: { backgroundColor: '#fff', borderColor: '#F1F5F9' },
-    exportBtn: { height: 52, overflow: 'hidden', borderRadius: 16, flex: 1 },
-    exportBtnContent: { height: '100%', alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
-    exportBtnText: { color: '#fff', fontWeight: '700', fontSize: 15, marginLeft: 8 },
-    actionBtnText: { fontWeight: '700', fontSize: 15, marginLeft: 8 },
-    returnBtn: { height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-
-    // Explanation Bottom Sheet
-    explanationSheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 12, maxHeight: '80%' },
-    sheetHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: 'rgba(120,120,128,0.3)', alignSelf: 'center', marginBottom: 20 },
-    sheetHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 20 },
-    sheetTitle: { flex: 1, fontSize: 16, fontWeight: '700', lineHeight: 22 },
-    sheetSectionLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 8 },
-    sheetAnswerBox: { padding: 14, borderRadius: 14, borderWidth: 1 },
-    explanationScroll: { maxHeight: 200, marginBottom: 20 },
-    explanationText: { fontSize: 15, lineHeight: 24, fontWeight: '400' },
-    sheetCloseBtn: { height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-    sheetCloseBtnText: { fontWeight: '700', fontSize: 16 },
-});
-
-// ── Setup Form StyleSheet (setupStyles) ──────────────────────────────────────
-const setupStyles = StyleSheet.create({
+const styles = StyleSheet.create({
     root: {
         flex: 1,
     },
-    header: {
+    setupHeader: {
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 20,
         paddingBottom: 14,
         gap: 14,
+    },
+    setupHeaderTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 22,
+        lineHeight: 27,
+        letterSpacing: -0.4,
+        color: DASHBOARD_THEME.ink,
+    },
+    headerBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingBottom: 14,
+        gap: 12,
     },
     backButton: {
         width: 44,
@@ -1953,27 +1033,196 @@ const setupStyles = StyleSheet.create({
         justifyContent: 'center',
         ...DASHBOARD_THEME.cardShadow,
     },
-    headerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 22,
-        lineHeight: 27,
-        letterSpacing: -0.4,
-        color: DASHBOARD_THEME.ink,
-    },
-    loadingStageWrap: {
+    progressCenterWrap: {
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingHorizontal: 28,
-        paddingBottom: 64,
     },
-    loadingStageTitle: {
+    progressTrack: {
+        width: 112,
+        height: 5,
+        borderRadius: 2.5,
+        backgroundColor: DASHBOARD_THEME.borderLight,
+        overflow: 'hidden',
+    },
+    progressFill: {
+        height: '100%',
+        borderRadius: 2.5,
+        backgroundColor: DASHBOARD_THEME.primary,
+    },
+    counterPill: {
+        minHeight: 34,
+        paddingHorizontal: 12,
+        borderRadius: DASHBOARD_THEME.radii.pill,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    counterText: {
         fontFamily: 'Allo-Bold',
-        fontSize: 20,
+        fontSize: 12.5,
+        color: DASHBOARD_THEME.ink,
+        fontVariant: ['tabular-nums'],
+    },
+    scroll: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 8,
+    },
+    floatingPositioner: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 40,
+    },
+    capsuleBase: {
+        backgroundColor: '#0755B5',
+        borderRadius: 28,
+        borderCurve: 'continuous',
+        paddingBottom: 4,
+        shadowColor: '#101B54',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.18,
+        shadowRadius: 12,
+        elevation: 6,
+    },
+    capsuleFace: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        height: 50,
+        paddingHorizontal: 24,
+        borderRadius: 26,
+        borderCurve: 'continuous',
+        backgroundColor: '#FFD500',
+        borderWidth: 2,
+        borderColor: '#0755B5',
+    },
+    secondaryCapsuleFace: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        height: 50,
+        paddingHorizontal: 22,
+        borderRadius: 26,
+        borderCurve: 'continuous',
+        backgroundColor: '#FFFFFF',
+        borderWidth: 2,
+        borderColor: '#0755B5',
+    },
+    capsuleFacePressed: {
+        transform: [{ translateY: 3 }],
+    },
+    checkBadge: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    capsuleLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 16,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.ink,
+    },
+    resultScroll: {
+        flexGrow: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 20,
+        paddingTop: 6,
+    },
+    heroStageWrap: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginTop: 4,
+    },
+    scoreBlock: {
+        alignItems: 'center',
+        marginTop: 6,
+        paddingHorizontal: 12,
+    },
+    resultScore: {
+        fontFamily: 'Allo-Black',
+        fontSize: 66,
+        lineHeight: 72,
+        letterSpacing: -2.4,
+        color: DASHBOARD_THEME.ink,
+        fontVariant: ['tabular-nums'],
+    },
+    resultSubcopy: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 14.5,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.textSecondary,
+        textAlign: 'center',
+        marginTop: 6,
+    },
+    statsBentoRow: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        gap: 10,
+        marginTop: 22,
+        width: '100%',
+    },
+    statBentoCard: {
+        flex: 1,
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        paddingVertical: 14,
+        paddingHorizontal: 10,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    statBentoValue: {
+        fontFamily: 'Allo-Black',
+        fontSize: 22,
         lineHeight: 26,
         color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        marginTop: 14,
-        letterSpacing: -0.3,
+        fontVariant: ['tabular-nums'],
+        marginTop: 2,
+    },
+    statBentoLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 12,
+        color: DASHBOARD_THEME.textSecondary,
+    },
+    resultBottomDock: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        paddingHorizontal: 20,
+        paddingTop: 10,
+        zIndex: 40,
+    },
+    resultDockRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    dockBtnFlexSecondary: {
+        flex: 1,
+    },
+    dockBtnFlexPrimary: {
+        flex: 1.15,
     },
 });

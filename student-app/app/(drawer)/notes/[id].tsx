@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import {
     ActivityIndicator,
     Alert,
     Image,
+    Keyboard,
     KeyboardAvoidingView,
     Modal,
     Platform,
@@ -13,12 +14,17 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
 import Animated, {
+    Easing,
     Extrapolation,
+    cancelAnimation,
     interpolate,
     useAnimatedStyle,
     useReducedMotion,
     useSharedValue,
+    withDelay,
+    withRepeat,
     withSequence,
     withSpring,
     withTiming,
@@ -45,6 +51,7 @@ import { TextInput } from '@/components/ui/TextInput';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { haptics } from '@/lib/haptics';
+import { createDeckFromTopic } from '@/lib/flashcardsService';
 import {
     AUTOSAVE_INTERVAL_MS,
     countWords,
@@ -59,6 +66,23 @@ import {
     type StudyNote,
 } from '@/lib/notesService';
 
+function buildCleanNoteTitle(rawTitle: string, docName?: string, body?: string): string {
+    const explicit = rawTitle.trim();
+    if (explicit) return explicit;
+    if (docName?.trim()) {
+        return docName.trim().replace(/\.[^/.]+$/, '');
+    }
+    const firstLine = (body || '')
+        .split('\n')
+        .map((line) => line.trim())
+        .find((line) => line.length > 0);
+    if (!firstLine) return 'Study Note';
+    if (firstLine.length <= 48) return firstLine;
+    const sliced = firstLine.slice(0, 48);
+    const lastSpace = sliced.lastIndexOf(' ');
+    return (lastSpace > 18 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
 function escapeHtml(raw: string): string {
     return raw
         .replace(/&/g, '&amp;')
@@ -66,6 +90,62 @@ function escapeHtml(raw: string): string {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+function FloatingTransformCircle({
+    label,
+    icon: CircleIcon,
+    delayMs,
+    onPress,
+}: {
+    label: string;
+    icon: ComponentType<{ width?: number; height?: number }>;
+    delayMs: number;
+    onPress: () => void;
+}) {
+    const reduceMotion = useReducedMotion();
+    const bob = useSharedValue(0);
+
+    useEffect(() => {
+        cancelAnimation(bob);
+        bob.value = 0;
+        if (reduceMotion) return;
+        bob.value = withDelay(
+            delayMs,
+            withRepeat(
+                withSequence(
+                    withTiming(-8, { duration: 760, easing: Easing.inOut(Easing.sin) }),
+                    withTiming(0, { duration: 760, easing: Easing.inOut(Easing.sin) }),
+                ),
+                -1,
+                false,
+            ),
+        );
+        return () => cancelAnimation(bob);
+    }, [bob, delayMs, reduceMotion]);
+
+    const floatStyle = useAnimatedStyle(() => ({
+        transform: [{ translateY: bob.value }],
+    }));
+
+    return (
+        <Animated.View style={floatStyle}>
+            <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Turn note into ${label}`}
+                onPress={onPress}
+                style={({ pressed }) => [
+                    styles.floatingCircleCol,
+                    pressed && styles.floatingCirclePressed,
+                ]}
+            >
+                <View style={styles.floatingCircleFace}>
+                    <CircleIcon width={34} height={34} />
+                </View>
+                <Text style={styles.floatingCircleLabel}>{label}</Text>
+            </Pressable>
+        </Animated.View>
+    );
 }
 
 function buildNotePdfHtml(note: {
@@ -138,6 +218,9 @@ export default function NoteEditorScreen() {
     const [savePressed, setSavePressed] = useState(false);
     const [saveMorphState, setSaveMorphState] = useState<'idle' | 'saved'>('idle');
     const [loaded, setLoaded] = useState(isNewParam);
+    const [startingTransform, setStartingTransform] = useState<
+        'summary' | 'quiz' | 'flashcards' | null
+    >(null);
 
     const titleInputRef = useRef<RNTextInput>(null);
     const savedMorphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -183,13 +266,20 @@ export default function NoteEditorScreen() {
         images.length > 0 ||
         documents.length > 0;
 
-    // During the progressive sign-up walkthrough, once the guest adds content,
-    // advance the coach-mark to guide them to turn their note into 1 AI tool.
+    // Only unlock/show the AI transform dock once text has actually been typed,
+    // pasted, or extracted from a document (not while merely selecting a file
+    // or answering the "Extract into this note?" prompt).
+    const hasTransformableContent =
+        !isExtractingDocId &&
+        (body.trim().length > 0 || documents.some((d) => Boolean(d.extractionId)));
+
+    // During the progressive sign-up walkthrough, once the guest adds or extracts text,
+    // guide them to tap Save first before presenting the 3 spark options.
     useEffect(() => {
-        if (isGuest && walkthroughStep === 'write_note' && hasContent) {
-            void advanceWalkthrough('pick_transform');
+        if (isGuest && walkthroughStep === 'write_note' && hasTransformableContent) {
+            void advanceWalkthrough('save_note');
         }
-    }, [isGuest, walkthroughStep, hasContent, advanceWalkthrough]);
+    }, [isGuest, walkthroughStep, hasTransformableContent, advanceWalkthrough]);
 
     // Persist note helper (used by both 5-min autosave and Save capsule)
     const persistCurrentNote = useCallback(
@@ -301,16 +391,32 @@ export default function NoteEditorScreen() {
 
     const handleManualSave = useCallback(async () => {
         if (saveMorphState === 'saved') return;
+        Keyboard.dismiss();
         await persistCurrentNote('manual');
         setSaveMorphState('saved');
         if (savedMorphTimerRef.current) {
             clearTimeout(savedMorphTimerRef.current);
         }
+        const shouldOpenSparkPicker =
+            isGuest &&
+            hasTransformableContent &&
+            (walkthroughStep === 'save_note' || walkthroughStep === 'write_note');
+
         savedMorphTimerRef.current = setTimeout(() => {
             setSaveMorphState('idle');
             savedMorphTimerRef.current = null;
-        }, 720);
-    }, [persistCurrentNote, saveMorphState]);
+            if (shouldOpenSparkPicker) {
+                void advanceWalkthrough('pick_transform');
+            }
+        }, shouldOpenSparkPicker ? 480 : 720);
+    }, [
+        persistCurrentNote,
+        saveMorphState,
+        isGuest,
+        hasTransformableContent,
+        walkthroughStep,
+        advanceWalkthrough,
+    ]);
 
     const openPaywall = useCallback(() => {
         void haptics.selectionAsync();
@@ -328,6 +434,7 @@ export default function NoteEditorScreen() {
 
     const handleTransformNote = useCallback(
         async (target: 'summary' | 'quiz' | 'flashcards') => {
+            if (startingTransform) return;
             void haptics.selectionAsync();
             if (!hasContent) return;
 
@@ -336,39 +443,75 @@ export default function NoteEditorScreen() {
                 return;
             }
 
-            await persistCurrentNote('manual');
+            setStartingTransform(target);
+            try {
+                await persistCurrentNote('manual');
 
-            const cleanTitle =
-                title.trim() ||
-                documents[0]?.name?.replace(/\.[^/.]+$/, '') ||
-                body.trim().split('\n')[0].slice(0, 64) ||
-                'Study Note';
-            const combinedContent = body.trim();
-            const firstExtractedDoc = documents.find((d) => Boolean(d.extractionId));
+                const cleanTitle = buildCleanNoteTitle(title, documents[0]?.name, body);
+                const combinedContent = body.trim();
+                const firstExtractedDoc = documents.find((d) => Boolean(d.extractionId));
 
-            setPendingTransform({
-                noteId,
-                title: cleanTitle,
-                content: combinedContent,
-                extractionId: firstExtractedDoc?.extractionId,
-                docName: firstExtractedDoc?.name,
-                target,
-                createdAt: Date.now(),
-            });
+                if (
+                    isGuest &&
+                    (walkthroughStep === 'write_note' || walkthroughStep === 'pick_transform')
+                ) {
+                    await advanceWalkthrough('trial_active');
+                }
 
-            if (isGuest && (walkthroughStep === 'write_note' || walkthroughStep === 'pick_transform')) {
-                await advanceWalkthrough('trial_active');
-            }
+                if (target === 'flashcards') {
+                    // Skip the Create Flashcards form completely — create deck & stream immediately from note content.
+                    const cardCount = 5;
+                    const deck = await createDeckFromTopic(cleanTitle, cardCount);
+                    if (!deck?.id) {
+                        throw new Error('Could not create a flashcard deck from your note.');
+                    }
+                    if (combinedContent) {
+                        useGuestWalkthroughStore
+                            .getState()
+                            .setFlashcardNoteContent(String(deck.id), combinedContent);
+                    }
+                    const nextParams: Record<string, string> = {
+                        id: String(deck.id),
+                        autoStart: 'true',
+                        topic: cleanTitle,
+                        card_count: String(cardCount),
+                    };
+                    if (firstExtractedDoc?.extractionId) {
+                        nextParams.extraction_id = firstExtractedDoc.extractionId;
+                    }
+                    router.push({
+                        pathname: '/(drawer)/flashcards/[id]' as any,
+                        params: nextParams,
+                    });
+                    return;
+                }
 
-            if (target === 'summary') {
-                router.push('/(drawer)/summary?fromNote=true' as any);
-            } else if (target === 'quiz') {
-                router.push('/(drawer)/generate?fromNote=true' as any);
-            } else {
-                router.push('/(drawer)/flashcards/create?fromNote=true' as any);
+                setPendingTransform({
+                    noteId,
+                    title: cleanTitle,
+                    content: combinedContent,
+                    extractionId: firstExtractedDoc?.extractionId,
+                    docName: firstExtractedDoc?.name,
+                    target,
+                    createdAt: Date.now(),
+                });
+
+                if (target === 'summary') {
+                    router.push('/(drawer)/summary?fromNote=true&autoStart=true' as any);
+                } else {
+                    router.push('/(drawer)/generate?fromNote=true&autoStart=true' as any);
+                }
+            } catch (err: any) {
+                Alert.alert(
+                    'Could not start generation',
+                    err?.message || 'Please check your connection and try again.',
+                );
+            } finally {
+                setStartingTransform(null);
             }
         },
         [
+            startingTransform,
             hasContent,
             isGuest,
             walkthroughStep,
@@ -526,6 +669,77 @@ export default function NoteEditorScreen() {
     };
 
     const docsLocked = !isPro && documents.length >= FREE_NOTE_MAX_DOCS;
+    const isGuestWalkthroughActive =
+        isGuest &&
+        (walkthroughStep === 'write_note' ||
+            walkthroughStep === 'save_note' ||
+            walkthroughStep === 'pick_transform' ||
+            walkthroughStep === 'trial_active');
+    const showSaveCoachMark =
+        isGuest &&
+        walkthroughStep === 'save_note' &&
+        hasTransformableContent &&
+        saveCapsuleVisible &&
+        saveMorphState !== 'saved';
+    const showTransformWalkthrough =
+        isGuest &&
+        hasTransformableContent &&
+        (walkthroughStep === 'pick_transform' || walkthroughStep === 'trial_active');
+
+    const renderTransformButtons = () => (
+        <View style={styles.transformTray}>
+            <View style={styles.transformBtnWrap}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Turn note into Summary"
+                    onPress={() => void handleTransformNote('summary')}
+                    style={({ pressed }) => [
+                        styles.transformTile,
+                        pressed && styles.transformTilePressed,
+                    ]}
+                >
+                    <LibraryResearchIcon width={26} height={26} />
+                    <Text numberOfLines={1} style={styles.transformBtnLabel}>
+                        Summary
+                    </Text>
+                </Pressable>
+            </View>
+
+            <View style={styles.transformBtnWrap}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Turn note into Quiz"
+                    onPress={() => void handleTransformNote('quiz')}
+                    style={({ pressed }) => [
+                        styles.transformTile,
+                        pressed && styles.transformTilePressed,
+                    ]}
+                >
+                    <EducationDegreeIcon width={26} height={26} />
+                    <Text numberOfLines={1} style={styles.transformBtnLabel}>
+                        Quiz
+                    </Text>
+                </Pressable>
+            </View>
+
+            <View style={styles.transformBtnWrap}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Turn note into Flashcards"
+                    onPress={() => void handleTransformNote('flashcards')}
+                    style={({ pressed }) => [
+                        styles.transformTile,
+                        pressed && styles.transformTilePressed,
+                    ]}
+                >
+                    <DrawerInboxIcon width={26} height={26} />
+                    <Text numberOfLines={1} style={styles.transformBtnLabel}>
+                        Flashcards
+                    </Text>
+                </Pressable>
+            </View>
+        </View>
+    );
 
     return (
         <KeyboardAvoidingView
@@ -540,8 +754,12 @@ export default function NoteEditorScreen() {
                     activeOpacity={0.78}
                     accessibilityRole="button"
                     accessibilityLabel="Back"
+                    disabled={isGuestWalkthroughActive}
                     onPress={handleBack}
-                    style={styles.backButton}
+                    style={[
+                        styles.backButton,
+                        isGuestWalkthroughActive && { opacity: 0.32 },
+                    ]}
                 >
                     <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
@@ -559,9 +777,12 @@ export default function NoteEditorScreen() {
                             activeOpacity={0.78}
                             accessibilityRole="button"
                             accessibilityLabel="Share note as PDF"
-                            disabled={isExportingPdf}
+                            disabled={isGuestWalkthroughActive || isExportingPdf}
                             onPress={handleSharePdf}
-                            style={styles.iconActionBtn}
+                            style={[
+                                styles.iconActionBtn,
+                                isGuestWalkthroughActive && { opacity: 0.32 },
+                            ]}
                         >
                             {isExportingPdf ? (
                                 <ActivityIndicator
@@ -585,16 +806,20 @@ export default function NoteEditorScreen() {
                 style={styles.scroll}
                 contentContainerStyle={[
                     styles.scrollContent,
-                    { paddingBottom: Math.max(insets.bottom, 20) + 180 },
+                    {
+                        paddingBottom:
+                            Math.max(insets.bottom, 20) +
+                            (showTransformWalkthrough ? 250 : 180),
+                    },
                 ]}
                 showsVerticalScrollIndicator={false}
+                keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
             >
-                {isGuest && walkthroughStep === 'write_note' && !hasContent ? (
+                {isGuestWalkthroughActive && !hasContent ? (
                     <View style={styles.writeCoachWrap}>
                         <GuestCoachMark
-                            message="Type, paste, or tap Doc to upload"
-                            sublabel="No word limit — add anything you want to study"
+                            message="Type, paste, or upload a note"
                             direction="down"
                         />
                     </View>
@@ -618,6 +843,13 @@ export default function NoteEditorScreen() {
 
                 {lastSavedLabel ? (
                     <Text style={styles.autosaveLabel}>{lastSavedLabel}</Text>
+                ) : null}
+
+                {/* Non-walkthrough quick transform strip right under Title */}
+                {hasTransformableContent && !isGuestWalkthroughActive ? (
+                    <View style={styles.transformSectionInline}>
+                        {renderTransformButtons()}
+                    </View>
                 ) : null}
 
                 {/* Body */}
@@ -684,23 +916,12 @@ export default function NoteEditorScreen() {
                                         ) : null}
                                     </View>
 
-                                    <TouchableOpacity
-                                        activeOpacity={0.78}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Extract text from ${doc.name}`}
-                                        disabled={extracting}
-                                        onPress={() => void handleExtractDocument(doc)}
-                                        style={styles.extractPill}
-                                    >
-                                        {extracting ? (
-                                            <ActivityIndicator
-                                                size="small"
-                                                color={DASHBOARD_THEME.primary}
-                                            />
-                                        ) : (
-                                            <Text style={styles.extractPillText}>Extract</Text>
-                                        )}
-                                    </TouchableOpacity>
+                                    {extracting ? (
+                                        <ActivityIndicator
+                                            size="small"
+                                            color={DASHBOARD_THEME.primary}
+                                        />
+                                    ) : null}
 
                                     <TouchableOpacity
                                         activeOpacity={0.75}
@@ -726,92 +947,86 @@ export default function NoteEditorScreen() {
                         })}
                     </View>
                 ) : null}
-
-                {/* Turn Note Into Summary / Quiz / Flashcards */}
-                {hasContent ? (
-                    <View style={styles.transformSection}>
-                        {isGuest && walkthroughStep === 'pick_transform' ? (
-                            <View style={styles.transformCoachWrap}>
-                                <GuestCoachMark
-                                    message="Pick one to light up your note"
-                                    sublabel="Turn it into a Summary, Quiz, or Flashcards"
-                                    direction="down"
-                                />
-                            </View>
-                        ) : null}
-
-                        <Text style={styles.transformHeading}>TURN THIS NOTE INTO</Text>
-                        <View
-                            style={[
-                                styles.transformRow,
-                                isGuest &&
-                                    walkthroughStep === 'pick_transform' &&
-                                    styles.transformRowHighlighted,
-                            ]}
-                        >
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Turn note into Summary"
-                                onPress={() => void handleTransformNote('summary')}
-                                style={({ pressed }) => [
-                                    styles.transformBtnWrap,
-                                    pressed && styles.transformBtnPressed,
-                                ]}
-                            >
-                                <View style={styles.transformBtnBase}>
-                                    <View style={styles.transformBtnFace}>
-                                        <LibraryResearchIcon width={24} height={24} />
-                                        <Text style={styles.transformBtnLabel}>Summary</Text>
-                                    </View>
-                                </View>
-                            </Pressable>
-
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Turn note into Quiz"
-                                onPress={() => void handleTransformNote('quiz')}
-                                style={({ pressed }) => [
-                                    styles.transformBtnWrap,
-                                    pressed && styles.transformBtnPressed,
-                                ]}
-                            >
-                                <View style={styles.transformBtnBase}>
-                                    <View style={styles.transformBtnFace}>
-                                        <EducationDegreeIcon width={24} height={24} />
-                                        <Text style={styles.transformBtnLabel}>Quiz</Text>
-                                    </View>
-                                </View>
-                            </Pressable>
-
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Turn note into Flashcards"
-                                onPress={() => void handleTransformNote('flashcards')}
-                                style={({ pressed }) => [
-                                    styles.transformBtnWrap,
-                                    pressed && styles.transformBtnPressed,
-                                ]}
-                            >
-                                <View style={styles.transformBtnBase}>
-                                    <View style={styles.transformBtnFace}>
-                                        <DrawerInboxIcon width={24} height={24} />
-                                        <Text style={styles.transformBtnLabel}>Flashcards</Text>
-                                    </View>
-                                </View>
-                            </Pressable>
-                        </View>
-                    </View>
-                ) : null}
             </ScrollView>
 
-            {/* Floating iOS 26 Liquid Glass Pills + Appearing 3D Save Capsule */}
-            <View
-                pointerEvents="box-none"
-                style={[
-                    styles.bottomBar,
-                    { paddingBottom: Math.max(insets.bottom, 12) + 8 },
-                ]}
-            >
+            {/* Full-screen Blurred Spotlight with Floating Circular Options above Coach-Mark */}
+            {showTransformWalkthrough ? (
+                <View pointerEvents="auto" style={styles.transformSpotlightOverlay}>
+                    <BlurView
+                        intensity={48}
+                        tint="dark"
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <View style={styles.transformSpotlightScrim} />
+
+                    <View
+                        style={[
+                            styles.transformSpotlightCenter,
+                            { paddingBottom: Math.max(insets.bottom, 24) },
+                        ]}
+                    >
+                        {startingTransform ? (
+                            <View style={styles.startingPill}>
+                                <ActivityIndicator size="small" color={DASHBOARD_THEME.accent} />
+                                <Text style={styles.startingPillText}>
+                                    Starting {startingTransform}...
+                                </Text>
+                            </View>
+                        ) : null}
+                        <View style={styles.floatingCirclesRow}>
+                            <FloatingTransformCircle
+                                label="Summary"
+                                icon={LibraryResearchIcon}
+                                delayMs={0}
+                                onPress={() => void handleTransformNote('summary')}
+                            />
+                            <FloatingTransformCircle
+                                label="Quiz"
+                                icon={EducationDegreeIcon}
+                                delayMs={180}
+                                onPress={() => void handleTransformNote('quiz')}
+                            />
+                            <FloatingTransformCircle
+                                label="Flashcards"
+                                icon={DrawerInboxIcon}
+                                delayMs={360}
+                                onPress={() => void handleTransformNote('flashcards')}
+                            />
+                        </View>
+
+                        <View pointerEvents="none" style={styles.transformCoachBelowWrap}>
+                            <GuestCoachMark
+                                message="Choose your first spark"
+                                direction="up"
+                            />
+                        </View>
+                    </View>
+                </View>
+            ) : (
+                /* Floating iOS 26 Liquid Glass Pills + Appearing 3D Save Capsule */
+                <View
+                    pointerEvents="box-none"
+                    style={[
+                        styles.bottomBar,
+                        { paddingBottom: Math.max(insets.bottom, 12) + 8 },
+                    ]}
+                >
+                    {showSaveCoachMark ? (
+                        <View
+                            pointerEvents="none"
+                            style={[
+                                styles.saveCoachMarkWrap,
+                                { bottom: Math.max(insets.bottom, 12) + 64 },
+                            ]}
+                        >
+                            <GuestCoachMark
+                                message="Tap Save when you're ready"
+                                direction="down"
+                                align="right"
+                                arrowOffset={38}
+                            />
+                        </View>
+                    ) : null}
                 <View pointerEvents="box-none" style={styles.attachGroup}>
                     {/* Image Floating Glass Pill (Pro-locked on Free) */}
                     <Glass
@@ -922,7 +1137,8 @@ export default function NoteEditorScreen() {
                         </Animated.View>
                     </Pressable>
                 </Animated.View>
-            </View>
+                </View>
+            )}
 
             {/* Fullscreen Image Preview Modal */}
             <Modal
@@ -1233,65 +1449,136 @@ const styles = StyleSheet.create({
         marginBottom: 16,
         alignItems: 'center',
     },
-    transformSection: {
-        marginTop: 28,
-        paddingTop: 18,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: DASHBOARD_THEME.borderLight,
+    saveCoachMarkWrap: {
+        position: 'absolute',
+        right: 20,
+        zIndex: 35,
     },
-    transformCoachWrap: {
-        marginBottom: 14,
+    transformSectionInline: {
+        marginTop: 8,
+        marginBottom: 18,
+    },
+    transformSpotlightOverlay: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 40,
+        justifyContent: 'center',
         alignItems: 'center',
     },
-    transformHeading: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        letterSpacing: 0.8,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 10,
-        marginLeft: 2,
+    transformSpotlightScrim: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: 'rgba(16, 27, 84, 0.52)',
     },
-    transformRow: {
+    transformSpotlightCenter: {
+        width: '100%',
+        paddingHorizontal: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    floatingCirclesRow: {
         flexDirection: 'row',
-        gap: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 24,
+        marginBottom: 18,
     },
-    transformRowHighlighted: {
-        padding: 8,
-        borderRadius: 22,
+    floatingCircleCol: {
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    floatingCirclePressed: {
+        transform: [{ scale: 0.92 }],
+    },
+    floatingCircleFace: {
+        width: 78,
+        height: 78,
+        borderRadius: 39,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 2.5,
+        borderColor: DASHBOARD_THEME.accent,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: DASHBOARD_THEME.accent,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.38,
+        shadowRadius: 16,
+        elevation: 10,
+    },
+    floatingCircleLabel: {
+        marginTop: 9,
+        fontFamily: 'Allo-Bold',
+        fontSize: 13.5,
+        color: '#FFFFFF',
+        textAlign: 'center',
+        textShadowColor: 'rgba(16, 27, 84, 0.55)',
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 4,
+    },
+    transformCoachBelowWrap: {
+        alignItems: 'center',
+    },
+    startingPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginBottom: 18,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 999,
+        backgroundColor: DASHBOARD_THEME.ink,
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.accent,
+    },
+    startingPillText: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 13,
+        color: '#FFFFFF',
+    },
+    transformTray: {
+        width: '100%',
+        flexDirection: 'row',
+        gap: 6,
+        padding: 6,
+        borderRadius: 24,
         borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 1.75,
-        borderColor: DASHBOARD_THEME.primary,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        shadowColor: DASHBOARD_THEME.ink,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.12,
+        shadowRadius: 16,
+        elevation: 8,
     },
     transformBtnWrap: {
         flex: 1,
+        minWidth: 0,
     },
-    transformBtnPressed: {
-        transform: [{ translateY: 2 }],
-    },
-    transformBtnBase: {
-        width: '100%',
-        backgroundColor: DASHBOARD_THEME.primary,
-        borderRadius: 18,
-        borderCurve: 'continuous',
-        paddingBottom: 3,
-    },
-    transformBtnFace: {
+    transformTile: {
         width: '100%',
         paddingVertical: 12,
-        paddingHorizontal: 8,
-        borderRadius: 16,
+        paddingHorizontal: 6,
+        borderRadius: 18,
         borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1.75,
-        borderColor: DASHBOARD_THEME.primary,
+        backgroundColor: DASHBOARD_THEME.surface,
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
     },
+    transformTilePressed: {
+        backgroundColor: '#EAF2FD',
+        transform: [{ scale: 0.97 }],
+    },
     transformBtnLabel: {
         fontFamily: 'Allo-Bold',
-        fontSize: 12.5,
+        fontSize: 13,
         color: DASHBOARD_THEME.ink,
     },
 });

@@ -1,5 +1,6 @@
 import { type ComponentType } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { BlurView } from 'expo-blur';
 import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -63,13 +64,27 @@ export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) 
             transparent
             animationType="fade"
             statusBarTranslucent
-            onRequestClose={onClose}
+            onRequestClose={highlightNotes ? () => {} : onClose}
         >
-            <View style={styles.modalOverlay}>
+            <View
+                style={[
+                    styles.modalOverlay,
+                    highlightNotes && styles.modalOverlayWalkthrough,
+                ]}
+            >
+                {highlightNotes ? (
+                    <BlurView
+                        intensity={22}
+                        tint="dark"
+                        style={StyleSheet.absoluteFill}
+                    />
+                ) : null}
                 <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Close create menu"
-                    onPress={onClose}
+                    accessibilityLabel={
+                        highlightNotes ? 'Tap New notes to continue' : 'Close create menu'
+                    }
+                    onPress={highlightNotes ? undefined : onClose}
                     style={StyleSheet.absoluteFill}
                 />
                 {highlightNotes ? (
@@ -77,21 +92,20 @@ export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) 
                         pointerEvents="none"
                         style={[
                             styles.coachMarkWrap,
-                            { bottom: Math.max(insets.bottom, 12) + 334 },
+                            { bottom: Math.max(insets.bottom, 12) + 338 },
                         ]}
                     >
                         <GuestCoachMark
-                            message="Tap New notes to start"
-                            sublabel="Type, paste, or upload any study material"
+                            message="Tap New notes"
                             direction="down"
-                            compact
+                            align="center"
                         />
                     </View>
                 ) : null}
                 <Glass
                     glassEffectStyle="regular"
                     interactive
-                    fallbackColor="rgba(255,255,255,0.94)"
+                    fallbackColor="rgba(255,255,255,0.96)"
                     style={[
                         styles.menuCard,
                         {
@@ -102,13 +116,19 @@ export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) 
                     {CREATE_ACTIONS.map(({ label, route, icon: ActionIcon }, index) => {
                         const isNotesGuideTarget =
                             highlightNotes && route === '/(drawer)/notes';
+                        const isDimmedByWalkthrough =
+                            highlightNotes && !isNotesGuideTarget;
                         return (
                             <View key={label}>
                                 <Pressable
                                     accessibilityRole="button"
                                     accessibilityLabel={label}
+                                    disabled={isDimmedByWalkthrough}
                                     onPress={() => handleAction(route)}
-                                    style={styles.menuItem}
+                                    style={[
+                                        styles.menuItem,
+                                        isDimmedByWalkthrough && styles.menuItemDimmed,
+                                    ]}
                                 >
                                     {({ pressed }) => (
                                         <View
@@ -154,6 +174,9 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: 'rgba(16,27,84,0.18)',
     },
+    modalOverlayWalkthrough: {
+        backgroundColor: 'rgba(16,27,84,0.36)',
+    },
     menuCard: {
         position: 'absolute',
         right: 20,
@@ -169,6 +192,9 @@ const styles = StyleSheet.create({
     menuItem: {
         width: '100%',
     },
+    menuItemDimmed: {
+        opacity: 0.3,
+    },
     menuItemPressed: {
         backgroundColor: DASHBOARD_THEME.rowHighlight,
     },
@@ -180,7 +206,8 @@ const styles = StyleSheet.create({
     coachMarkWrap: {
         position: 'absolute',
         right: 20,
-        alignItems: 'flex-end',
+        width: 236,
+        alignItems: 'center',
         zIndex: 50,
     },
     menuItemContent: {

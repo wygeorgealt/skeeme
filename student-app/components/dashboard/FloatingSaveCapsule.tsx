@@ -275,6 +275,7 @@ export function FloatingSaveCapsule({
                                             <AnimatedMascot
                                                 size={220}
                                                 animation={errorAnimation}
+                                                stopAfterMs={4800}
                                                 playbackKey={`err-${playbackKey}`}
                                             />
                                         ) : (
