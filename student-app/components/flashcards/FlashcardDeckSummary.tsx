@@ -11,6 +11,7 @@ import Animated, {
 import { haptics } from '@/lib/haptics';
 import { router } from 'expo-router';
 import { Text } from '@/components/ui/Text';
+import { AnimatedMascot } from '@/components/AnimatedMascot';
 
 export interface FlashcardDeckSummaryProps {
   deckTitle: string;
@@ -88,17 +89,12 @@ export function FlashcardDeckSummary({
     >
       {/* Hero Celebration Section */}
       <View className="flex-col items-center text-center mt-2">
-        <View className="relative items-center justify-center mb-4 w-32 h-32">
-          <Animated.View 
-            className="absolute w-[112px] h-[112px] bg-primary rounded-full blur-2xl"
-            style={animatedGlowStyle}
+        <View className="items-center justify-center mb-2">
+          <AnimatedMascot
+            size={196}
+            animation="celebrates"
+            playbackKey={`flashcards-done-${deckTitle}`}
           />
-          <View className="relative w-20 h-20 rounded-full bg-primary flex-col items-center justify-center shadow-xl">
-            <Icon name="Award" size={40} color="white" />
-            <View style={{ position: 'absolute', top: -4, right: -4 }}>
-              <Icon name="Sparkles" size={20} color="#61f9ef" />
-            </View>
-          </View>
         </View>
 
         <View className="flex-row items-center gap-1 px-4 py-1.5 rounded-full bg-primary-container shadow-sm mb-2">

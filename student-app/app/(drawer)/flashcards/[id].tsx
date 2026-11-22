@@ -14,6 +14,7 @@ import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
 import { AnimatedButton } from 'react-native-3d-animated-buttons';
 import { MathText } from '@/components/ui/MathText';
 import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { streamFlashcardGenerate } from '@/lib/aiStream';
 import * as SecureStore from 'expo-secure-store';
 import Animated, {
@@ -38,6 +39,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Flashcard as Card, FlashcardDeck } from '@/types';
 import { StreakAnimation } from '@/components/StreakAnimation';
 import { markGenerationSuccess } from '@/lib/storeReview';
+import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
 import { saveOfflineDeck } from '@/lib/offlineSaved';
 
 // Storage helpers
@@ -386,6 +388,9 @@ export default function StudyDeckScreen() {
     const startLiveGeneration = () => {
         setIsGenerating(true);
         let accumulatedJson = '';
+        const pendingNoteContent = useGuestWalkthroughStore
+            .getState()
+            .consumeFlashcardNoteContent(String(id));
 
         const cleanup = streamFlashcardGenerate(
             {
@@ -394,6 +399,7 @@ export default function StudyDeckScreen() {
                 card_count: parseInt(card_count as string) || 10,
                 difficulty: (difficulty as string) || 'medium',
                 extraction_id: (extraction_id as string) || null,
+                content: pendingNoteContent || undefined,
             },
             {
                 onStatus: (message) => {
@@ -459,6 +465,9 @@ export default function StudyDeckScreen() {
                 });
             }
             markGenerationSuccess('flashcard').catch(() => {});
+            if (useAuthStore.getState().isGuest) {
+                void useGuestWalkthroughStore.getState().advanceTo('trial_used');
+            }
             queryClient.invalidateQueries({ queryKey: ['student', 'me'] });
         } catch (err) {
             if (__DEV__) console.warn('Failed to save streamed flashcards:', err);
@@ -562,6 +571,7 @@ export default function StudyDeckScreen() {
                 flashcard_deck_id: Number(id),
                 cards_count: deck.flashcards.length,
             });
+            celebrateDailyBrightnessCompletion(res.data);
 
             const streak = res.data?.streak;
             if (
@@ -819,11 +829,18 @@ export default function StudyDeckScreen() {
 
                             <View style={{ width: '100%' }}>
                                 <AnimatedButton
-                                    title="Awesome!"
-                                    onPress={() => router.back()}
+                                    title={useAuthStore.getState().isGuest ? 'Save & Sign Up' : 'Awesome!'}
+                                    onPress={() => {
+                                        if (useAuthStore.getState().isGuest) {
+                                            router.push('/(onboarding)/save-study-plan?reason=trial_complete' as any);
+                                        } else {
+                                            router.back();
+                                        }
+                                    }}
                                     type="capsule"
-                                    backgroundColor="#007AFF"
-                                    shadowColor="#0066D6"
+                                    backgroundColor={useAuthStore.getState().isGuest ? '#FFD500' : '#007AFF'}
+                                    shadowColor={useAuthStore.getState().isGuest ? '#0755B5' : '#0066D6'}
+                                    textColor={useAuthStore.getState().isGuest ? '#101B54' : '#FFFFFF'}
                                     fullWidth
                                 />
                             </View>
@@ -849,9 +866,21 @@ export default function StudyDeckScreen() {
                     : { easy: deck?.flashcards?.length || cards.length, good: 0, hard: 0, again: 0 }}
                 sessionDurationMs={totalTimeSeconds * 1000}
                 streakCount={useAuthStore.getState().user?.streak?.current_streak || 0}
-                onFinish={() => router.back()}
+                onFinish={() => {
+                    if (useAuthStore.getState().isGuest) {
+                        router.push('/(onboarding)/save-study-plan?reason=trial_complete' as any);
+                    } else {
+                        router.back();
+                    }
+                }}
                 onRetake={restartSession}
-                onPracticeQuiz={() => router.push('/(drawer)/generate')}
+                onPracticeQuiz={() => {
+                    if (useAuthStore.getState().isGuest) {
+                        router.push('/(onboarding)/save-study-plan?reason=limit' as any);
+                    } else {
+                        router.push('/(drawer)/generate');
+                    }
+                }}
             />
         );
     
@@ -867,7 +896,18 @@ export default function StudyDeckScreen() {
             {/* Header */}
             <ScreenHeader
                 title=""
-                onBack={() => router.back()}
+                onBack={() => {
+                    if (
+                        autoStart === 'true' &&
+                        !isGenerating &&
+                        cards.length > 0 &&
+                        useAuthStore.getState().isGuest
+                    ) {
+                        router.replace('/(onboarding)/save-study-plan?reason=trial_complete' as any);
+                        return;
+                    }
+                    router.back();
+                }}
                 rightAction={
                     <Pressable
                         onPress={() => setIsFlagged(!isFlagged)}

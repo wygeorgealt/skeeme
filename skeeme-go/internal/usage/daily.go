@@ -22,6 +22,11 @@ const (
 )
 
 var ErrDailyLimitReached = errors.New("daily usage limit reached")
+var ErrGuestLimitReached = errors.New("guest trial limit reached")
+
+func IsGuestTier(tier string) bool {
+	return strings.EqualFold(strings.TrimSpace(tier), "guest")
+}
 
 func IsFreeTier(tier string) bool {
 	tier = strings.TrimSpace(tier)
@@ -45,6 +50,9 @@ func DailyLimit(feature Feature, tier string) (int, error) {
 		return 0, fmt.Errorf("unsupported usage feature %q", feature)
 	}
 
+	if IsGuestTier(tier) {
+		return 1, nil
+	}
 	if IsFreeTier(tier) {
 		if feature == Chat {
 			return 2, nil
@@ -101,6 +109,16 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 	}
 	defer tx.Rollback()
 
+	isGuest := IsGuestTier(tier)
+	if isGuest {
+		// Serialize guest reservations per user and enforce 1 total trial generation
+		// across all features (summary, quiz, flashcards, scan, chat).
+		var lockedID int64
+		if err := tx.GetContext(ctx, &lockedID, `SELECT id FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+			return Reservation{}, fmt.Errorf("lock guest user for usage reservation: %w", err)
+		}
+	}
+
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO ai_daily_usage_requests (user_id, request_id, feature, usage_date, status, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, 'reserved', NOW(), NOW())
@@ -142,6 +160,16 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 			}
 			return reservation, nil
 		}
+		if isGuest {
+			var totalUsed int
+			if err := tx.GetContext(ctx, &totalUsed, `SELECT COALESCE(SUM(used), 0) FROM ai_daily_usage WHERE user_id = $1`, userID); err != nil {
+				return Reservation{}, fmt.Errorf("check guest trial usage: %w", err)
+			}
+			if totalUsed >= 1 {
+				reservation.Used = totalUsed
+				return reservation, ErrGuestLimitReached
+			}
+		}
 		if err := tx.GetContext(ctx, &reservation.Used, `
 			INSERT INTO ai_daily_usage (user_id, feature, usage_date, used, updated_at)
 			VALUES ($1, $2, $3, 1, NOW())
@@ -151,6 +179,9 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 			RETURNING used
 		`, userID, string(feature), date, limit); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
+				if isGuest {
+					return reservation, ErrGuestLimitReached
+				}
 				return reservation, ErrDailyLimitReached
 			}
 			return Reservation{}, fmt.Errorf("reserve daily usage: %w", err)
@@ -164,6 +195,16 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 			return Reservation{}, fmt.Errorf("reopen usage reservation: %w", err)
 		}
 	} else {
+		if isGuest {
+			var totalUsed int
+			if err := tx.GetContext(ctx, &totalUsed, `SELECT COALESCE(SUM(used), 0) FROM ai_daily_usage WHERE user_id = $1`, userID); err != nil {
+				return Reservation{}, fmt.Errorf("check guest trial usage: %w", err)
+			}
+			if totalUsed >= 1 {
+				reservation.Used = totalUsed
+				return reservation, ErrGuestLimitReached
+			}
+		}
 		err = tx.GetContext(ctx, &reservation.Used, `
 			INSERT INTO ai_daily_usage (user_id, feature, usage_date, used, updated_at)
 			VALUES ($1, $2, $3, 1, NOW())
@@ -173,6 +214,9 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 			RETURNING used
 		`, userID, string(feature), date, limit)
 		if errors.Is(err, sql.ErrNoRows) {
+			if isGuest {
+				return reservation, ErrGuestLimitReached
+			}
 			return reservation, ErrDailyLimitReached
 		}
 		if err != nil {

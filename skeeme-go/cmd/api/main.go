@@ -172,6 +172,7 @@ func main() {
 	quizHandler := &handlers.QuizHandler{DB: database}
 	flashcardHandler := &handlers.FlashcardHandler{DB: database}
 	streakHandler := &handlers.StreakHandler{DB: database}
+	dailyBrightnessHandler := &handlers.DailyBrightnessHandler{DB: database}
 	pushTokenHandler := &handlers.PushTokenHandler{DB: database}
 	onboardingHandler := &handlers.OnboardingHandler{DB: database}
 	ocrClient, _, ocrErr := ai.NewOCRClient(
@@ -313,6 +314,7 @@ func main() {
 		})
 
 		// Public Auth Routes
+		r.Post("/guest", authHandler.Guest)
 		r.Post("/login", authHandler.Login)
 		r.Post("/register", authHandler.Register)
 		r.Post("/oauth/{provider}", oauthHandler.HandleProvider)
@@ -344,6 +346,7 @@ func main() {
 
 			// Data & Session Endpoints
 			r.Get("/sync", syncHandler.Sync)
+			r.Get("/daily-brightness", dailyBrightnessHandler.Today)
 
 			r.Route("/quizzes/history", func(r chi.Router) {
 				r.Get("/", quizHandler.History)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"skeeme-go/internal/ai"
 	"skeeme-go/internal/middleware"
@@ -47,12 +48,23 @@ func (h *AIHandler) GenerateSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	content := ""
+	if strings.TrimSpace(req.Content) != "" {
+		rawNote := strings.TrimSpace(req.Content)
+		if len(rawNote) > 12000 {
+			rawNote = rawNote[:12000]
+		}
+		content = rawNote
+	}
 	if extracted := h.getExtractedText(r.Context(), user.ID, req.ExtractionID); extracted != "" {
 		// Cap prompt size; the extractor stores up to 50k chars.
 		if len(extracted) > 12000 {
 			extracted = extracted[:12000]
 		}
-		content = extracted
+		if content != "" {
+			content = content + "\n\n" + extracted
+		} else {
+			content = extracted
+		}
 	}
 	if strings.TrimSpace(req.Topic) == "" && content == "" {
 		http.Error(w, `{"error":"Please provide a topic or upload notes to summarise."}`, http.StatusBadRequest)
@@ -123,8 +135,19 @@ func (h *AIHandler) GenerateSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	dailyBrightness, err := recordDailyActivity(r.Context(), h.DB, user.ID, user.Timezone, "notes", time.Now())
+	if err != nil {
+		log.Printf("[aiHandler] Summary daily activity record error for user %d: %v", user.ID, err)
+		fmt.Fprintf(w, "event: error\ndata: {\"error\":\"activity_tracking_failed\"}\n\n")
+		_ = rc.Flush()
+		return
+	}
+
 	h.completeDailyUsage(reservation)
 	usageSucceeded = true
+	activityData, _ := json.Marshal(map[string]any{"daily_brightness": dailyBrightness})
+	fmt.Fprintf(w, "event: daily_activity\ndata: %s\n\n", activityData)
+	_ = rc.Flush()
 	fmt.Fprintf(w, "data: [DONE]\n\n")
 	_ = rc.Flush()
 }

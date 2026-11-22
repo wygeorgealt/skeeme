@@ -14,13 +14,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 import { OnboardingFooter } from '@/components/onboarding/OnboardingFooter';
 import { OnboardingProgress } from '@/components/onboarding/OnboardingProgress';
-import {
-    ONBOARDING_BLUE,
-    ONBOARDING_YELLOW,
-    onboardingStyles,
-} from '@/components/onboarding/onboardingStyles';
+import { onboardingStyles } from '@/components/onboarding/onboardingStyles';
 import { Text } from '@/components/ui/Text';
 import { Colors } from '@/constants/theme';
 import { getOnboardingSummary } from '@/lib/onboardingSummaryBank';
@@ -232,21 +229,45 @@ export default function PersonalizedPlanScreen() {
                         !isProgressVisible && styles.progressPanelHidden,
                     ]}
                 >
-                    <Text style={[styles.progressTitle, { color: C.text }]}>
+                    <Text
+                        style={[
+                            styles.progressTitle,
+                            { color: isDark ? '#F1F5F9' : DASHBOARD_THEME.ink },
+                        ]}
+                    >
                         Personalizing{'\n'}your plan
                     </Text>
-                    <View style={styles.progressSteps}>
-                        {PROFILE_STAGES.map((stage, index) => (
-                            <ProfileProgressStep
-                                key={stage.label}
-                                index={index}
-                                stage={stage}
-                                activeStageIndex={activeStageIndex}
-                                progress={profileProgress}
-                                progressPercent={progressPercent}
-                                theme={C}
-                            />
-                        ))}
+                    <View
+                        style={[
+                            styles.progressCardBase,
+                            {
+                                backgroundColor: isDark
+                                    ? '#263042'
+                                    : DASHBOARD_THEME.border,
+                            },
+                        ]}
+                    >
+                        <View
+                            style={[
+                                styles.progressSteps,
+                                {
+                                    backgroundColor: isDark ? '#161B22' : '#FFFFFF',
+                                    borderColor: isDark ? '#2A3446' : '#DCE5F2',
+                                },
+                            ]}
+                        >
+                            {PROFILE_STAGES.map((stage, index) => (
+                                <ProfileProgressStep
+                                    key={stage.label}
+                                    index={index}
+                                    stage={stage}
+                                    activeStageIndex={activeStageIndex}
+                                    progress={profileProgress}
+                                    progressPercent={progressPercent}
+                                    isDark={isDark}
+                                />
+                            ))}
+                        </View>
                     </View>
                 </Animated.View>
 
@@ -266,15 +287,23 @@ export default function PersonalizedPlanScreen() {
                         style={planStyle}
                     >
                         <View style={styles.hero}>
-                            <Text style={[styles.title, { color: C.text }]}>
+                            <Text
+                                style={[
+                                    styles.title,
+                                    { color: isDark ? '#F1F5F9' : DASHBOARD_THEME.ink },
+                                ]}
+                            >
                                 I&apos;ve got a bright idea!
                             </Text>
                         </View>
 
-                        <View style={styles.planCard}>
-                            <Text style={styles.summaryText}>
-                                {personalizedSummary}
-                            </Text>
+                        <View style={styles.planCardBase}>
+                            <View style={styles.planCard}>
+                                <View style={styles.planCardAccent} />
+                                <Text style={styles.summaryText}>
+                                    {personalizedSummary}
+                                </Text>
+                            </View>
                         </View>
                     </Animated.View>
                 </ScrollView>
@@ -319,17 +348,14 @@ function ProfileProgressStep({
     activeStageIndex,
     progress,
     progressPercent,
-    theme,
+    isDark,
 }: {
     index: number;
     stage: (typeof PROFILE_STAGES)[number];
     activeStageIndex: number;
     progress: SharedValue<number>;
     progressPercent: number;
-    theme: Pick<
-        typeof Colors.light,
-        'text' | 'textSecondary'
-    >;
+    isDark: boolean;
 }) {
     const isComplete =
         index < PROFILE_STAGE_COUNT - 1 &&
@@ -342,14 +368,18 @@ function ProfileProgressStep({
         ) * 100,
     );
 
+    const activeTextColor = isDark ? '#F1F5F9' : DASHBOARD_THEME.ink;
+    const inactiveTextColor = isDark ? '#94A3B8' : DASHBOARD_THEME.textSecondary;
+
     return (
         <View style={styles.progressStep}>
             <View style={styles.progressStepHeader}>
                 <Text
                     style={[
                         styles.progressStepLabel,
+                        isActive && styles.progressStepLabelActive,
                         {
-                            color: isActive ? theme.text : theme.textSecondary,
+                            color: isActive ? activeTextColor : inactiveTextColor,
                         },
                     ]}
                 >
@@ -358,9 +388,9 @@ function ProfileProgressStep({
                 {isComplete ? (
                     <View style={styles.completedBadge}>
                         <Check
-                            size={13}
-                            color={ONBOARDING_BLUE}
-                            strokeWidth={3}
+                            size={12}
+                            color={DASHBOARD_THEME.accent}
+                            strokeWidth={3.2}
                             accessible={false}
                         />
                     </View>
@@ -368,13 +398,20 @@ function ProfileProgressStep({
                     <Text
                         style={[
                             styles.progressPercent,
-                            { color: ONBOARDING_BLUE },
+                            { color: DASHBOARD_THEME.primary },
                         ]}
                         accessibilityLabel={`${stepPercent} percent complete`}
                     >
                         {stepPercent}%
                     </Text>
-                ) : null}
+                ) : (
+                    <View
+                        style={[
+                            styles.pendingDot,
+                            { borderColor: isDark ? '#3B475C' : '#CBD5E1' },
+                        ]}
+                    />
+                )}
             </View>
             {isActive ? (
                 <View
@@ -385,7 +422,15 @@ function ProfileProgressStep({
                         max: 100,
                         now: stepPercent,
                     }}
-                    style={styles.progressStepTrack}
+                    style={[
+                        styles.progressStepTrack,
+                        {
+                            backgroundColor: isDark
+                                ? '#222B3A'
+                                : DASHBOARD_THEME.borderLight,
+                            borderColor: isDark ? '#2E3A4E' : DASHBOARD_THEME.border,
+                        },
+                    ]}
                 >
                     <ProfileProgressFill
                         index={index}
@@ -410,19 +455,15 @@ function ProfileProgressFill({
                 1,
                 Math.max(0, progress.get() * PROFILE_STAGE_COUNT - index),
             ) * 100}%`,
+            height: '100%',
         }),
         [index, progress],
     );
 
     return (
-        <Animated.View
-            accessible={false}
-            style={[
-                styles.progressStepFill,
-                { backgroundColor: ONBOARDING_YELLOW },
-                fillStyle,
-            ]}
-        />
+        <Animated.View accessible={false} style={fillStyle}>
+            <View style={styles.progressStepFill} />
+        </Animated.View>
     );
 }
 
@@ -461,45 +502,77 @@ const styles = StyleSheet.create({
         lineHeight: 17,
         fontVariant: ['tabular-nums'],
     },
-    progressSteps: {
+    progressCardBase: {
         alignSelf: 'center',
-        gap: 13,
-        marginTop: 29,
-        maxWidth: 280,
+        marginTop: 24,
+        maxWidth: 316,
         width: '100%',
+        borderRadius: 24,
+        borderCurve: 'continuous',
+        paddingBottom: 3.5,
+        shadowColor: DASHBOARD_THEME.ink,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+        elevation: 3,
+    },
+    progressSteps: {
+        width: '100%',
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        borderWidth: 1.75,
+        paddingHorizontal: 18,
+        paddingVertical: 16,
+        gap: 14,
     },
     progressStep: {
         gap: 0,
     },
     progressStepHeader: {
-        minHeight: 19,
+        minHeight: 22,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
+        gap: 10,
     },
     progressStepLabel: {
+        flex: 1,
         fontFamily: 'Allo-Medium',
         fontSize: 14,
         lineHeight: 19,
     },
+    progressStepLabelActive: {
+        fontFamily: 'Allo-Bold',
+    },
     progressStepTrack: {
-        height: 7,
+        height: 8,
         overflow: 'hidden',
         borderRadius: 4,
-        marginTop: 7,
-        backgroundColor: ONBOARDING_BLUE,
+        borderCurve: 'continuous',
+        borderWidth: 1,
+        marginTop: 8,
     },
     progressStepFill: {
         height: '100%',
+        width: '100%',
         borderRadius: 4,
+        backgroundColor: DASHBOARD_THEME.primary,
     },
     completedBadge: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        borderCurve: 'continuous',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: DASHBOARD_THEME.primary,
+    },
+    pendingDot: {
         width: 20,
         height: 20,
         borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: ONBOARDING_YELLOW,
+        borderCurve: 'continuous',
+        borderWidth: 1.75,
     },
     footerOverlay: {
         position: 'absolute',
@@ -528,16 +601,32 @@ const styles = StyleSheet.create({
         marginTop: 6,
         marginBottom: 24,
     },
-    planCard: {
-        backgroundColor: ONBOARDING_BLUE,
-        borderRadius: 22,
-        paddingHorizontal: 22,
-        paddingVertical: 22,
-        shadowColor: ONBOARDING_BLUE,
+    planCardBase: {
+        backgroundColor: '#043B82',
+        borderRadius: 26,
+        borderCurve: 'continuous',
+        paddingBottom: 5,
+        shadowColor: DASHBOARD_THEME.ink,
         shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.28,
+        shadowOpacity: 0.16,
         shadowRadius: 16,
         elevation: 6,
+    },
+    planCard: {
+        backgroundColor: DASHBOARD_THEME.primary,
+        borderRadius: 24,
+        borderCurve: 'continuous',
+        borderWidth: 2,
+        borderColor: '#043B82',
+        paddingHorizontal: 22,
+        paddingVertical: 22,
+    },
+    planCardAccent: {
+        width: 36,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: DASHBOARD_THEME.accent,
+        marginBottom: 14,
     },
     summaryText: {
         fontFamily: 'Allo-Medium',

@@ -1,39 +1,46 @@
-import { Text } from '@/components/ui/Text';
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { View, TouchableOpacity, KeyboardAvoidingView, Platform, Keyboard, useColorScheme, StyleSheet, ScrollView, Dimensions } from 'react-native';
-import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { api } from '@/lib/api';
-import { useAuthStore } from '@/store/authStore';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import {
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    TextInput as RNTextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Colors, Spacing, FontSize, Radius } from '@/constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import AltArrowLeft from '@/assets/icons/pikaicons/arrow-left.svg';
-import Letter from '@/assets/icons/pikaicons/envelope-default.svg';
-
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
-
-import RevenueCatUI from 'react-native-purchases-ui';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
-import { TextInput } from '@/components/ui/TextInput';
-import type { TextInput as RNTextInput } from 'react-native';
-
-/* Animated re-trigger on focus */
-
+import ViewMailIcon from '@/assets/icons/streamline-stickies-duo/View-Mail--Streamline-Stickies.svg';
+import {
+    AuthBanner,
+    AuthCapsuleButton,
+    AuthHeader,
+    AuthHero,
+} from '@/components/auth/AuthPrimitives';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { Text } from '@/components/ui/Text';
+import { api } from '@/lib/api';
+import { haptics } from '@/lib/haptics';
+import { useAuthStore } from '@/store/authStore';
 
 export default function OtpScreen() {
     const [animKey, setAnimKey] = useState(0);
 
     useFocusEffect(
         useCallback(() => {
-            setAnimKey(prev => prev + 1);
-        }, [])
+            setAnimKey((prev) => prev + 1);
+        }, []),
     );
-    const scheme = useColorScheme();
-    const isDark = scheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
+
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const { email, type } = useLocalSearchParams<{ email: string, type: 'verification' | 'password_reset' }>();
+    const { email, type } = useLocalSearchParams<{
+        email: string;
+        type: 'verification' | 'password_reset';
+    }>();
 
     const [code, setCode] = useState(['', '', '', '', '', '']);
     const [isLoading, setIsLoading] = useState(false);
@@ -42,13 +49,13 @@ export default function OtpScreen() {
     const [resendSuccess, setResendSuccess] = useState('');
     const [focusedIndex, setFocusedIndex] = useState(0);
 
-    const inputs = useRef<Array<RNTextInput | null>>([]);
+    const inputs = useRef<Array<ComponentRef<typeof RNTextInput> | null>>([]);
 
     useEffect(() => {
         if (!email || !type) {
             router.replace('/login');
         }
-    }, [email, type]);
+    }, [email, type, router]);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout>;
@@ -60,31 +67,29 @@ export default function OtpScreen() {
 
     const handleChange = (text: string, index: number) => {
         setErrorMsg('');
-        
-        // Handle Paste
+
         if (text.length > 1) {
             const pastedCode = text.replace(/[^0-9]/g, '').slice(0, 6).split('');
             if (pastedCode.length === 6) {
                 setCode(pastedCode);
                 Keyboard.dismiss();
-                verifyCode(pastedCode.join(''));
+                void verifyCode(pastedCode.join(''));
             }
             return;
         }
 
+        const clean = text.replace(/[^0-9]/g, '');
         const newCode = [...code];
-        newCode[index] = text;
+        newCode[index] = clean;
         setCode(newCode);
 
-        // Auto advance
-        if (text && index < 5) {
+        if (clean && index < 5) {
             inputs.current[index + 1]?.focus();
         }
 
-        // Auto submit
-        if (newCode.every(char => char !== '') && index === 5) {
+        if (newCode.every((char) => char !== '') && index === 5) {
             Keyboard.dismiss();
-            verifyCode(newCode.join(''));
+            void verifyCode(newCode.join(''));
         }
     };
 
@@ -103,14 +108,14 @@ export default function OtpScreen() {
         try {
             const res = await api.post('otp/verify', { email, type, code: fullCode });
             const token = res.data.token;
-            
+
             if (type === 'verification') {
-                const verifyRes = await api.post('auth/verify-account', { 
-                    email, 
+                const verifyRes = await api.post('auth/verify-account', {
+                    email,
                     token,
-                    device_name: `${Platform.OS}_app` 
+                    device_name: `${Platform.OS}_app`,
                 });
-                
+
                 const { user: authedUser, token: authToken } = verifyRes.data;
                 const { login } = useAuthStore.getState();
                 await login(authedUser, authToken);
@@ -119,14 +124,15 @@ export default function OtpScreen() {
                         ? '/(drawer)/(tabs)'
                         : '/(onboarding)/name',
                 );
-
             } else {
-                router.replace(`/new-password?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`);
+                router.replace(
+                    `/new-password?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`,
+                );
             }
         } catch (error: any) {
             const msg = error.response?.data?.message || 'Verification failed. Please try again.';
             setErrorMsg(msg);
-            
+
             if (msg.includes('Too many') || msg.includes('expired')) {
                 setCode(['', '', '', '', '', '']);
                 inputs.current[0]?.focus();
@@ -138,7 +144,8 @@ export default function OtpScreen() {
     };
 
     const handleResend = async () => {
-        if (countdown > 0) return;
+        if (countdown > 0 || isLoading) return;
+        void haptics.selectionAsync();
         setIsLoading(true);
         setErrorMsg('');
         setResendSuccess('');
@@ -156,137 +163,281 @@ export default function OtpScreen() {
             } else if (!error.response) {
                 setErrorMsg('No internet connection. Check your network and try again.');
             } else {
-                setErrorMsg('Couldn\'t resend the code. Please try again.');
+                setErrorMsg("Couldn't resend the code. Please try again.");
             }
         } finally {
             setIsLoading(false);
         }
     };
 
+    const handleVerifyPress = () => {
+        const fullCode = code.join('');
+        if (fullCode.length < 6) {
+            setErrorMsg('Enter all 6 digits.');
+            return;
+        }
+        void verifyCode(fullCode);
+    };
+
     return (
-        <View style={s.flex1} key={`otp-screen-${animKey}`}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.flex1}>
-                <StatusBar style={isDark ? "light" : "dark"} />
-
-                <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-                    <TouchableOpacity onPress={() => router.back()}>
-                        <View style={[s.backBtn, { backgroundColor: C.card }]}>
-                            <AltArrowLeft width={24} height={24} color={C.text} />
-                        </View>
-                    </TouchableOpacity>
-                </View>
-
+        <View style={s.root}>
+            <StatusBar style="dark" />
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={s.flex1}
+            >
+                <AuthHeader onBack={() => router.back()} />
 
                 <ScrollView
-                    contentContainerStyle={s.scrollContent}
+                    contentContainerStyle={[
+                        s.scrollContent,
+                        { paddingBottom: Math.max(insets.bottom + 24, 40) },
+                    ]}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                 >
-                    <Animated.View key={`icon-${animKey}`} entering={FadeInUp.duration(500)} style={[s.iconCircle, { backgroundColor: C.primaryLight }]}>
-                        <Letter width={32} height={32} color={C.primary} />
+                    <Animated.View
+                        key={`hero-${animKey}`}
+                        entering={FadeInDown.duration(360)}
+                    >
+                        <AuthHero
+                            icon={<ViewMailIcon width={56} height={56} />}
+                            title="Check your email"
+                            subtitle={
+                                <Text style={s.subtitleText}>
+                                    We sent a 6-digit code to{' '}
+                                    <Text style={s.subtitleEmail}>{email}</Text>.
+                                </Text>
+                            }
+                        />
                     </Animated.View>
 
-                    <Animated.View key={`title-${animKey}`} entering={FadeInDown.delay(80).duration(400)}>
-                        <Text style={[s.title, { color: C.text }]}>Check your email</Text>
-                    </Animated.View>
-                    <Animated.View key={`subtitle-${animKey}`} entering={FadeInDown.delay(140).duration(400)}>
-                        <Text style={[s.subtitle, { color: C.textSecondary }]}>
-                            We&apos;ve sent a 6-digit code to <Text style={{ color: C.text, fontWeight: '700' }}>{email}</Text>.
-                        </Text>
-                    </Animated.View>
-
-                    <Animated.View key={`inputs-${animKey}`} entering={FadeInDown.delay(200).duration(400)}>
+                    <Animated.View
+                        key={`otp-${animKey}`}
+                        entering={FadeInDown.delay(60).duration(360)}
+                    >
+                        <Text style={s.otpLabel}>VERIFICATION CODE</Text>
                         <View style={s.otpRow}>
-                        {code.map((digit, index) => (
-                            <TextInput
-                                key={index}
-                                ref={el => { inputs.current[index] = el; }}
-                                value={digit}
-                                onChangeText={t => handleChange(t, index)}
-                                onKeyPress={e => handleKeyPress(e, index)}
-                                onFocus={() => setFocusedIndex(index)}
-                                keyboardType="number-pad"
-                                maxLength={6}
-                                selectTextOnFocus
-                                style={[
-                                    s.otpInput,
-                                    { 
-                                        color: C.text,
-                                        backgroundColor: C.card,
-                                        borderColor: focusedIndex === index ? C.primary : (digit ? C.primaryLight : C.separator),
-                                        borderWidth: (focusedIndex === index || digit) ? 2 : 1.5,
-                                    }
-                                ]}
-                            />
-                        ))}
+                            {code.map((digit, index) => {
+                                const isFocused = focusedIndex === index;
+                                const isFilled = digit.length > 0;
+                                const isHighlighted = isFocused || isFilled;
+                                const baseColor = errorMsg
+                                    ? DASHBOARD_THEME.destructive
+                                    : isHighlighted
+                                      ? DASHBOARD_THEME.primary
+                                      : DASHBOARD_THEME.border;
+                                const borderColor = errorMsg
+                                    ? DASHBOARD_THEME.destructive
+                                    : isHighlighted
+                                      ? DASHBOARD_THEME.primary
+                                      : '#DCE5F2';
+                                const faceBg =
+                                    isFocused && !errorMsg
+                                        ? '#F2F7FF'
+                                        : isFilled && !errorMsg
+                                          ? '#F7FAFF'
+                                          : '#FFFFFF';
+
+                                return (
+                                    <View
+                                        key={index}
+                                        style={[s.otpBase, { backgroundColor: baseColor }]}
+                                    >
+                                        <View
+                                            style={[
+                                                s.otpFace,
+                                                { backgroundColor: faceBg, borderColor },
+                                            ]}
+                                        >
+                                            <RNTextInput
+                                                ref={(el) => {
+                                                    inputs.current[index] = el;
+                                                }}
+                                                value={digit}
+                                                onChangeText={(t) => handleChange(t, index)}
+                                                onKeyPress={(e) => handleKeyPress(e, index)}
+                                                onFocus={() => setFocusedIndex(index)}
+                                                keyboardType="number-pad"
+                                                textContentType="oneTimeCode"
+                                                maxLength={6}
+                                                selectTextOnFocus
+                                                style={s.otpInput}
+                                                accessibilityLabel={`Digit ${index + 1}`}
+                                            />
+                                        </View>
+                                    </View>
+                                );
+                            })}
                         </View>
                     </Animated.View>
 
                     {errorMsg ? (
-                        <View style={[s.alert, { backgroundColor: C.destructive + '15', borderColor: C.destructive + '30' }]}>
-                            <Text style={{ color: C.destructive, fontSize: 13, textAlign: 'center', fontWeight: '500' }}>{errorMsg}</Text>
+                        <View style={s.bannerWrap}>
+                            <AuthBanner variant="error">
+                                <Text style={s.errorText}>{errorMsg}</Text>
+                            </AuthBanner>
                         </View>
                     ) : null}
 
                     {resendSuccess ? (
-                        <View style={[s.alert, { backgroundColor: C.successLight, borderColor: C.success + '30' }]}>
-                            <Text style={{ color: C.success, fontSize: 13, textAlign: 'center', fontWeight: '500' }}>{resendSuccess}</Text>
+                        <View style={s.bannerWrap}>
+                            <AuthBanner variant="success">
+                                <Text style={s.successText}>{resendSuccess}</Text>
+                            </AuthBanner>
                         </View>
                     ) : null}
 
-                    <View style={s.resendContainer}>
-                        <Text style={[s.resendText, { color: C.textSecondary }]}>Didn&apos;t receive the code?</Text>
-                        <TouchableOpacity onPress={handleResend} disabled={countdown > 0 || isLoading}>
-                            <Text style={[s.resendLink, { color: countdown > 0 ? C.textTertiary : C.primary }]}>
-                                {countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code'}
-                            </Text>
-                        </TouchableOpacity>
-                    </View>
+                    <Animated.View
+                        key={`cta-${animKey}`}
+                        entering={FadeInDown.delay(120).duration(360)}
+                    >
+                        <View style={s.ctaWrap}>
+                            <AuthCapsuleButton
+                                label="Verify Code"
+                                onPress={handleVerifyPress}
+                                loading={isLoading}
+                            />
+                        </View>
 
-                    <View style={{ height: Spacing.xl }} />
-
-                    <AnimatedButton
-                        title="Verify Code"
-                        onPress={() => {
-                            const fullCode = code.join('');
-                            if (fullCode.length < 6) {
-                                setErrorMsg('Enter all 6 digits.');
-                                return;
-                            }
-                            verifyCode(fullCode);
-                        }}
-                        loading={isLoading}
-                        type="capsule"
-                        backgroundColor="#007AFF"
-                        shadowColor="#0066D6"
-                        fullWidth
-                    />
+                        <View style={s.resendContainer}>
+                            <Text style={s.resendText}>Didn&apos;t receive the code?</Text>
+                            <TouchableOpacity
+                                onPress={() => void handleResend()}
+                                disabled={countdown > 0 || isLoading}
+                                activeOpacity={0.7}
+                                style={s.resendButton}
+                            >
+                                <Text
+                                    style={[
+                                        s.resendLink,
+                                        countdown > 0 && s.resendLinkDisabled,
+                                    ]}
+                                >
+                                    {countdown > 0
+                                        ? `Resend code in ${countdown}s`
+                                        : 'Resend code'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </Animated.View>
                 </ScrollView>
             </KeyboardAvoidingView>
         </View>
     );
 }
 
-const SCREEN_W = Dimensions.get('window').width;
-
 const s = StyleSheet.create({
-    flex1: { flex: 1 },
-    header: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm },
-    backBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-
-    scrollContent: { paddingHorizontal: Spacing.xl, paddingTop: Spacing.xl, paddingBottom: 48, alignItems: 'center' },
-    
-    iconCircle: { width: 72, height: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.xl },
-    
-    title: { fontSize: FontSize.largeTitle, fontWeight: '800', letterSpacing: -1, textAlign: 'center', marginBottom: Spacing.sm },
-    subtitle: { fontSize: FontSize.body, textAlign: 'center', lineHeight: 24, paddingHorizontal: 16, marginBottom: Spacing.xxl },
-    
-    otpRow: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 10, marginBottom: Spacing.xl },
-    otpInput: { width: (SCREEN_W - (Spacing.xl * 2) - 50) / 6, height: 60, borderRadius: Radius.md, textAlign: 'center', fontSize: 24, fontWeight: '700' },
-    
-    alert: { width: '100%', padding: 16, borderRadius: Radius.md, borderWidth: 1, marginBottom: Spacing.lg },
-    
-    resendContainer: { alignItems: 'center', marginBottom: Spacing.xl },
-    resendText: { fontSize: 13, marginBottom: 4 },
-    resendLink: { fontSize: 15, fontWeight: '700' },
+    root: {
+        flex: 1,
+        backgroundColor: DASHBOARD_THEME.surface,
+    },
+    flex1: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 22,
+        paddingTop: 18,
+    },
+    subtitleText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 15,
+        lineHeight: 22,
+        color: DASHBOARD_THEME.textSecondary,
+        textAlign: 'center',
+        paddingHorizontal: 8,
+    },
+    subtitleEmail: {
+        fontFamily: 'Allo-Bold',
+        color: DASHBOARD_THEME.ink,
+    },
+    otpLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 11.5,
+        lineHeight: 15,
+        letterSpacing: 0.7,
+        color: DASHBOARD_THEME.textMuted,
+        marginBottom: 10,
+        textAlign: 'center',
+    },
+    otpRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        width: '100%',
+        gap: 8,
+    },
+    otpBase: {
+        flex: 1,
+        borderRadius: 18,
+        borderCurve: 'continuous',
+        paddingBottom: 3,
+        shadowColor: DASHBOARD_THEME.ink,
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.06,
+        shadowRadius: 6,
+        elevation: 2,
+    },
+    otpFace: {
+        width: '100%',
+        height: 58,
+        borderRadius: 16,
+        borderCurve: 'continuous',
+        borderWidth: 1.75,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    otpInput: {
+        width: '100%',
+        height: '100%',
+        textAlign: 'center',
+        fontFamily: 'Allo-Black',
+        fontSize: 23,
+        color: DASHBOARD_THEME.ink,
+        fontVariant: ['tabular-nums'],
+        paddingVertical: 0,
+    },
+    bannerWrap: {
+        marginTop: 18,
+    },
+    errorText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13.5,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.destructive,
+        textAlign: 'center',
+    },
+    successText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13.5,
+        lineHeight: 19,
+        color: '#047857',
+        textAlign: 'center',
+    },
+    ctaWrap: {
+        marginTop: 28,
+    },
+    resendContainer: {
+        alignItems: 'center',
+        marginTop: 22,
+    },
+    resendText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13.5,
+        color: DASHBOARD_THEME.textSecondary,
+        marginBottom: 4,
+    },
+    resendButton: {
+        minHeight: 36,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    resendLink: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 14.5,
+        color: DASHBOARD_THEME.primary,
+        fontVariant: ['tabular-nums'],
+    },
+    resendLinkDisabled: {
+        color: DASHBOARD_THEME.textMuted,
+    },
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MaskoView, type MaskoHandle } from '@masko/player-react-native';
-import { StyleSheet, View } from 'react-native';
+import { Image, type ImageSourcePropType, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import {
   DEFAULT_MASCOT_ANIMATION,
@@ -11,6 +11,15 @@ import {
   loadMascotClip,
   REMOTE_MASCOT_CLIPS,
 } from './mascotClip';
+
+const MASCOT_POSTERS: Partial<Record<MascotAnimation, ImageSourcePropType>> = {
+  'enthusiastic-scribbles': require('../assets/mascot/enthusiastic-scribbles-poster.png'),
+  'peacefully-opens': require('../assets/mascot/peacefully-opens-poster.png'),
+  reading: require('../assets/mascot/reading-poster.png'),
+  celebrates: require('../assets/mascot/celebrates-poster.png'),
+  encourages: require('../assets/mascot/encourages-poster.png'),
+  error: require('../assets/mascot/error-poster.png'),
+};
 
 export function AnimatedMascot({
   size = 260,
@@ -31,12 +40,14 @@ export function AnimatedMascot({
 }) {
   const reduceMotion = useReducedMotion();
   const [clip, setClip] = useState(() => getCachedMascotClip(animation));
+  const [hasRenderedFrame, setHasRenderedFrame] = useState(false);
   const playerRef = useRef<MaskoHandle>(null);
   const playbackEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentAnimation = useRef(animation);
   const currentPlaybackKey = useRef(playbackKey);
   const hasStartedPlayback = useRef(false);
   const hasCompletedPlayback = useRef(false);
+  const posterSource = MASCOT_POSTERS[animation];
 
   useEffect(() => {
     let active = true;
@@ -44,6 +55,7 @@ export function AnimatedMascot({
       currentAnimation.current = animation;
       hasStartedPlayback.current = false;
       hasCompletedPlayback.current = false;
+      setHasRenderedFrame(false);
       if (playbackEndTimer.current !== null) {
         clearTimeout(playbackEndTimer.current);
         playbackEndTimer.current = null;
@@ -87,6 +99,7 @@ export function AnimatedMascot({
   }, [playbackKey, reduceMotion]);
 
   const handlePlaybackStart = useCallback(() => {
+    setHasRenderedFrame(true);
     if (hasStartedPlayback.current || hasCompletedPlayback.current) return;
     hasStartedPlayback.current = true;
     onPlaybackStart?.();
@@ -115,10 +128,19 @@ export function AnimatedMascot({
       return;
     }
 
-    handlePlaybackStart();
+    if (hasStartedPlayback.current || hasCompletedPlayback.current) return;
+    hasStartedPlayback.current = true;
+    onPlaybackStart?.();
+    if (stopAfterMs === undefined) return;
+
+    playbackEndTimer.current = setTimeout(() => {
+      playerRef.current?.pause();
+      hasCompletedPlayback.current = true;
+      onPlaybackEnd?.();
+    }, stopAfterMs);
   }, [
     clip,
-    handlePlaybackStart,
+    onPlaybackEnd,
     onPlaybackStart,
     playbackKey,
     reduceMotion,
@@ -131,6 +153,7 @@ export function AnimatedMascot({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
+      style={[styles.container, { width: size, height: size }]}
     >
       {clip ? (
         <MaskoView
@@ -150,13 +173,28 @@ export function AnimatedMascot({
           style={[styles.animation, { width: size, height: size }]}
         />
       ) : null}
+      {posterSource && (!hasRenderedFrame || reduceMotion) ? (
+        <Image
+          source={posterSource}
+          resizeMode="contain"
+          fadeDuration={0}
+          style={[styles.poster, { width: size, height: size }]}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  container: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   animation: {
     width: 260,
     height: 260,
+  },
+  poster: {
+    position: 'absolute',
   },
 });

@@ -51,7 +51,7 @@ export function LearningSpaceSection({ onSelectFeature }: LearningSpaceSectionPr
                     accessibilityRole="button"
                     accessibilityLabel="My notes: Create, upload and organise study materials"
                 >
-                    <View style={[styles.iconWrap, { backgroundColor: '#EFF6FF', borderColor: '#DBEAFE' }]}>
+                    <View style={styles.iconWrap}>
                         <FileText size={22} color={DASHBOARD_THEME.primary} strokeWidth={2.2} />
                     </View>
                     <Text style={styles.cardTitle}>My notes</Text>
@@ -68,7 +68,7 @@ export function LearningSpaceSection({ onSelectFeature }: LearningSpaceSectionPr
                     accessibilityRole="button"
                     accessibilityLabel="Flashcards: Turn learning materials into revision cards"
                 >
-                    <View style={[styles.iconWrap, { backgroundColor: '#FDF4FF', borderColor: '#F5D0FE' }]}>
+                    <View style={styles.iconWrap}>
                         <Layers size={22} color="#A21CAF" strokeWidth={2.2} />
                     </View>
                     <Text style={styles.cardTitle}>Flashcards</Text>
@@ -85,7 +85,7 @@ export function LearningSpaceSection({ onSelectFeature }: LearningSpaceSectionPr
                     accessibilityRole="button"
                     accessibilityLabel="Summaries: Make complex materials easier to understand"
                 >
-                    <View style={[styles.iconWrap, { backgroundColor: '#F0FDF4', borderColor: '#DCFCE7' }]}>
+                    <View style={styles.iconWrap}>
                         <BookOpen size={22} color="#15803D" strokeWidth={2.2} />
                     </View>
                     <Text style={styles.cardTitle}>Summaries</Text>
@@ -102,7 +102,7 @@ export function LearningSpaceSection({ onSelectFeature }: LearningSpaceSectionPr
                     accessibilityRole="button"
                     accessibilityLabel="Quizzes: Test understanding and identify knowledge gaps"
                 >
-                    <View style={[styles.iconWrap, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                    <View style={styles.iconWrap}>
                         <CheckCircle size={22} color="#B45309" strokeWidth={2.2} />
                     </View>
                     <Text style={styles.cardTitle}>Quizzes</Text>
@@ -158,12 +158,11 @@ const styles = StyleSheet.create({
         ...DASHBOARD_THEME.cardShadow,
     },
     iconWrap: {
-        width: 44,
-        height: 44,
-        borderRadius: 12,
+        width: 36,
+        height: 36,
         alignItems: 'center',
         justifyContent: 'center',
-        borderWidth: 1,
+        backgroundColor: 'transparent',
         marginBottom: 12,
     },
     cardTitle: {

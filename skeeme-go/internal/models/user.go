@@ -58,6 +58,8 @@ type User struct {
 	Dob                    sql.NullTime    `db:"dob" json:"dob"`
 	Age                    sql.NullInt64   `db:"age" json:"age"`
 	NextExamDate           sql.NullTime    `db:"next_exam_date" json:"next_exam_date"`
+	IsGuest                bool            `db:"is_guest" json:"is_guest"`
+	GuestDeviceID          sql.NullString  `db:"guest_device_id" json:"-"`
 	Streak                 *UserStreak     `db:"-" json:"streak,omitempty"`
 }
 

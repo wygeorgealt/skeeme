@@ -5,13 +5,16 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { User, PricingConfig, OnboardingData } from '@/types';
 import { posthog } from '@/lib/posthog';
+import { generateUUID } from '@/lib/utils';
 
 interface AuthState {
     user: User | null;
     token: string | null;
+    isGuest: boolean;
     isLoading: boolean;
     login: (user: User, token: string) => Promise<void>;
-    updateUser: (user: Partial<User>) => void;
+    startGuestSession: (firstName?: string) => Promise<{ user: User; token: string }>;
+    updateUser: (user: Partial<User>) => Promise<void>;
     logout: () => void;
     hydrate: () => Promise<void>;
     checkAuth: () => Promise<void>;
@@ -110,9 +113,24 @@ const standardStorage = {
     },
 };
 
+function hasCompletedOnboardingProfile(user: User | null | undefined, fallback = false): boolean {
+    if (!user) return fallback;
+    const savedAnswers = user.ai_preferences?.onboarding_answers;
+    const hasStructuredAnswers =
+        !!savedAnswers?.learning_goals?.length &&
+        !!savedAnswers.explanation_preference &&
+        !!savedAnswers.study_challenges?.length &&
+        !!savedAnswers.daily_goal;
+    const hasLegacyProfile =
+        Boolean(user.ai_preferences?.learning_style) ||
+        Boolean(user.ai_preferences?.education_level);
+    return hasStructuredAnswers || hasLegacyProfile || fallback;
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
     user: null,
     token: null,
+    isGuest: false,
     isLoading: true,
     theme: 'system',
     pricingConfig: null,
@@ -200,6 +218,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({
             user: null,
             token: null,
+            isGuest: false,
             onboardingComplete: false,
             onboardingStep: 0,
             onboardingData: {},
@@ -214,45 +233,89 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await standardStorage.deleteItem('notifications_enabled');
             await standardStorage.deleteItem('auth_user');
             await secureStorage.deleteItem('auth_token');
+            const { useGuestWalkthroughStore } = await import('./guestWalkthroughStore');
+            await useGuestWalkthroughStore.getState().resetWalkthrough();
         } catch (e) {}
+    },
+
+    startGuestSession: async (firstName?: string) => {
+        let deviceId = await secureStorage.getItem('guest_device_id');
+        if (!deviceId) {
+            deviceId = generateUUID();
+            await secureStorage.setItem('guest_device_id', deviceId);
+        }
+        const { api } = await import('@/lib/api');
+        const response = await api.post('guest', {
+            device_id: deviceId,
+            device_name: `${Platform.OS}_app_guest`,
+            ...(firstName?.trim() ? { first_name: firstName.trim() } : {}),
+        });
+        const guestUser: User = {
+            ...(response.data.user || {}),
+            is_guest: true,
+            plan_name: response.data.user?.plan_name || 'guest',
+        };
+        const guestToken: string = response.data.token;
+        set({
+            user: guestUser,
+            token: guestToken,
+            isGuest: true,
+        });
+        try {
+            await secureStorage.setItem('auth_token', guestToken);
+            await standardStorage.setItem('auth_user', JSON.stringify(guestUser));
+        } catch (e) {
+            if (__DEV__) console.error('Failed to persist guest session', e);
+        }
+        return { user: guestUser, token: guestToken };
     },
 
     login: async (user, token) => {
         const current = get();
+        const isGuest = user.is_guest === true || user.plan_name === 'guest';
         const savedAnswers = user.ai_preferences?.onboarding_answers;
-        const onboardingComplete =
-            !!savedAnswers?.learning_goals?.length &&
-            !!savedAnswers.explanation_preference &&
-            !!savedAnswers.study_challenges?.length &&
-            !!savedAnswers.daily_goal;
+        const onboardingComplete = hasCompletedOnboardingProfile(
+            user,
+            current.isGuest ? current.onboardingComplete : false,
+        );
         const localReminderChoice = current.onboardingData.reminder_enabled;
         const notificationsEnabled =
             typeof localReminderChoice === 'boolean'
                 ? localReminderChoice
                 : savedAnswers?.reminder_enabled === true;
 
-        set({ user, token, onboardingComplete, notificationsEnabled });
+        set({ user, token, isGuest, onboardingComplete, notificationsEnabled });
         try {
             await standardStorage.setItem('onboarding_complete', String(onboardingComplete));
             await standardStorage.setItem('notifications_enabled', String(notificationsEnabled));
             await secureStorage.setItem('auth_token', token);
             await standardStorage.setItem('auth_user', JSON.stringify(user));
-            try {
-                posthog.identify(String(user.id), {
-                    email: user.email,
-                    name: user.name,
-                });
-            } catch (e) { /* ignore */ }
+            if (!isGuest) {
+                try {
+                    posthog.identify(String(user.id), {
+                        email: user.email,
+                        name: user.name,
+                    });
+                } catch (e) { /* ignore */ }
+                try {
+                    const { useGuestWalkthroughStore } = await import('./guestWalkthroughStore');
+                    await useGuestWalkthroughStore.getState().completeWalkthrough();
+                } catch (e) { /* ignore */ }
+            }
         } catch (e) {
             if (__DEV__) console.error('Failed to save auth state', e);
         }
+
+        // Hydrate full server profile (e.g., streak, preferences) right after login.
+        void get().checkAuth();
     },
 
     updateUser: async (updatedFields) => {
         const currentUser = get().user;
         if (currentUser) {
             const newUser = { ...currentUser, ...updatedFields };
-            set({ user: newUser });
+            const isGuest = newUser.is_guest === true || newUser.plan_name === 'guest';
+            set({ user: newUser, isGuest });
             try {
                 await standardStorage.setItem('auth_user', JSON.stringify(newUser));
             } catch (e) {
@@ -265,6 +328,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({
             user: null,
             token: null,
+            isGuest: false,
             notificationsEnabled: false,
             onboardingComplete: false,
             onboardingStep: 0,
@@ -278,6 +342,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await standardStorage.deleteItem('onboarding_step');
             await standardStorage.deleteItem('onboarding_data');
             try { posthog.reset(); } catch (e) { /* ignore */ }
+            try {
+                const { useGuestWalkthroughStore } = await import('./guestWalkthroughStore');
+                await useGuestWalkthroughStore.getState().resetWalkthrough();
+            } catch (e) { /* ignore */ }
         } catch (e) {
             if (__DEV__) console.error('Failed to clear auth state', e);
         }
@@ -329,9 +397,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 const obComplete = await standardStorage.getItem('onboarding_complete');
                 const notificationPreference = await standardStorage.getItem('notifications_enabled');
 
+                const isGuest = user.is_guest === true || user.plan_name === 'guest';
                 set({
                     token,
                     user,
+                    isGuest,
                     theme: themeStr || 'system',
                     hapticsEnabled: haptics === null ? true : haptics === 'true',
                     notificationsEnabled:
@@ -344,33 +414,49 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     isLoading: false,
                 });
 
-                try {
-                    posthog.identify(String(user.id), {
-                        email: user.email,
-                        name: user.name,
-                    });
-                } catch (e) { /* ignore */ }
+                if (!isGuest) {
+                    try {
+                        posthog.identify(String(user.id), {
+                            email: user.email,
+                            name: user.name,
+                        });
+                    } catch (e) { /* ignore */ }
+                }
 
                 // C5: Validate token in background — if expired, force logout
                 try {
                     const { apiStandard } = await import('../lib/api');
                     const data = await apiStandard.get('me');
-                    if (data) {
+                    if (data && get().token) {
                         const refreshedUser = data.user || data;
                         const currentUser = get().user;
                         const mergedUser = { ...currentUser, ...refreshedUser };
-                        set({ user: mergedUser });
+                        const syncedIsGuest =
+                            mergedUser.is_guest === true || mergedUser.plan_name === 'guest';
+                        const syncedOnboardingComplete = hasCompletedOnboardingProfile(
+                            mergedUser,
+                            get().onboardingComplete,
+                        );
+                        set({
+                            user: mergedUser,
+                            isGuest: syncedIsGuest,
+                            onboardingComplete: syncedOnboardingComplete,
+                        });
                         await standardStorage.setItem('auth_user', JSON.stringify(mergedUser));
+                        await standardStorage.setItem(
+                            'onboarding_complete',
+                            String(syncedOnboardingComplete),
+                        );
                     }
                 } catch (validateError: any) {
                     if (validateError?.response?.status === 401) {
                         // Token is expired/revoked — save email for pre-fill, clear session
                         const cachedUser = get().user;
-                        if (cachedUser?.email) {
+                        if (cachedUser?.email && !cachedUser.is_guest) {
                             set({ storedEmail: cachedUser.email });
                             await standardStorage.setItem('stored_email', cachedUser.email);
                         }
-                        set({ user: null, token: null });
+                        set({ user: null, token: null, isGuest: false });
                         await secureStorage.deleteItem('auth_token');
                         await standardStorage.deleteItem('auth_user');
                         try { posthog.reset(); } catch (e) { /* ignore */ }
@@ -402,20 +488,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     },
 
     checkAuth: async () => {
-            try {
-                // Import api dynamically to avoid circular dependency
-                const { apiStandard } = await import('../lib/api');
-                const data = await apiStandard.get('me');
-                if (data) {
-                    const refreshedUser = data.user || data;
-                    const currentUser = get().user;
-                    const newUser = { ...currentUser, ...refreshedUser };
-                    set({ user: newUser });
-                    await standardStorage.setItem('auth_user', JSON.stringify(newUser));
-                }
-            } catch (e) {
-                if (__DEV__) console.error('Failed to refresh auth state', e);
+        if (!get().token) return;
+        try {
+            // Import api dynamically to avoid circular dependency
+            const { apiStandard } = await import('../lib/api');
+            const data = await apiStandard.get('me');
+            if (data && get().token) {
+                const refreshedUser = data.user || data;
+                const currentUser = get().user;
+                const newUser = { ...currentUser, ...refreshedUser };
+                const syncedIsGuest =
+                    newUser.is_guest === true || newUser.plan_name === 'guest';
+                const syncedOnboardingComplete = hasCompletedOnboardingProfile(
+                    newUser,
+                    get().onboardingComplete,
+                );
+                set({
+                    user: newUser,
+                    isGuest: syncedIsGuest,
+                    onboardingComplete: syncedOnboardingComplete,
+                });
+                await standardStorage.setItem('auth_user', JSON.stringify(newUser));
+                await standardStorage.setItem(
+                    'onboarding_complete',
+                    String(syncedOnboardingComplete),
+                );
             }
+        } catch (e) {
+            if (__DEV__) console.error('Failed to refresh auth state', e);
+        }
     },
 
     setTheme: async (theme) => {

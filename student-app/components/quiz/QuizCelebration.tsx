@@ -14,6 +14,7 @@ import Animated, {
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Text } from '@/components/ui/Text';
 import { Icon } from '@/components/ui/Icon';
+import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { Colors } from '@/constants/theme';
 import { BlurView } from 'expo-blur';
 import { haptics } from '@/lib/haptics';
@@ -68,6 +69,15 @@ export const QuizCelebration: React.FC<QuizCelebrationProps> = ({ score, onShowR
         <View style={[styles.container, { backgroundColor: C.background }]}>
             <Animated.View entering={FadeIn} style={StyleSheet.absoluteFill}>
                 <BlurView intensity={25} style={StyleSheet.absoluteFill} tint={isDark ? 'dark' : 'light'} />
+            </Animated.View>
+
+            <Animated.View entering={FadeIn} style={{ marginBottom: 8 }}>
+                <AnimatedMascot
+                    size={184}
+                    animation={score >= 70 ? 'celebrates' : score >= 50 ? 'encourages' : 'error'}
+                    stopAfterMs={score < 50 ? 4800 : undefined}
+                    playbackKey={`quiz-celebration-${score}`}
+                />
             </Animated.View>
 
             <Animated.View style={[styles.main, mainStyle]}>

@@ -1,28 +1,41 @@
 import { useCallback, useState } from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, usePathname } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BlurView } from 'expo-blur';
-import { Plus } from 'lucide-react-native';
+import Animated from 'react-native-reanimated';
+import { ArrowUp, Plus } from 'lucide-react-native';
+import AppWindowIcon from '@/assets/icons/streamline-stickies-duo/App-Window--Streamline-Stickies.svg';
+import FaceIdIcon from '@/assets/icons/streamline-stickies-duo/Face-Id-1--Streamline-Stickies.svg';
 import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 import { CreateBottomSheet } from '@/components/dashboard/CreateBottomSheet';
-import {
-    KubaiNativeIcon,
-    type KubaiNativeIconName,
-} from '@/components/ui/KubaiNativeIcon';
+import { CreateButtonHint } from '@/components/dashboard/CreateButtonHint';
+import { GuestCoachMark } from '@/components/onboarding/GuestCoachMark';
+import { Glass } from '@/components/ui/Glass';
+import { haptics } from '@/lib/haptics';
+import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import {
     TabBarScrollProvider,
     type PrimaryTabRoute,
 } from '@/components/ui/TabBarScrollContext';
+import { HomeWeatherBackground, HOME_SKY_COLORS, useHomeSkyPeriod } from '@/components/dashboard/HomeWeatherBackground';
 
 const primaryTabs = [
     { name: 'index', title: 'Home', icon: 'home' },
-    { name: 'library', title: 'Library', icon: 'library' },
     { name: 'profile', title: 'Profile', icon: 'profile' },
 ] as const;
 
 export default function MainTabsLayout() {
     const [createVisible, setCreateVisible] = useState(false);
     const [scrolledTabs, setScrolledTabs] = useState<Partial<Record<PrimaryTabRoute, boolean>>>({});
+    const skyPeriod = useHomeSkyPeriod();
+    const pathname = usePathname();
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const walkthroughStep = useGuestWalkthroughStore((s) => s.step);
+    const advanceWalkthrough = useGuestWalkthroughStore((s) => s.advanceTo);
+    const hideTabBar =
+        typeof pathname === 'string' &&
+        pathname.includes('/history/') &&
+        !pathname.endsWith('/history');
 
     const handleScrollChange = useCallback(
         (route: PrimaryTabRoute, isScrolled: boolean) => {
@@ -34,13 +47,18 @@ export default function MainTabsLayout() {
     );
 
     return (
-        <TabBarScrollProvider onScrollChange={handleScrollChange}>
+        <View style={[styles.screen, { backgroundColor: HOME_SKY_COLORS[skyPeriod] }]}>
+            <HomeWeatherBackground period={skyPeriod} />
+            <TabBarScrollProvider onScrollChange={handleScrollChange}>
             <Tabs
                 screenOptions={{
                     headerShown: false,
+                    animation: 'fade',
+                    sceneStyle: { backgroundColor: 'transparent' },
                     tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0 },
                 }}
                 tabBar={({ state, descriptors, navigation, insets }) => {
+                    if (hideTabBar) return null;
                     const activeRoute = state.routes[state.index]?.name;
                     const showBlur = primaryTabs.some(
                         ({ name }) => name === activeRoute && scrolledTabs[name],
@@ -48,6 +66,9 @@ export default function MainTabsLayout() {
 
                     return (
                         <View pointerEvents="box-none" style={styles.tabBar}>
+                            {activeRoute === 'index' ? (
+                                <View pointerEvents="none" style={styles.navbarBackdrop} />
+                            ) : null}
                             <View
                                 style={[
                                     styles.tabBarContent,
@@ -59,20 +80,19 @@ export default function MainTabsLayout() {
                                 ]}
                             >
                                 <View style={styles.pillShadow}>
-                                    <View style={styles.pill}>
-                                        <BlurView
-                                            intensity={showBlur ? 58 : 34}
-                                            tint="systemUltraThinMaterialLight"
-                                            pointerEvents="none"
-                                            style={StyleSheet.absoluteFill}
-                                        />
+                                    <Glass
+                                        glassEffectStyle="clear"
+                                        interactive
+                                        fallbackColor={showBlur ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.12)'}
+                                        style={[styles.pill, showBlur && styles.pillScrolled]}
+                                    >
                                         <View style={styles.tabGroup}>
                                             {primaryTabs.map(({ name, title, icon }) => {
                                                 const route = state.routes.find((item) => item.name === name);
                                                 if (!route) return null;
 
                                                 const focused = state.routes[state.index]?.key === route.key;
-                                                const color = focused ? DASHBOARD_THEME.primary : '#64748B';
+                                                const color = focused ? DASHBOARD_THEME.primary : DASHBOARD_THEME.textSecondary;
                                                 const label = descriptors[route.key]?.options.title ?? title;
 
                                                 return (
@@ -82,6 +102,7 @@ export default function MainTabsLayout() {
                                                         accessibilityLabel={label}
                                                         accessibilityState={{ selected: focused }}
                                                         onPress={() => {
+                                                            void haptics.selectionAsync();
                                                             const event = navigation.emit({
                                                                 type: 'tabPress',
                                                                 target: route.key,
@@ -94,28 +115,91 @@ export default function MainTabsLayout() {
                                                         }}
                                                         style={styles.tabButton}
                                                     >
-                                                        <KubaiNativeIcon
-                                                            name={icon satisfies KubaiNativeIconName}
-                                                            size={22}
-                                                            color={color}
-                                                        />
-                                                        <Text style={[styles.tabLabel, { color }]}>{label}</Text>
+                                                        {({ pressed }) => (
+                                                            <>
+                                                                <Animated.View
+                                                                    style={[
+                                                                        styles.tabIcon,
+                                                                        {
+                                                                            transform: [{ scale: pressed ? 0.92 : 1 }],
+                                                                            transitionProperty: 'transform',
+                                                                            transitionDuration: '120ms',
+                                                                            transitionTimingFunction: 'ease-out',
+                                                                        },
+                                                                    ]}
+                                                                >
+                                                                    {icon === 'home' ? (
+                                                                        <AppWindowIcon width={27} height={27} />
+                                                                    ) : (
+                                                                        <FaceIdIcon width={27} height={27} />
+                                                                    )}
+                                                                </Animated.View>
+                                                                <Text style={[styles.tabLabel, { color }]}>{label}</Text>
+                                                            </>
+                                                        )}
                                                     </Pressable>
                                                 );
                                             })}
                                         </View>
-                                    </View>
+                                    </Glass>
                                 </View>
 
-                                <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Create"
-                                    accessibilityHint="Opens create options"
-                                    onPress={() => setCreateVisible(true)}
-                                    style={styles.createButton}
-                                >
-                                    <Plus size={25} color="#FFFFFF" strokeWidth={2.7} />
-                                </Pressable>
+                                <View style={styles.createButtonWrap}>
+                                    {isGuest &&
+                                    walkthroughStep === 'tap_plus' &&
+                                    activeRoute === 'index' &&
+                                    !createVisible ? (
+                                        <View
+                                            pointerEvents="none"
+                                            style={styles.walkthroughHintWrap}
+                                        >
+                                            <GuestCoachMark
+                                                message="Tap + to start your first note"
+                                                direction="down"
+                                                compact
+                                            />
+                                        </View>
+                                    ) : null}
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={createVisible ? 'Close create menu' : 'Create'}
+                                        accessibilityHint={createVisible ? 'Closes create options' : 'Opens create options'}
+                                        accessibilityState={{ expanded: createVisible }}
+                                        onPress={() => {
+                                            void haptics.selectionAsync();
+                                            const nextVisible = !createVisible;
+                                            setCreateVisible(nextVisible);
+                                            if (
+                                                nextVisible &&
+                                                isGuest &&
+                                                walkthroughStep === 'tap_plus'
+                                            ) {
+                                                void advanceWalkthrough('tap_notes');
+                                            }
+                                        }}
+                                        style={styles.createButton}
+                                    >
+                                        {({ pressed }) => (
+                                            <Animated.View
+                                                style={{
+                                                    transform: [{ scale: pressed ? 0.92 : 1 }],
+                                                    transitionProperty: 'transform',
+                                                    transitionDuration: '120ms',
+                                                    transitionTimingFunction: 'ease-out',
+                                                }}
+                                            >
+                                                {createVisible ? (
+                                                    <ArrowUp size={25} color="#FFFFFF" strokeWidth={2.8} />
+                                                ) : (
+                                                    <Plus size={25} color="#FFFFFF" strokeWidth={2.7} />
+                                                )}
+                                            </Animated.View>
+                                        )}
+                                    </Pressable>
+                                    {activeRoute === 'index' ? (
+                                        <CreateButtonHint suppressed={createVisible} />
+                                    ) : null}
+                                </View>
                             </View>
                         </View>
                     );
@@ -125,10 +209,8 @@ export default function MainTabsLayout() {
                     name="index"
                     options={{ title: 'Home' }}
                 />
-                <Tabs.Screen
-                    name="library"
-                    options={{ title: 'Library' }}
-                />
+                {/* Library remains reachable from Home shortcuts but is hidden from the navbar. */}
+                <Tabs.Screen name="library" options={{ href: null }} />
                 <Tabs.Screen
                     name="create"
                     options={{ title: 'Create' }}
@@ -153,11 +235,15 @@ export default function MainTabsLayout() {
                 visible={createVisible}
                 onClose={() => setCreateVisible(false)}
             />
-        </TabBarScrollProvider>
+            </TabBarScrollProvider>
+        </View>
     );
 }
 
 const styles = StyleSheet.create({
+    screen: {
+        flex: 1,
+    },
     tabBar: {
         position: 'absolute',
         left: 0,
@@ -165,17 +251,27 @@ const styles = StyleSheet.create({
         bottom: 0,
         zIndex: 10,
     },
+    navbarBackdrop: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        backgroundColor: '#FFFFFF',
+    },
     tabBarContent: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
-        paddingTop: 8,
+        justifyContent: 'center',
+        gap: 10,
+        paddingTop: 6,
     },
     pillShadow: {
-        flex: 1,
+        width: 216,
         height: 64,
-        borderRadius: 32,
-        shadowColor: '#1D2939',
+        borderRadius: DASHBOARD_THEME.radii.sheet,
+        borderCurve: 'continuous',
+        shadowColor: DASHBOARD_THEME.ink,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.12,
         shadowRadius: 14,
@@ -185,15 +281,22 @@ const styles = StyleSheet.create({
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        borderRadius: 32,
+        borderRadius: DASHBOARD_THEME.radii.sheet,
+        borderCurve: 'continuous',
         overflow: 'hidden',
-        backgroundColor: 'rgba(255,255,255,0.38)',
+        backgroundColor: 'transparent',
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: 'rgba(255,255,255,0.48)',
+    },
+    pillScrolled: {
+        borderColor: 'rgba(255,255,255,0.72)',
     },
     tabGroup: {
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         minHeight: 64,
+        paddingHorizontal: 4,
     },
     tabButton: {
         flex: 1,
@@ -203,15 +306,36 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: 2,
     },
+    tabIcon: {
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     tabLabel: {
-        fontFamily: 'Allo-Medium',
+        fontFamily: 'Allo-Bold',
         fontSize: 12,
         lineHeight: 16,
+    },
+    createButtonWrap: {
+        position: 'relative',
+        width: 56,
+        height: 56,
+        marginBottom: 4,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'visible',
+    },
+    walkthroughHintWrap: {
+        position: 'absolute',
+        bottom: 66,
+        right: -4,
+        alignItems: 'flex-end',
+        zIndex: 40,
     },
     createButton: {
         width: 56,
         height: 56,
         borderRadius: 28,
+        borderCurve: 'continuous',
         backgroundColor: DASHBOARD_THEME.primary,
         alignItems: 'center',
         justifyContent: 'center',
@@ -220,6 +344,5 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.24,
         shadowRadius: 10,
         elevation: 6,
-        marginBottom: 4,
     },
 });

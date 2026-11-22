@@ -1,7 +1,18 @@
-import { Modal, StyleSheet, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
+import { type ComponentType } from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
+import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
+import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
+import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
+import { Glass } from '@/components/ui/Glass';
 import { Text } from '@/components/ui/Text';
-import { KubaiNativeIcon } from '@/components/ui/KubaiNativeIcon';
+import { GuestCoachMark } from '@/components/onboarding/GuestCoachMark';
+import { haptics } from '@/lib/haptics';
+import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { DASHBOARD_THEME } from './dashboardTokens';
 
 interface CreateBottomSheetProps {
@@ -9,14 +20,41 @@ interface CreateBottomSheetProps {
     onClose: () => void;
 }
 
+const CREATE_ACTIONS: Array<{
+    label: string;
+    route: string;
+    icon: ComponentType<{ width?: number; height?: number }>;
+}> = [
+    { label: 'New notes', route: '/(drawer)/notes', icon: PenIcon },
+    { label: 'Generate summary', route: '/(drawer)/summary', icon: LibraryResearchIcon },
+    { label: 'Create flashcards', route: '/(drawer)/flashcards/create', icon: DrawerInboxIcon },
+    { label: 'Create quiz', route: '/(drawer)/generate', icon: EducationDegreeIcon },
+];
+
 export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) {
     const router = useRouter();
+    const insets = useSafeAreaInsets();
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const walkthroughStep = useGuestWalkthroughStore((s) => s.step);
+    const advanceWalkthrough = useGuestWalkthroughStore((s) => s.advanceTo);
+    const highlightNotes = isGuest && walkthroughStep === 'tap_notes';
 
     const handleAction = (route: string) => {
+        void haptics.selectionAsync();
         onClose();
-        setTimeout(() => {
-            router.push(route as any);
-        }, 150);
+        if (highlightNotes && route === '/(drawer)/notes') {
+            void advanceWalkthrough('write_note');
+            setTimeout(() => router.push('/(drawer)/notes/new' as any), 150);
+            return;
+        }
+        if (isGuest && walkthroughStep === 'trial_used' && route !== '/(drawer)/notes') {
+            setTimeout(
+                () => router.push('/(onboarding)/save-study-plan?reason=limit' as any),
+                150,
+            );
+            return;
+        }
+        setTimeout(() => router.push(route as any), 150);
     };
 
     return (
@@ -24,220 +62,156 @@ export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) 
             visible={visible}
             transparent
             animationType="fade"
+            statusBarTranslucent
             onRequestClose={onClose}
         >
-            <TouchableWithoutFeedback onPress={onClose}>
-                <View style={styles.overlay}>
-                    <TouchableWithoutFeedback>
-                        <View style={styles.sheet}>
-                            {/* Handle & Close */}
-                            <View style={styles.headerRow}>
-                                <View style={styles.handleBar} />
-                                <TouchableOpacity
-                                    activeOpacity={0.7}
-                                    onPress={onClose}
-                                    style={styles.closeButton}
-                                    accessibilityLabel="Close sheet"
+            <View style={styles.modalOverlay}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close create menu"
+                    onPress={onClose}
+                    style={StyleSheet.absoluteFill}
+                />
+                {highlightNotes ? (
+                    <View
+                        pointerEvents="none"
+                        style={[
+                            styles.coachMarkWrap,
+                            { bottom: Math.max(insets.bottom, 12) + 334 },
+                        ]}
+                    >
+                        <GuestCoachMark
+                            message="Tap New notes to start"
+                            sublabel="Type, paste, or upload any study material"
+                            direction="down"
+                            compact
+                        />
+                    </View>
+                ) : null}
+                <Glass
+                    glassEffectStyle="regular"
+                    interactive
+                    fallbackColor="rgba(255,255,255,0.94)"
+                    style={[
+                        styles.menuCard,
+                        {
+                            bottom: Math.max(insets.bottom, 12) + 74,
+                        },
+                    ]}
+                >
+                    {CREATE_ACTIONS.map(({ label, route, icon: ActionIcon }, index) => {
+                        const isNotesGuideTarget =
+                            highlightNotes && route === '/(drawer)/notes';
+                        return (
+                            <View key={label}>
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={label}
+                                    onPress={() => handleAction(route)}
+                                    style={styles.menuItem}
                                 >
-                                    <KubaiNativeIcon
-                                        name="close"
-                                        size={20}
-                                        color={DASHBOARD_THEME.textSecondary}
-                                    />
-                                </TouchableOpacity>
+                                    {({ pressed }) => (
+                                        <View
+                                            style={[
+                                                styles.menuItemContent,
+                                                isNotesGuideTarget && styles.menuItemHighlighted,
+                                                pressed && styles.menuItemPressed,
+                                            ]}
+                                        >
+                                            <Animated.View
+                                                style={[
+                                                    styles.menuIcon,
+                                                    {
+                                                        transform: [{ scale: pressed ? 0.92 : 1 }],
+                                                        transitionProperty: 'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction: 'ease-out',
+                                                    },
+                                                ]}
+                                            >
+                                                <ActionIcon width={30} height={30} />
+                                            </Animated.View>
+                                            <Text numberOfLines={1} style={styles.itemTitle}>
+                                                {label}
+                                            </Text>
+                                        </View>
+                                    )}
+                                </Pressable>
+                                {index < CREATE_ACTIONS.length - 1 ? (
+                                    <View style={styles.separator} />
+                                ) : null}
                             </View>
-
-                            {/* Title & Subtitle */}
-                            <Text style={styles.title}>What would you like to create?</Text>
-                            <Text style={styles.subtitle}>
-                                Let&apos;s turn your materials into bright ideas.
-                            </Text>
-
-                            {/* Action List */}
-                            <View style={styles.actionList}>
-                                {/* 1. New notes */}
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    onPress={() => handleAction('/(drawer)/(tabs)/library')}
-                                    style={styles.actionRow}
-                                >
-                                    <View style={[styles.iconCircle, { backgroundColor: '#EFF6FF' }]}>
-                                        <KubaiNativeIcon
-                                            name="newNote"
-                                            size={20}
-                                            color={DASHBOARD_THEME.primary}
-                                        />
-                                    </View>
-                                    <View style={styles.actionTextCol}>
-                                        <Text style={styles.actionTitle}>New notes</Text>
-                                        <Text style={styles.actionSubtitle}>Start writing your ideas</Text>
-                                    </View>
-                                </TouchableOpacity>
-
-                                {/* 2. Upload material */}
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    onPress={() => handleAction('/(drawer)/scan')}
-                                    style={styles.actionRow}
-                                >
-                                    <View style={[styles.iconCircle, { backgroundColor: '#FFFBEA' }]}>
-                                        <KubaiNativeIcon
-                                            name="upload"
-                                            size={20}
-                                            color="#B45309"
-                                        />
-                                    </View>
-                                    <View style={styles.actionTextCol}>
-                                        <Text style={styles.actionTitle}>Upload material</Text>
-                                        <Text style={styles.actionSubtitle}>Bring in your study documents</Text>
-                                    </View>
-                                </TouchableOpacity>
-
-                                {/* 3. Generate summary */}
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    onPress={() => handleAction('/(drawer)/summary')}
-                                    style={styles.actionRow}
-                                >
-                                    <View style={[styles.iconCircle, { backgroundColor: '#F0FDF4' }]}>
-                                        <KubaiNativeIcon
-                                            name="summary"
-                                            size={20}
-                                            color="#15803D"
-                                        />
-                                    </View>
-                                    <View style={styles.actionTextCol}>
-                                        <Text style={styles.actionTitle}>Generate summary</Text>
-                                        <Text style={styles.actionSubtitle}>Understand your material faster</Text>
-                                    </View>
-                                </TouchableOpacity>
-
-                                {/* 4. Create flashcards */}
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    onPress={() => handleAction('/(drawer)/flashcards/create')}
-                                    style={styles.actionRow}
-                                >
-                                    <View style={[styles.iconCircle, { backgroundColor: '#FDF4FF' }]}>
-                                        <KubaiNativeIcon
-                                            name="flashcards"
-                                            size={20}
-                                            color="#A21CAF"
-                                        />
-                                    </View>
-                                    <View style={styles.actionTextCol}>
-                                        <Text style={styles.actionTitle}>Create flashcards</Text>
-                                        <Text style={styles.actionSubtitle}>Build your revision deck</Text>
-                                    </View>
-                                </TouchableOpacity>
-
-                                {/* 5. Create a quiz */}
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    onPress={() => handleAction('/(drawer)/generate')}
-                                    style={styles.actionRow}
-                                >
-                                    <View style={[styles.iconCircle, { backgroundColor: '#EFF6FF' }]}>
-                                        <KubaiNativeIcon
-                                            name="quiz"
-                                            size={20}
-                                            color={DASHBOARD_THEME.primary}
-                                        />
-                                    </View>
-                                    <View style={styles.actionTextCol}>
-                                        <Text style={styles.actionTitle}>Create a quiz</Text>
-                                        <Text style={styles.actionSubtitle}>Challenge your understanding</Text>
-                                    </View>
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-                    </TouchableWithoutFeedback>
-                </View>
-            </TouchableWithoutFeedback>
+                        );
+                    })}
+                </Glass>
+            </View>
         </Modal>
     );
 }
 
 const styles = StyleSheet.create({
-    overlay: {
+    modalOverlay: {
         flex: 1,
-        backgroundColor: 'rgba(15, 23, 42, 0.45)',
-        justifyContent: 'flex-end',
+        backgroundColor: 'rgba(16,27,84,0.18)',
     },
-    sheet: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
-        paddingHorizontal: 24,
-        paddingTop: 12,
-        paddingBottom: 40,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerRow: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        position: 'relative',
-        marginBottom: 16,
-    },
-    handleBar: {
-        width: 38,
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: '#CBD5E1',
-    },
-    closeButton: {
+    menuCard: {
         position: 'absolute',
-        right: 0,
-        top: -4,
-        padding: 4,
+        right: 20,
+        width: 236,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: DASHBOARD_THEME.radii.popover,
+        borderCurve: 'continuous',
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: 'rgba(255,255,255,0.72)',
+        overflow: 'hidden',
     },
-    title: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 21,
-        lineHeight: 26,
-        color: DASHBOARD_THEME.text,
-        letterSpacing: -0.3,
+    menuItem: {
+        width: '100%',
     },
-    subtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 4,
-        marginBottom: 20,
+    menuItemPressed: {
+        backgroundColor: DASHBOARD_THEME.rowHighlight,
     },
-    actionList: {
-        gap: 10,
+    menuItemHighlighted: {
+        backgroundColor: DASHBOARD_THEME.accentSubtle,
+        borderWidth: 1.75,
+        borderColor: DASHBOARD_THEME.primary,
     },
-    actionRow: {
+    coachMarkWrap: {
+        position: 'absolute',
+        right: 20,
+        alignItems: 'flex-end',
+        zIndex: 50,
+    },
+    menuItemContent: {
+        width: '100%',
+        minHeight: 56,
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 12,
-        paddingHorizontal: 14,
-        borderRadius: 16,
-        backgroundColor: '#F8FAFC',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
+        paddingHorizontal: 8,
+        borderRadius: DASHBOARD_THEME.radii.control,
+        borderCurve: 'continuous',
     },
-    iconCircle: {
-        width: 44,
-        height: 44,
-        borderRadius: 12,
+    menuIcon: {
+        width: 36,
+        height: 36,
+        backgroundColor: 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
-        marginRight: 14,
     },
-    actionTextCol: {
-        flex: 1,
-    },
-    actionTitle: {
+    itemTitle: {
+        flexShrink: 1,
+        marginLeft: 12,
         fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        color: DASHBOARD_THEME.text,
+        fontSize: 15,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.ink,
+        textAlign: 'left',
     },
-    actionSubtitle: {
-        fontFamily: 'Allo-Regular',
-        fontSize: 12.5,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 2,
+    separator: {
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: 'rgba(16,27,84,0.12)',
+        marginHorizontal: 8,
+        marginVertical: 4,
     },
 });

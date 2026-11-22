@@ -6,7 +6,10 @@ type AppTextProps = RNTextProps & {
   className?: string;
 };
 
-export const Text = React.forwardRef<RNText, AppTextProps>(
+export const Text = React.forwardRef<
+  React.ComponentRef<typeof RNText>,
+  AppTextProps
+>(
   ({ style, className, ...rest }, ref) => {
     const resolved = resolveAlloTextProps(style, className);
 

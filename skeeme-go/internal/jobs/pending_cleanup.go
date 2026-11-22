@@ -28,5 +28,20 @@ func PendingCleanup(db *sqlx.DB) {
 	}
 
 	rowsAffected, _ := res.RowsAffected()
-	log.Printf("[Pending Cleanup Job] Finished. Deleted %d pending students.\n", rowsAffected)
+	log.Printf("[Pending Cleanup Job] Finished pending cleanup. Deleted %d pending students.\n", rowsAffected)
+
+	// Also prune abandoned guest accounts inactive for > 30 days.
+	guestRes, guestErr := db.ExecContext(ctx, `
+		DELETE FROM users
+		WHERE is_guest = TRUE
+		AND updated_at < NOW() - INTERVAL '30 days'
+	`)
+	if guestErr != nil {
+		log.Printf("[Pending Cleanup Job] Failed to prune stale guest accounts: %v\n", guestErr)
+		return
+	}
+	guestsDeleted, _ := guestRes.RowsAffected()
+	if guestsDeleted > 0 {
+		log.Printf("[Pending Cleanup Job] Pruned %d stale guest accounts.\n", guestsDeleted)
+	}
 }

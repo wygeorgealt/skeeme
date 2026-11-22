@@ -7,7 +7,12 @@ export type MascotAnimation =
   | 'peacefully-resting'
   | 'quietly-writes-looks'
   | 'profile-ready'
-  | 'name-wave';
+  | 'name-wave'
+  | 'error'
+  | 'success'
+  | 'celebrates'
+  | 'encourages'
+  | 'reading';
 
 export const DEFAULT_MASCOT_ANIMATION: MascotAnimation = 'idle-wakes';
 
@@ -39,6 +44,26 @@ export const REMOTE_MASCOT_CLIPS: Record<MascotAnimation, ClipFiles> = {
   'name-wave': {
     hevc: 'https://assets.masko.ai/82ab06/skeemy-2f1b/skemy-the-glowing-golden-4493c8d5.mov',
     stacked: 'https://assets.masko.ai/82ab06/skeemy-2f1b/skemy-the-glowing-golden-29f6a722.mp4',
+  },
+  error: {
+    hevc: 'https://assets.masko.ai/82ab06/skeemy-2f1b/skeemy-lights-up-and-452273e3.mov',
+    stacked: 'https://assets.masko.ai/82ab06/skeemy-2f1b/skeemy-lights-up-and-f41232f5.mp4',
+  },
+  success: {
+    hevc: 'https://assets.masko.ai/82ab06/skeemy-2f1b/skeemy-lights-up-and-2d5ead54.mov',
+    stacked: 'https://assets.masko.ai/82ab06/skeemy-2f1b/skeemy-lights-up-and-889fa7f5.mp4',
+  },
+  celebrates: {
+    hevc: 'https://assets.masko.ai/82ab06/skeemy-2f1b/celebrates-178ddf60.mov',
+    stacked: 'https://assets.masko.ai/82ab06/skeemy-2f1b/celebrates-43d67788.mp4',
+  },
+  encourages: {
+    hevc: 'https://assets.masko.ai/82ab06/skeemy-2f1b/encourages-93b9c1e9.mov',
+    stacked: 'https://assets.masko.ai/82ab06/skeemy-2f1b/encourages-d253af70.mp4',
+  },
+  reading: {
+    hevc: 'https://assets.masko.ai/82ab06/skeemy-2f1b/reading-1dce7dad.mov',
+    stacked: 'https://assets.masko.ai/82ab06/skeemy-2f1b/reading-26465e25.mp4',
   },
 };
 

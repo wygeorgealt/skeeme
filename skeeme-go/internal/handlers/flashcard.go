@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jmoiron/sqlx"
@@ -398,6 +399,15 @@ func (h *FlashcardHandler) StoreSession(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	dailyBrightness, err := recordDailyActivity(r.Context(), tx, user.ID, user.Timezone, "flashcards", time.Now())
+	if err != nil {
+		log.Printf("[flashcard] StoreSession daily brightness error for user %d: %v", user.ID, err)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]any{"message": "Failed to record daily activity"})
+		return
+	}
+
 	if err := tx.Commit(); err != nil {
 		log.Printf("[flashcard] StoreSession commit error for user %d: %v", user.ID, err)
 		w.Header().Set("Content-Type", "application/json")
@@ -412,6 +422,7 @@ func (h *FlashcardHandler) StoreSession(w http.ResponseWriter, r *http.Request) 
 		"message":          "Study session recorded successfully",
 		"id":               newID,
 		"is_new_study_day": !alreadyStudiedToday,
+		"daily_brightness": dailyBrightness,
 		"streak": map[string]interface{}{
 			"current_streak":  streak.CurrentStreak,
 			"longest_streak":  streak.LongestStreak,

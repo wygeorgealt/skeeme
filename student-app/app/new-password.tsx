@@ -1,57 +1,78 @@
-import { Text } from '@/components/ui/Text';
-import { useState } from 'react';
-import { View, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, useColorScheme, StyleSheet, TextInput } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { api } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import {
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { PasswordField } from '@/components/ui/PasswordField';
-import { Colors, Spacing, FontSize, Radius } from '@/constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import CloseCircle from '@/assets/icons/pikaicons/multiple-cross-cancel-circle.svg';
-import Key from '@/assets/icons/pikaicons/key-left.svg';
-
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
+import KeyIcon from '@/assets/icons/streamline-stickies-duo/Key--Streamline-Stickies.svg';
+import {
+    AuthBanner,
+    AuthCapsuleButton,
+    AuthHeader,
+    AuthHero,
+    AuthPasswordField,
+} from '@/components/auth/AuthPrimitives';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { Text } from '@/components/ui/Text';
+import { api } from '@/lib/api';
 
 export default function NewPasswordScreen() {
-    const scheme = useColorScheme();
-    const isDark = scheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const { email, token } = useLocalSearchParams<{ email: string, token: string }>();
+    const { email, token } = useLocalSearchParams<{ email: string; token: string }>();
 
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
 
+    useEffect(() => {
+        if (!email || !token) {
+            router.replace('/login');
+        }
+    }, [email, token, router]);
+
     if (!email || !token) {
-        router.replace('/login');
         return null;
     }
 
     const clearErrors = () => setErrorMsg('');
 
-    const getPasswordStrength = (): { label: string; color: string; width: string } => {
-        if (!password) return { label: '', color: 'transparent', width: '0%' };
-        if (password.length < 6) return { label: 'Too weak', color: C.destructive, width: '20%' };
-        if (password.length < 8) return { label: 'Weak', color: '#f97316', width: '40%' };
+    const getPasswordStrength = (): { label: string; color: string; pct: number } => {
+        if (!password) return { label: '', color: 'transparent', pct: 0 };
+        if (password.length < 6) {
+            return { label: 'Too weak', color: DASHBOARD_THEME.destructive, pct: 20 };
+        }
+        if (password.length < 8) return { label: 'Weak', color: '#F59E0B', pct: 40 };
 
         const hasUpper = /[A-Z]/.test(password);
         const hasNumber = /[0-9]/.test(password);
         const hasSpecial = /[^A-Za-z0-9]/.test(password);
         const score = [hasUpper, hasNumber, hasSpecial].filter(Boolean).length;
 
-        if (score >= 2 && password.length >= 10) return { label: 'Strong', color: C.success, width: '100%' };
-        if (score >= 1) return { label: 'Good', color: '#eab308', width: '70%' };
-        return { label: 'Fair', color: '#f97316', width: '50%' };
+        if (score >= 2 && password.length >= 10) {
+            return { label: 'Strong', color: DASHBOARD_THEME.primary, pct: 100 };
+        }
+        if (score >= 1) return { label: 'Good', color: '#F59E0B', pct: 70 };
+        return { label: 'Fair', color: '#F59E0B', pct: 50 };
     };
     const strength = getPasswordStrength();
 
     const handleReset = async () => {
         clearErrors();
-        if (password.length < 8) return setErrorMsg('Password must be at least 8 characters.');
-        if (password !== confirmPassword) return setErrorMsg('Passwords do not match.');
+        if (password.length < 8) {
+            return setErrorMsg('Password must be at least 8 characters.');
+        }
+        if (password !== confirmPassword) {
+            return setErrorMsg('Passwords do not match.');
+        }
 
         setIsLoading(true);
         try {
@@ -59,12 +80,15 @@ export default function NewPasswordScreen() {
                 email,
                 token,
                 password,
-                password_confirmation: confirmPassword
+                password_confirmation: confirmPassword,
             });
             router.replace('/login?reset_success=true');
         } catch (error: any) {
             const msg: string = error.response?.data?.message || '';
-            const isExpired = msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('invalid') || error.response?.status === 422;
+            const isExpired =
+                msg.toLowerCase().includes('expired') ||
+                msg.toLowerCase().includes('invalid') ||
+                error.response?.status === 422;
             if (isExpired) {
                 setErrorMsg('This reset link has expired. Please request a new one.');
             } else {
@@ -76,90 +100,112 @@ export default function NewPasswordScreen() {
     };
 
     return (
-        <View style={s.flex1}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.flex1}>
-                <StatusBar style={isDark ? "light" : "dark"} />
+        <View style={s.root}>
+            <StatusBar style="dark" />
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={s.flex1}
+            >
+                <AuthHeader
+                    accessibilityLabel="Back to sign in"
+                    onBack={() => router.replace('/login')}
+                />
 
-                <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-                    <TouchableOpacity onPress={() => router.replace('/login')}>
-                        <View style={[s.backBtn, { backgroundColor: C.card }]}>
-                            <CloseCircle width={24} height={24} color={C.text} />
-                        </View>
-                    </TouchableOpacity>
-                </View>
-
-                <ScrollView 
-                    contentContainerStyle={s.scrollContent}
+                <ScrollView
+                    contentContainerStyle={[
+                        s.scrollContent,
+                        { paddingBottom: Math.max(insets.bottom + 24, 40) },
+                    ]}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                 >
-                    <View style={[s.iconCircle, { backgroundColor: C.primaryLight }]}>
-                        <Key width={32} height={32} color={C.primary} />
-                    </View>
+                    <Animated.View entering={FadeInDown.duration(360)}>
+                        <AuthHero
+                            icon={<KeyIcon width={52} height={52} />}
+                            title="New password"
+                            subtitle="Choose a strong password to keep your account safe."
+                        />
+                    </Animated.View>
 
-                    <Text style={[s.title, { color: C.text }]}>Security</Text>
-                    <Text style={[s.subtitle, { color: C.textSecondary }]}>
-                        Create a strong password to protect your account.
-                    </Text>
-
-                    <View style={[s.groupedList, { backgroundColor: C.card }]}>
-                        <View style={s.groupedRow}>
-                            <Text style={[s.groupedLabel, { color: C.text }]}>New</Text>
-                            <PasswordField
+                    <Animated.View entering={FadeInDown.delay(60).duration(360)}>
+                        <View style={s.fieldsStack}>
+                            <AuthPasswordField
+                                label="New password"
                                 value={password}
-                                onChangeText={(t: string) => { setPassword(t); clearErrors(); }}
-                                placeholder="Required"
-                                inputStyle={[s.groupedInput, { color: C.text }]}
-                                style={{ flex: 1 }}
+                                onChangeText={(t) => {
+                                    setPassword(t);
+                                    clearErrors();
+                                }}
+                                placeholder="At least 8 characters"
+                                error={Boolean(errorMsg)}
+                                autoComplete="new-password"
+                                textContentType="newPassword"
+                                returnKeyType="next"
                             />
-                        </View>
-                        <View style={[s.separator, { backgroundColor: C.separator }]} />
-                        <View style={s.groupedRow}>
-                            <Text style={[s.groupedLabel, { color: C.text }]}>Confirm</Text>
-                            <PasswordField
-                                value={confirmPassword}
-                                onChangeText={(t: string) => { setConfirmPassword(t); clearErrors(); }}
-                                placeholder="Required"
-                                inputStyle={[s.groupedInput, { color: C.text }]}
-                                style={{ flex: 1 }}
-                            />
-                        </View>
-                    </View>
 
-                    {password.length > 0 && (
-                        <View style={s.strengthArea}>
-                            <View style={[s.strengthTrack, { backgroundColor: C.separator }]}>
-                                <View style={{ width: strength.width as any, backgroundColor: strength.color, height: '100%', borderRadius: 4 }} />
-                            </View>
-                            <Text style={[s.strengthText, { color: strength.color }]}>{strength.label}</Text>
+                            <AuthPasswordField
+                                label="Confirm password"
+                                value={confirmPassword}
+                                onChangeText={(t) => {
+                                    setConfirmPassword(t);
+                                    clearErrors();
+                                }}
+                                placeholder="Re-enter your password"
+                                error={Boolean(errorMsg)}
+                                autoComplete="new-password"
+                                textContentType="newPassword"
+                                returnKeyType="done"
+                                onSubmitEditing={() => void handleReset()}
+                            />
                         </View>
-                    )}
+
+                        {password.length > 0 ? (
+                            <View style={s.strengthArea}>
+                                <View style={s.strengthTrack}>
+                                    <View
+                                        style={[
+                                            s.strengthFill,
+                                            {
+                                                width: `${strength.pct}%`,
+                                                backgroundColor: strength.color,
+                                            },
+                                        ]}
+                                    />
+                                </View>
+                                <Text style={[s.strengthLabel, { color: strength.color }]}>
+                                    {strength.label}
+                                </Text>
+                            </View>
+                        ) : null}
+                    </Animated.View>
 
                     {errorMsg ? (
-                        <View style={[s.alert, { backgroundColor: C.destructive + '15', borderColor: C.destructive + '30' }]}>
-                            <Text style={{ color: C.destructive, fontSize: 13, textAlign: 'center', fontWeight: '500' }}>{errorMsg}</Text>
-                            {errorMsg.includes('expired') && (
-                                <TouchableOpacity
-                                    onPress={() => router.replace('/forgot-password')}
-                                    style={{ marginTop: 12, alignItems: 'center' }}
-                                >
-                                    <Text style={{ color: C.primary, fontWeight: '700', fontSize: 14 }}>Request a new one →</Text>
-                                </TouchableOpacity>
-                            )}
+                        <View style={s.bannerWrap}>
+                            <AuthBanner variant="error">
+                                <Text style={s.errorText}>{errorMsg}</Text>
+                                {errorMsg.includes('expired') ? (
+                                    <TouchableOpacity
+                                        onPress={() => router.replace('/forgot-password')}
+                                        style={s.expiredLinkWrap}
+                                    >
+                                        <Text style={s.expiredLink}>
+                                            Request a new code →
+                                        </Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </AuthBanner>
                         </View>
                     ) : null}
 
-                    <View style={{ height: Spacing.xl }} />
-
-                    <AnimatedButton
-                        title="Reset Password"
-                        onPress={handleReset}
-                        loading={isLoading}
-                        type="capsule"
-                        backgroundColor="#007AFF"
-                        shadowColor="#0066D6"
-                        fullWidth
-                    />
+                    <Animated.View entering={FadeInDown.delay(120).duration(360)}>
+                        <View style={s.ctaWrap}>
+                            <AuthCapsuleButton
+                                label="Reset Password"
+                                onPress={() => void handleReset()}
+                                loading={isLoading}
+                            />
+                        </View>
+                    </Animated.View>
                 </ScrollView>
             </KeyboardAvoidingView>
         </View>
@@ -167,26 +213,67 @@ export default function NewPasswordScreen() {
 }
 
 const s = StyleSheet.create({
-    flex1: { flex: 1 },
-    header: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm },
-    backBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-
-    scrollContent: { paddingHorizontal: Spacing.xl, paddingTop: Spacing.xl, paddingBottom: 48, alignItems: 'center' },
-    
-    iconCircle: { width: 72, height: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.xl },
-    
-    title: { fontSize: FontSize.largeTitle, fontWeight: '800', letterSpacing: -1, textAlign: 'center', marginBottom: Spacing.sm },
-    subtitle: { fontSize: FontSize.body, textAlign: 'center', lineHeight: 24, paddingHorizontal: 16, marginBottom: Spacing.xxl },
-
-    groupedList: { borderRadius: Radius.lg, overflow: 'hidden', width: '100%', marginBottom: Spacing.md },
-    groupedRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingRight: 8 },
-    groupedLabel: { width: 100, fontSize: 16, fontWeight: '500', paddingLeft: 16 },
-    groupedInput: { flex: 1, fontSize: 16, height: 56 },
-    separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
-
-    strengthArea: { width: '100%', paddingHorizontal: 4, marginBottom: Spacing.xl },
-    strengthTrack: { height: 6, borderRadius: 3, width: '100%', overflow: 'hidden', marginBottom: 8 },
-    strengthText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
-    
-    alert: { width: '100%', padding: 16, borderRadius: Radius.md, borderWidth: 1, marginTop: Spacing.sm },
+    root: {
+        flex: 1,
+        backgroundColor: DASHBOARD_THEME.surface,
+    },
+    flex1: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 22,
+        paddingTop: 18,
+    },
+    fieldsStack: {
+        gap: 16,
+    },
+    strengthArea: {
+        marginTop: 12,
+        paddingHorizontal: 4,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    strengthTrack: {
+        flex: 1,
+        height: 7,
+        borderRadius: 4,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.borderLight,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.border,
+        overflow: 'hidden',
+    },
+    strengthFill: {
+        height: '100%',
+        borderRadius: 4,
+    },
+    strengthLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 11.5,
+        letterSpacing: 0.5,
+        textTransform: 'uppercase',
+    },
+    bannerWrap: {
+        marginTop: 16,
+    },
+    errorText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13.5,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.destructive,
+        textAlign: 'center',
+    },
+    expiredLinkWrap: {
+        marginTop: 8,
+        alignItems: 'center',
+    },
+    expiredLink: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 13.5,
+        color: DASHBOARD_THEME.primary,
+    },
+    ctaWrap: {
+        marginTop: 26,
+    },
 });

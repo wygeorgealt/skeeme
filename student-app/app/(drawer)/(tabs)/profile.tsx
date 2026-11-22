@@ -1,48 +1,215 @@
-import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { useCallback, useState, type ComponentType } from 'react';
+import { Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { ArrowRight, ChevronRight, Crown } from 'lucide-react-native';
+import FaceIdIcon from '@/assets/icons/streamline-stickies-duo/Face-Id-1--Streamline-Stickies.svg';
+import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
+import TimeIcon from '@/assets/icons/streamline-stickies-duo/Time--Streamline-Stickies.svg';
+import DateTimeIcon from '@/assets/icons/streamline-stickies-duo/Date-Time-Setting--Streamline-Stickies.svg';
+import GraphBarIcon from '@/assets/icons/streamline-stickies-duo/Graph-Bar--Streamline-Stickies.svg';
 import { Text } from '@/components/ui/Text';
-import { Icon } from '@/components/ui/Icon';
 import { useAuthStore } from '@/store/authStore';
-import {
-    ChevronRight,
-    Crown,
-    Settings,
-    Sparkles,
-    Bell,
-    Clock,
-    LogOut,
-    HelpCircle,
-    BookMarked,
-} from 'lucide-react-native';
+import { useStudent } from '@/hooks/useStudent';
+import { api } from '@/lib/api';
+import { getStoredNotes } from '@/lib/notesService';
+import { getStoredSummaries } from '@/lib/summaryService';
+import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
+import { haptics } from '@/lib/haptics';
 import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 import { useTabBarScroll } from '@/components/ui/TabBarScrollContext';
+import type { ExplanationPreference } from '@/types';
+
+function formatLearningStyle(pref?: ExplanationPreference | string): string {
+    switch (pref) {
+        case 'simple':
+            return 'Keep it simple';
+        case 'real_life_examples':
+            return 'Show me examples';
+        case 'detailed':
+            return 'Give me the details';
+        case 'mixture':
+            return 'A little bit of everything';
+        case 'step_by_step':
+            return 'Step-by-step';
+        default:
+            return 'Keep it simple';
+    }
+}
+
+function formatDailyGoal(goal?: string): string {
+    if (!goal) return '15 min / day';
+    if (goal === 'flexible') return 'Flexible pace';
+    return `${goal} min / day`;
+}
+
+function formatReminderTime(rawTime?: string, enabled?: boolean): string {
+    if (enabled === false) return 'Off · Tap to set';
+    if (!rawTime) return '7:00 PM · Active';
+    const match = /^(\d{1,2}):(\d{2})$/.exec(rawTime.trim());
+    if (!match) return `${rawTime} · Active`;
+    const hours24 = Number(match[1]);
+    const minutes = match[2];
+    const period = hours24 >= 12 ? 'PM' : 'AM';
+    const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+    return `${hours12}:${minutes} ${period} · Active`;
+}
+
+function getGlowRankTitle(streak: number): string {
+    if (streak >= 14) return 'Full Wattage Scholar';
+    if (streak >= 7) return 'Steady Filament';
+    if (streak >= 3) return 'Rising Spark';
+    return 'Spark Starter';
+}
 
 export default function ProfileScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const user = useAuthStore((s) => s.user);
-    const logout = useAuthStore((s) => s.logout);
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const token = useAuthStore((s) => s.token);
+    const onboardingData = useAuthStore((s) => s.onboardingData);
+    const notificationsEnabled = useAuthStore((s) => s.notificationsEnabled);
+    const { refetch: refetchStudent } = useStudent();
     const handleScroll = useTabBarScroll('profile');
 
-    const isPro = user?.plan_name === 'pro' || user?.plan_name === 'max' || user?.is_premium;
-    const name = user?.name || 'George';
-    const email = user?.email || 'george@example.com';
-    const streak = user?.streak?.current_streak ?? 1;
+    const [savedItemsCount, setSavedItemsCount] = useState<number>(0);
 
-    const handleLogout = () => {
-        Alert.alert('Log out', 'Are you sure you want to log out of your account?', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Log out',
-                style: 'destructive',
-                onPress: () => {
-                    logout();
-                    router.replace('/(onboarding)/auth-select');
-                },
-            },
-        ]);
+    useFocusEffect(
+        useCallback(() => {
+            let active = true;
+            if (token) {
+                void refetchStudent();
+            }
+            Promise.all([
+                getStoredNotes().catch(() => []),
+                getStoredSummaries().catch(() => []),
+                getSavedDecks().catch(() => []),
+                getSavedQuizzes().catch(() => []),
+                token
+                    ? api.get('quizzes/history', { skipGlobalError: true } as any).catch(() => null)
+                    : Promise.resolve(null),
+                token
+                    ? api.get('flashcards/decks', { skipGlobalError: true } as any).catch(() => null)
+                    : Promise.resolve(null),
+            ]).then(([notes, summaries, decks, quizzes, quizRes, deckRes]) => {
+                if (!active) return;
+                const localQuizIds = new Set(quizzes.map((q) => String(q.id)));
+                const localDeckIds = new Set(decks.map((d) => String(d.id)));
+                const remoteQuizzes = Array.isArray(quizRes?.data)
+                    ? quizRes.data
+                    : quizRes?.data?.data ?? [];
+                const remoteDecks = Array.isArray(deckRes?.data)
+                    ? deckRes.data
+                    : deckRes?.data?.data ?? [];
+                const extraRemoteQuizzes = remoteQuizzes.filter(
+                    (rq: any) => !localQuizIds.has(String(rq.id)),
+                ).length;
+                const extraRemoteDecks = remoteDecks.filter(
+                    (rd: any) => !localDeckIds.has(String(rd.id)),
+                ).length;
+                setSavedItemsCount(
+                    notes.length +
+                        summaries.length +
+                        decks.length +
+                        quizzes.length +
+                        extraRemoteQuizzes +
+                        extraRemoteDecks,
+                );
+            });
+            return () => {
+                active = false;
+            };
+        }, [token, refetchStudent]),
+    );
+
+    const isPro =
+        user?.plan_name === 'pro' || user?.plan_name === 'max' || user?.is_premium === true;
+    const name = user?.name || onboardingData?.first_name || 'Student';
+
+    const bestStreak = Math.max(
+        user?.streak?.current_streak ?? 0,
+        user?.streak?.longest_streak ?? 0,
+    );
+    const weeklyPoints = user?.weekly_activity_points ?? [];
+    const activeDaysFromPoints = weeklyPoints.filter((point) => {
+        const val = typeof point === 'object' && point !== null ? point.value : point;
+        return typeof val === 'number' && val > 0;
+    }).length;
+    const activeDaysThisWeek =
+        activeDaysFromPoints > 0
+            ? activeDaysFromPoints
+            : Math.min(7, user?.study_sessions_this_week ?? 0);
+
+    const onboardingAnswers = user?.ai_preferences?.onboarding_answers;
+    const learningStyleLabel = formatLearningStyle(
+        onboardingAnswers?.explanation_preference ??
+            onboardingData?.explanation_preference ??
+            user?.ai_preferences?.learning_style,
+    );
+    const dailyGoalLabel = formatDailyGoal(
+        onboardingAnswers?.daily_goal ?? onboardingData?.daily_goal,
+    );
+    const reminderEnabled =
+        onboardingAnswers?.reminder_enabled ??
+        onboardingData?.reminder_enabled ??
+        (user ? notificationsEnabled : true);
+    const reminderLabel = formatReminderTime(
+        onboardingAnswers?.reminder_time ?? onboardingData?.reminder_time,
+        reminderEnabled,
+    );
+    const historyLabel =
+        savedItemsCount > 0
+            ? `${savedItemsCount} saved ${savedItemsCount === 1 ? 'item' : 'items'}`
+            : (user?.study_sessions_this_week ?? 0) > 0
+            ? `${user?.study_sessions_this_week} sessions`
+            : 'Saved library';
+
+    const profileActions: Array<{
+        label: string;
+        value: string;
+        icon: ComponentType<{ width?: number; height?: number }>;
+        route:
+            | '/(drawer)/preferences'
+            | '/(drawer)/daily-goals'
+            | '/(drawer)/reminders'
+            | '/(drawer)/(tabs)/history';
+    }> = [
+        {
+            label: 'Learning style',
+            value: learningStyleLabel,
+            icon: WandIcon,
+            route: '/(drawer)/preferences',
+        },
+        {
+            label: 'Daily goals',
+            value: dailyGoalLabel,
+            icon: TimeIcon,
+            route: '/(drawer)/daily-goals',
+        },
+        {
+            label: 'Reminders',
+            value: reminderLabel,
+            icon: DateTimeIcon,
+            route: '/(drawer)/reminders',
+        },
+        {
+            label: 'Study history',
+            value: historyLabel,
+            icon: GraphBarIcon,
+            route: '/(drawer)/(tabs)/history',
+        },
+    ];
+
+    const handlePlanPress = () => {
+        void haptics.selectionAsync();
+        if (isGuest) {
+            router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
+            return;
+        }
+        router.push((isPro ? '/billing' : '/paywall') as any);
     };
 
     return (
@@ -54,136 +221,193 @@ export default function ProfileScreen() {
                     styles.scrollContent,
                     {
                         paddingTop: Math.max(insets.top, 16) + 12,
-                        paddingBottom: Math.max(insets.bottom + 100, 120),
+                        paddingBottom: Math.max(insets.bottom + 104, 124),
                     },
                 ]}
                 showsVerticalScrollIndicator={false}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
             >
-                {/* Profile Header Card */}
+                {/* Top Profile & Long-Term Glow Rhythm Card */}
                 <View style={styles.profileCard}>
-                    <View style={styles.avatarCircle}>
-                        <Icon name="User" size={28} color="default" />
-                    </View>
-                    <Text style={styles.nameText}>{name}</Text>
-                    <Text style={styles.emailText}>{email}</Text>
+                    <View style={styles.profileTopSection}>
+                        <View style={styles.avatarCircle}>
+                            <FaceIdIcon width={38} height={38} />
+                        </View>
+                        <Text style={styles.nameText}>{name}</Text>
+                        <Text style={styles.rankText}>{getGlowRankTitle(bestStreak)}</Text>
 
-                    <View style={styles.badgeRow}>
-                        <View style={[styles.planPill, isPro ? styles.planPillPro : styles.planPillFree]}>
-                            {isPro ? (
-                                <Crown size={14} color="#B45309" strokeWidth={2.2} />
-                            ) : null}
-                            <Text style={[styles.planPillText, isPro && styles.planPillTextPro]}>
-                                {isPro ? 'Pro Member' : 'Free Plan'}
+                        {isPro ? (
+                            <TouchableOpacity
+                                activeOpacity={0.78}
+                                accessibilityRole="button"
+                                accessibilityLabel="Pro Member, manage subscription"
+                                onPress={handlePlanPress}
+                                style={[styles.planPill, styles.planPillPro]}
+                            >
+                                <View style={styles.planPillInner}>
+                                    <Crown size={14} color="#92400E" strokeWidth={2.4} />
+                                    <Text style={[styles.planPillText, styles.planPillTextPro]}>
+                                        Pro Member
+                                    </Text>
+                                </View>
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
+
+                    {/* B. Long-term Glow Rhythm 2-Column Strip */}
+                    <View style={styles.rhythmDivider} />
+                    <View style={styles.rhythmRow}>
+                        <View style={styles.rhythmCol}>
+                            <Text style={styles.rhythmValue}>
+                                {bestStreak} {bestStreak === 1 ? 'day' : 'days'}
                             </Text>
+                            <Text style={styles.rhythmLabel}>Best glow</Text>
                         </View>
-
-                        <View style={styles.streakPill}>
-                            <Icon name="Flame" size={14} color="#EA580C" />
-                            <Text style={styles.streakPillText}>{streak} Day Streak</Text>
+                        <View style={styles.rhythmVerticalRule} />
+                        <View style={styles.rhythmCol}>
+                            <Text style={styles.rhythmValue}>{activeDaysThisWeek} / 7</Text>
+                            <Text style={styles.rhythmLabel}>This week</Text>
                         </View>
                     </View>
                 </View>
 
-                {/* Section 1: Study Goals & Preferences */}
-                <Text style={styles.sectionHeader}>STUDY PREFERENCES</Text>
-                <View style={styles.menuGroup}>
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => router.push('/(drawer)/preferences')}
-                        style={styles.menuItem}
-                    >
-                        <View style={[styles.iconWrap, { backgroundColor: '#EFF6FF' }]}>
-                            <Sparkles size={18} color={DASHBOARD_THEME.primary} strokeWidth={2.2} />
-                        </View>
-                        <View style={styles.menuTextCol}>
-                            <Text style={styles.menuTitle}>Explanation & tone style</Text>
-                            <Text style={styles.menuSub}>Customize how Skeemy explains concepts</Text>
-                        </View>
-                        <ChevronRight size={18} color={DASHBOARD_THEME.textMuted} />
-                    </TouchableOpacity>
+                {/* A. Study Setup 2x2 Grid with Live Active Settings */}
+                <Text style={styles.sectionHeader}>STUDY SETUP</Text>
+                <View style={styles.actionGrid}>
+                    {profileActions.map(({ label, value, icon: ActionIcon, route }) => (
+                        <Pressable
+                            key={label}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${label}: ${value}`}
+                            onPress={() => {
+                                void haptics.selectionAsync();
+                                router.push(route);
+                            }}
+                            style={styles.actionCard}
+                        >
+                            {({ pressed }) => (
+                                <Animated.View
+                                    style={[
+                                        styles.actionCardInner,
+                                        {
+                                            transform: [{ scale: pressed ? 0.98 : 1 }],
+                                            transitionProperty: 'transform',
+                                            transitionDuration: '120ms',
+                                            transitionTimingFunction: 'ease-out',
+                                        },
+                                    ]}
+                                >
+                                    <View style={styles.actionTopRow}>
+                                        <Animated.View
+                                            style={[
+                                                styles.actionIconWrap,
+                                                {
+                                                    transform: [{ scale: pressed ? 0.92 : 1 }],
+                                                    transitionProperty: 'transform',
+                                                    transitionDuration: '120ms',
+                                                    transitionTimingFunction: 'ease-out',
+                                                },
+                                            ]}
+                                        >
+                                            <ActionIcon width={40} height={40} />
+                                        </Animated.View>
+                                        <View style={styles.actionChevronCircle}>
+                                            <ChevronRight
+                                                size={16}
+                                                color={DASHBOARD_THEME.primary}
+                                                strokeWidth={2.5}
+                                            />
+                                        </View>
+                                    </View>
 
-                    <View style={styles.divider} />
-
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => router.push('/(drawer)/preferences')}
-                        style={styles.menuItem}
-                    >
-                        <View style={[styles.iconWrap, { backgroundColor: '#FFFBEA' }]}>
-                            <Clock size={18} color="#B45309" strokeWidth={2.2} />
-                        </View>
-                        <View style={styles.menuTextCol}>
-                            <Text style={styles.menuTitle}>Daily study goals</Text>
-                            <Text style={styles.menuSub}>Set your target minutes per day</Text>
-                        </View>
-                        <ChevronRight size={18} color={DASHBOARD_THEME.textMuted} />
-                    </TouchableOpacity>
-
-                    <View style={styles.divider} />
-
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => router.push('/(drawer)/preferences')}
-                        style={styles.menuItem}
-                    >
-                        <View style={[styles.iconWrap, { backgroundColor: '#FDF4FF' }]}>
-                            <Bell size={18} color="#A21CAF" strokeWidth={2.2} />
-                        </View>
-                        <View style={styles.menuTextCol}>
-                            <Text style={styles.menuTitle}>Study reminders</Text>
-                            <Text style={styles.menuSub}>Daily nudges to keep your rhythm</Text>
-                        </View>
-                        <ChevronRight size={18} color={DASHBOARD_THEME.textMuted} />
-                    </TouchableOpacity>
+                                    <View style={styles.actionCopyGroup}>
+                                        <Text style={styles.actionTitle}>{label}</Text>
+                                        <View style={styles.valuePill}>
+                                            <Text numberOfLines={1} style={styles.actionValue}>
+                                                {value}
+                                            </Text>
+                                        </View>
+                                    </View>
+                                </Animated.View>
+                            )}
+                        </Pressable>
+                    ))}
                 </View>
 
-                {/* Section 2: Account & Settings */}
-                <Text style={styles.sectionHeader}>ACCOUNT & SETTINGS</Text>
-                <View style={styles.menuGroup}>
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => router.push('/(drawer)/settings')}
-                        style={styles.menuItem}
+                {/* C. Save Progress Strip (Guests) or Pro Upgrade Strip (Free Users) */}
+                {isGuest ? (
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Create a free account to save your progress"
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            router.push('/(onboarding)/save-study-plan?reason=profile' as any);
+                        }}
+                        style={styles.upgradeBanner}
                     >
-                        <View style={[styles.iconWrap, { backgroundColor: '#F1F5F9' }]}>
-                            <Settings size={18} color={DASHBOARD_THEME.text} strokeWidth={2.2} />
-                        </View>
-                        <View style={styles.menuTextCol}>
-                            <Text style={styles.menuTitle}>General settings</Text>
-                            <Text style={styles.menuSub}>Haptics, themes, and account security</Text>
-                        </View>
-                        <ChevronRight size={18} color={DASHBOARD_THEME.textMuted} />
-                    </TouchableOpacity>
-
-                    <View style={styles.divider} />
-
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => router.push('/(drawer)/support')}
-                        style={styles.menuItem}
+                        {({ pressed }) => (
+                            <Animated.View
+                                style={{
+                                    transform: [{ scale: pressed ? 0.985 : 1 }],
+                                    transitionProperty: 'transform',
+                                    transitionDuration: '120ms',
+                                    transitionTimingFunction: 'ease-out',
+                                }}
+                            >
+                                <View style={styles.upgradeBannerRow}>
+                                    <View style={styles.upgradeIconCircle}>
+                                        <WandIcon width={22} height={22} />
+                                    </View>
+                                    <View style={styles.upgradeTextCol}>
+                                        <Text style={styles.upgradeTitle}>Save your progress</Text>
+                                        <Text numberOfLines={1} style={styles.upgradeSubtitle}>
+                                            Create a free account to keep notes & history
+                                        </Text>
+                                    </View>
+                                    <View style={styles.upgradeCtaPill}>
+                                        <Text style={styles.upgradeCtaText}>Save</Text>
+                                        <ArrowRight size={13} color={DASHBOARD_THEME.ink} strokeWidth={2.7} />
+                                    </View>
+                                </View>
+                            </Animated.View>
+                        )}
+                    </Pressable>
+                ) : !isPro ? (
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Upgrade to Skeeme Pro for higher daily limits"
+                        onPress={handlePlanPress}
+                        style={styles.upgradeBanner}
                     >
-                        <View style={[styles.iconWrap, { backgroundColor: '#F0FDF4' }]}>
-                            <HelpCircle size={18} color="#15803D" strokeWidth={2.2} />
-                        </View>
-                        <View style={styles.menuTextCol}>
-                            <Text style={styles.menuTitle}>Support & feedback</Text>
-                            <Text style={styles.menuSub}>Get help or suggest new features</Text>
-                        </View>
-                        <ChevronRight size={18} color={DASHBOARD_THEME.textMuted} />
-                    </TouchableOpacity>
-                </View>
-
-                {/* Section 3: Logout */}
-                <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={handleLogout}
-                    style={styles.logoutButton}
-                >
-                    <LogOut size={18} color="#EF4444" strokeWidth={2.2} />
-                    <Text style={styles.logoutText}>Log out</Text>
-                </TouchableOpacity>
+                        {({ pressed }) => (
+                            <Animated.View
+                                style={{
+                                    transform: [{ scale: pressed ? 0.985 : 1 }],
+                                    transitionProperty: 'transform',
+                                    transitionDuration: '120ms',
+                                    transitionTimingFunction: 'ease-out',
+                                }}
+                            >
+                                <View style={styles.upgradeBannerRow}>
+                                    <View style={styles.upgradeIconCircle}>
+                                        <Crown size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.3} />
+                                    </View>
+                                    <View style={styles.upgradeTextCol}>
+                                        <Text style={styles.upgradeTitle}>Unlock full brightness</Text>
+                                        <Text numberOfLines={1} style={styles.upgradeSubtitle}>
+                                            Higher daily limits for notes, quizzes & decks
+                                        </Text>
+                                    </View>
+                                    <View style={styles.upgradeCtaPill}>
+                                        <Text style={styles.upgradeCtaText}>Pro</Text>
+                                        <ArrowRight size={13} color={DASHBOARD_THEME.ink} strokeWidth={2.7} />
+                                    </View>
+                                </View>
+                            </Animated.View>
+                        )}
+                    </Pressable>
+                ) : null}
             </ScrollView>
         </View>
     );
@@ -198,148 +422,231 @@ const styles = StyleSheet.create({
     },
     profileCard: {
         backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 22,
-        padding: 24,
-        alignItems: 'center',
+        borderRadius: DASHBOARD_THEME.radii.card,
+        borderCurve: 'continuous',
+        paddingTop: 24,
+        paddingBottom: 16,
+        paddingHorizontal: 20,
         borderWidth: 1,
         borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 28,
+        marginBottom: 24,
         ...DASHBOARD_THEME.cardShadow,
     },
+    profileTopSection: {
+        alignItems: 'center',
+    },
     avatarCircle: {
-        width: 64,
-        height: 64,
-        borderRadius: 32,
-        backgroundColor: '#EFF6FF',
+        width: 56,
+        height: 56,
+        backgroundColor: 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: '#DBEAFE',
-        marginBottom: 12,
+        marginBottom: 8,
     },
     nameText: {
         fontFamily: 'Allo-Bold',
-        fontSize: 20,
-        color: DASHBOARD_THEME.text,
+        fontSize: 21,
+        lineHeight: 26,
+        color: DASHBOARD_THEME.ink,
         letterSpacing: -0.3,
     },
-    emailText: {
-        fontFamily: 'Allo-Regular',
-        fontSize: 13.5,
+    rankText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13,
+        lineHeight: 18,
         color: DASHBOARD_THEME.textSecondary,
         marginTop: 2,
-        marginBottom: 14,
-    },
-    badgeRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
     },
     planPill: {
+        marginTop: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: DASHBOARD_THEME.radii.control,
+        borderCurve: 'continuous',
+    },
+    planPillInner: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        paddingHorizontal: 12,
-        paddingVertical: 5,
-        borderRadius: 16,
-    },
-    planPillFree: {
-        backgroundColor: '#F1F5F9',
     },
     planPillPro: {
-        backgroundColor: '#FEF3C7',
+        backgroundColor: DASHBOARD_THEME.accentSubtle,
         borderWidth: 1,
-        borderColor: '#FDE68A',
+        borderColor: DASHBOARD_THEME.accentSoft,
     },
     planPillText: {
         fontFamily: 'Allo-Bold',
         fontSize: 12,
-        color: DASHBOARD_THEME.textSecondary,
+        color: DASHBOARD_THEME.primary,
     },
     planPillTextPro: {
         color: '#92400E',
     },
-    streakPill: {
+    rhythmDivider: {
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: DASHBOARD_THEME.borderLight,
+        marginTop: 16,
+        marginBottom: 16,
+    },
+    rhythmRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 5,
-        paddingHorizontal: 12,
-        paddingVertical: 5,
-        borderRadius: 16,
-        backgroundColor: '#FFF7ED',
-        borderWidth: 1,
-        borderColor: '#FDBA74',
+        justifyContent: 'space-between',
     },
-    streakPillText: {
+    rhythmCol: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    rhythmValue: {
         fontFamily: 'Allo-Bold',
+        fontSize: 16,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.ink,
+        fontVariant: ['tabular-nums'],
+    },
+    rhythmLabel: {
+        fontFamily: 'Allo-Medium',
         fontSize: 12,
-        color: '#EA580C',
+        lineHeight: 16,
+        color: DASHBOARD_THEME.textSecondary,
+        marginTop: 2,
+    },
+    rhythmVerticalRule: {
+        width: StyleSheet.hairlineWidth,
+        height: 28,
+        backgroundColor: DASHBOARD_THEME.borderLight,
     },
     sectionHeader: {
         fontFamily: 'Allo-Bold',
         fontSize: 12,
         letterSpacing: 0.6,
         color: DASHBOARD_THEME.textMuted,
-        marginBottom: 10,
+        marginBottom: 8,
         marginLeft: 4,
     },
-    menuGroup: {
+    actionGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginBottom: 16,
+    },
+    actionCard: {
+        flexGrow: 1,
+        flexBasis: '46%',
+        minHeight: 144,
+        padding: 16,
         backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 18,
+        borderRadius: DASHBOARD_THEME.radii.tile,
+        borderCurve: 'continuous',
         borderWidth: 1,
         borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 24,
-        overflow: 'hidden',
         ...DASHBOARD_THEME.cardShadow,
     },
-    menuItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
+    actionCardInner: {
+        flex: 1,
+        justifyContent: 'space-between',
     },
-    iconWrap: {
-        width: 38,
-        height: 38,
-        borderRadius: 10,
+    actionTopRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        justifyContent: 'space-between',
+        marginBottom: 12,
+    },
+    actionIconWrap: {
+        width: 44,
+        height: 44,
+        backgroundColor: 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
-        marginRight: 14,
     },
-    menuTextCol: {
-        flex: 1,
+    actionChevronCircle: {
+        width: 24,
+        height: 24,
+        backgroundColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    menuTitle: {
+    actionCopyGroup: {
+        gap: 6,
+    },
+    actionTitle: {
         fontFamily: 'Allo-Bold',
         fontSize: 15,
-        color: DASHBOARD_THEME.text,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.ink,
     },
-    menuSub: {
-        fontFamily: 'Allo-Regular',
-        fontSize: 12.5,
+    valuePill: {
+        alignSelf: 'flex-start',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: DASHBOARD_THEME.radii.chip,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
+    },
+    actionValue: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 11.5,
+        lineHeight: 15,
+        color: DASHBOARD_THEME.primary,
+        fontVariant: ['tabular-nums'],
+    },
+    upgradeBanner: {
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.tile,
+        borderCurve: 'continuous',
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.accentSoft,
+        marginBottom: 16,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    upgradeBannerRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    upgradeIconCircle: {
+        width: 36,
+        height: 36,
+        backgroundColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 12,
+    },
+    upgradeTextCol: {
+        flex: 1,
+        paddingRight: 8,
+    },
+    upgradeTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 14.5,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.ink,
+    },
+    upgradeSubtitle: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 12,
+        lineHeight: 16,
         color: DASHBOARD_THEME.textSecondary,
         marginTop: 2,
     },
-    divider: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        marginLeft: 68,
-    },
-    logoutButton: {
+    upgradeCtaPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        backgroundColor: '#FEF2F2',
-        borderWidth: 1,
-        borderColor: '#FEE2E2',
-        borderRadius: 16,
-        height: 50,
-        marginTop: 8,
+        gap: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 14,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.accentSoft,
     },
-    logoutText: {
+    upgradeCtaText: {
         fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        color: '#EF4444',
+        fontSize: 12.5,
+        lineHeight: 16,
+        color: DASHBOARD_THEME.ink,
     },
 });

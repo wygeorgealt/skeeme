@@ -1,401 +1,938 @@
-import { View, ScrollView, Pressable, Platform, Modal, Alert, Switch, StyleSheet } from 'react-native';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useAuthStore } from '@/store/authStore';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
-import { router } from 'expo-router';
+import { useEffect, useState, type ComponentType } from 'react';
+import {
+    Alert,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Switch,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { useRouter } from 'expo-router';
+import * as Application from 'expo-application';
+import { ArrowLeft, Check, ChevronRight } from 'lucide-react-native';
+import SunIcon from '@/assets/icons/streamline-stickies-duo/Sun--Streamline-Stickies.svg';
+import SunCloudIcon from '@/assets/icons/streamline-stickies-duo/Sun-Clound-Weather--Streamline-Stickies.svg';
+import AppWindowIcon from '@/assets/icons/streamline-stickies-duo/App-Window--Streamline-Stickies.svg';
+import MobilePhoneIcon from '@/assets/icons/streamline-stickies-duo/Mobile-Phone--Streamline-Stickies.svg';
+import DateTimeIcon from '@/assets/icons/streamline-stickies-duo/Date-Time-Setting--Streamline-Stickies.svg';
+import MoneyCoinIcon from '@/assets/icons/streamline-stickies-duo/Money-Coin-2--Streamline-Stickies.svg';
+import RefundReceiptIcon from '@/assets/icons/streamline-stickies-duo/Refund-Product-Reciept--Streamline-Stickies.svg';
+import HelpIcon from '@/assets/icons/streamline-stickies-duo/Help--Streamline-Stickies.svg';
+import KeyIcon from '@/assets/icons/streamline-stickies-duo/Key--Streamline-Stickies.svg';
+import OnOffIcon from '@/assets/icons/streamline-stickies-duo/On-Off-1--Streamline-Stickies.svg';
+import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import { Text } from '@/components/ui/Text';
-import * as WebBrowser from 'expo-web-browser';
-import React, { useState, useEffect } from 'react';
+import { useAuthStore } from '@/store/authStore';
 import { api } from '@/lib/api';
-import { Icon } from '@/components/ui/Icon';
-import { BlurView } from 'expo-blur';
-import { Colors } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import {
+    cancelDailyLearningReminder,
+    scheduleDailyLearningReminder,
+} from '@/lib/notifications';
+import { openLegalLink, PRIVACY_URL, TERMS_URL } from '@/lib/legalLinks';
 import { haptics } from '@/lib/haptics';
-import { TextInput } from '@/components/ui/TextInput';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 
-// ─── Row Component ───────────────────────────────────────────────────────────
-function SettingsRow({
-    icon, label, sublabel, value, onPress, isLast = false,
-    destructive = false, hasSwitch = false, switchValue = false, onSwitch,
-    isDark,
-}: {
-    icon: string;
-    label: string; sublabel?: string; value?: string;
-    onPress?: () => void; isLast?: boolean; destructive?: boolean;
-    hasSwitch?: boolean; switchValue?: boolean; onSwitch?: (val: boolean) => void;
-    isDark: boolean;
-}) {
-    const C = Colors[isDark ? 'dark' : 'light'];
-    return (
-        <Pressable
-            onPress={hasSwitch ? undefined : onPress}
-            style={[styles.row, !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: isDark ? 'rgba(255,255,255,0.07)' : '#E3E2E7' }]}
-        >
-            <View style={styles.rowIcon}>
-                <Icon 
-                    name={icon} 
-                    size={20} 
-                    color={destructive ? 'destructive' : 'default'} 
-                />
-            </View>
-            <View style={styles.rowText}>
-                <Text style={[styles.rowLabel, { color: destructive ? '#BA1A1A' : C.text }]}>{label}</Text>
-                {sublabel ? <Text style={[styles.rowSublabel, { color: C.textSecondary }]}>{sublabel}</Text> : null}
-            </View>
-            {value ? <Text style={[styles.rowValue, { color: C.textSecondary }]}>{value}</Text> : null}
-            {hasSwitch ? (
-                <Switch
-                    value={switchValue}
-                    onValueChange={onSwitch}
-                    trackColor={{ false: isDark ? '#38383A' : '#E3E2E7', true: '#007AFF' }}
-                    thumbColor={Platform.OS === 'ios' ? undefined : '#FFFFFF'}
-                />
-            ) : (
-                !!onPress && !destructive && <Icon name="ChevronRight" size={18} color="secondary" />
-            )}
-        </Pressable>
-    );
-}
+type ThemeChoice = 'light' | 'dark' | 'system';
 
-// ─── Section ─────────────────────────────────────────────────────────────────
-function Section({ title, children, isDark }: { title: string; children: React.ReactNode; isDark: boolean }) {
-    const C = Colors[isDark ? 'dark' : 'light'];
-    return (
-        <View style={styles.section}>
-            <Text style={[styles.sectionLabel, { color: C.textSecondary }]}>{title.toUpperCase()}</Text>
-            <View style={[styles.sectionCard, { backgroundColor: isDark ? C.card : '#FFFFFF', shadowColor: '#000' }]}>
-                {children}
-            </View>
-        </View>
-    );
-}
+const THEME_TILES: Array<{
+    id: ThemeChoice;
+    label: string;
+    icon: ComponentType<{ width?: number; height?: number }>;
+}> = [
+    { id: 'light', label: 'Light', icon: SunIcon },
+    { id: 'dark', label: 'Dark', icon: SunCloudIcon },
+    { id: 'system', label: 'System', icon: AppWindowIcon },
+];
 
 export default function SettingsScreen() {
     const insets = useSafeAreaInsets();
-    const scheme = useColorScheme();
-    const isDark = scheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
+    const router = useRouter();
 
-    const { user, logout, theme, setTheme, hapticsEnabled } = useAuthStore();
-    const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+    const user = useAuthStore((s) => s.user);
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const logout = useAuthStore((s) => s.logout);
+    const theme = useAuthStore((s) => s.theme);
+    const setTheme = useAuthStore((s) => s.setTheme);
+    const hapticsEnabled = useAuthStore((s) => s.hapticsEnabled);
+    const setHapticsEnabled = useAuthStore((s) => s.setHapticsEnabled);
+    const notificationsEnabled = useAuthStore((s) => s.notificationsEnabled);
+    const setNotificationsEnabled = useAuthStore((s) => s.setNotificationsEnabled);
+
     const [deleteModalVisible, setDeleteModalVisible] = useState(false);
     const [deleteConfirmationCode, setDeleteConfirmationCode] = useState('');
     const [deleteInput, setDeleteInput] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
 
+    const isPro =
+        user?.plan_name === 'pro' ||
+        user?.plan_name === 'max' ||
+        user?.is_premium === true;
+
     useEffect(() => {
         if (deleteModalVisible) {
-            setDeleteConfirmationCode(`DELETE-${Math.floor(1000 + Math.random() * 9000)}`);
+            setDeleteConfirmationCode(
+                `DELETE-${Math.floor(1000 + Math.random() * 9000)}`,
+            );
             setDeleteInput('');
         }
     }, [deleteModalVisible]);
 
+    const goBack = () => {
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(drawer)/(tabs)' as any);
+        }
+    };
+
+    const handleToggleHaptics = async (enabled: boolean) => {
+        await setHapticsEnabled(enabled);
+        if (enabled) {
+            void haptics.selectionAsync(true);
+        }
+    };
+
+    const handleToggleNotifications = async (enabled: boolean) => {
+        void haptics.selectionAsync();
+        await setNotificationsEnabled(enabled);
+        try {
+            if (enabled) {
+                await scheduleDailyLearningReminder(19, 0);
+            } else {
+                await cancelDailyLearningReminder();
+            }
+        } catch {
+            // Ignore in simulator / unsupported env
+        }
+    };
+
+    const handleRestorePurchases = () => {
+        void haptics.selectionAsync();
+        Alert.alert(
+            'Restore Purchases',
+            'Your subscription status is up to date. No additional purchases were found to restore.',
+        );
+    };
+
+    const handleSignOut = () => {
+        void haptics.selectionAsync();
+        Alert.alert('Log out', 'Are you sure you want to log out of your account?', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+                text: 'Log out',
+                style: 'destructive',
+                onPress: async () => {
+                    try {
+                        await api.post('logout');
+                    } catch {
+                        // Ignore network errors during sign out
+                    }
+                    logout();
+                    router.replace('/(onboarding)/auth-select' as any);
+                },
+            },
+        ]);
+    };
+
     const handleDeleteAccount = async () => {
-        if (deleteInput !== deleteConfirmationCode) return;
+        if (deleteInput.trim().toUpperCase() !== deleteConfirmationCode) return;
         setIsDeleting(true);
         try {
             await api.delete('profile');
             setDeleteModalVisible(false);
-            Alert.alert('Account Deleted', 'Your account has been deleted permanently.');
+            Alert.alert(
+                'Account Deleted',
+                'Your account and study records have been permanently deleted.',
+            );
             logout();
-            router.replace('/login');
+            router.replace('/(onboarding)/auth-select' as any);
         } catch {
-            Alert.alert('Account not deleted', 'Please try again when you are back online.');
+            Alert.alert(
+                'Could not delete account',
+                'Please check your internet connection and try again.',
+            );
         } finally {
             setIsDeleting(false);
         }
     };
 
-    const handleSignOut = () => {
-        Alert.alert('Sign Out', 'Are you sure you want to log out?', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Log Out', style: 'destructive', onPress: async () => {
-                    try { await api.post('logout'); } catch {}
-                    logout();
-                    router.replace('/login');
-                }
-            }
-        ]);
-    };
-
-    if (!user) return (
-        <View style={{ flex: 1, backgroundColor: C.background, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: C.textSecondary }}>Loading settings…</Text>
-        </View>
-    );
-
-    const isPremium = ['pro', 'standard', 'max', 'elite'].includes(user.plan_name ?? '');
+    const appVersion = Application.nativeApplicationVersion || '1.2.2';
 
     return (
-        <View style={{ flex: 1, backgroundColor: C.background }}>
-            <ScreenHeader title="Settings" />
+        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+            <StatusBar style="dark" />
+
+            {/* Top Header */}
+            <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    onPress={goBack}
+                    style={styles.backButton}
+                >
+                    <ArrowLeft size={20} color="#101B54" strokeWidth={2.5} />
+                </TouchableOpacity>
+                <Text style={styles.headerTitle}>Settings</Text>
+            </View>
 
             <ScrollView
-                contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 32 }]}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    { paddingBottom: Math.max(insets.bottom + 40, 60) },
+                ]}
                 showsVerticalScrollIndicator={false}
             >
-                {/* ── Profile Hero Card ── */}
-                <Animated.View entering={FadeInDown.duration(400).delay(80)}>
-                    <View style={[styles.profileCard, { backgroundColor: isDark ? C.card : '#FFFFFF', borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', borderWidth: 1, shadowColor: '#000' }]}>
-                        {/* Background accent blob */}
-                        <View style={styles.profileBlob} />
-                        <View style={styles.profileRow}>
-                            <View style={[styles.avatarWrap, { backgroundColor: isDark ? 'rgba(0,122,255,0.18)' : '#E5F1FF' }]}>
-                                <Text style={styles.avatarInitial}>{(user.name || 'U').charAt(0).toUpperCase()}</Text>
-                            </View>
-                            <View style={{ flex: 1, minWidth: 0 }}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                    <Text style={[styles.profileName, { color: C.text }]} numberOfLines={1}>{user.name || 'Student'}</Text>
-                                    {isPremium && (
-                                        <View style={styles.proBadge}>
-                                            <Icon name="CheckCircle2" size={11} color="primary" />
-                                            <Text style={styles.proBadgeText}>PRO</Text>
-                                        </View>
-                                    )}
-                                </View>
-                                <Text style={[styles.profileEmail, { color: C.textSecondary }]} numberOfLines={1}>{user.email}</Text>
-                            </View>
-                        </View>
-
-                        {/* Plan subcard */}
-                        <View style={[styles.planCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F6F8FC', borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 1 }]}>
-                            <View style={styles.planLeft}>
-                                <View style={[styles.planIconWrap, { backgroundColor: isPremium ? (isDark ? 'rgba(0,122,255,0.2)' : '#DBEAFE') : (isDark ? 'rgba(255,255,255,0.08)' : '#E5E7EB') }]}>
-                                    <Icon name={isPremium ? "Award" : "Zap"} size={18} color={isPremium ? "primary" : "muted"} />
-                                </View>
-                                <View>
-                                    <Text style={[styles.planLabel, { color: C.textSecondary }]}>CURRENT PLAN</Text>
-                                    <Text style={[styles.planValue, { color: C.text }]}>{isPremium ? 'Skeeme Pro' : 'Free Plan'}</Text>
-                                </View>
-                            </View>
+                {/* 1. Theme / Appearance (3 Tactile Tiles) */}
+                <Text style={styles.sectionHeader}>THEME</Text>
+                <View style={styles.themeRow}>
+                    {THEME_TILES.map(({ id, label, icon: ThemeIcon }) => {
+                        const isSelected = theme === id;
+                        return (
                             <Pressable
+                                key={id}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isSelected }}
+                                accessibilityLabel={`${label} theme`}
                                 onPress={() => {
-                                    haptics.selectionAsync();
-                                    router.push('/paywall');
+                                    void haptics.selectionAsync();
+                                    setTheme(id);
                                 }}
-                                style={[styles.planActionBtn, { backgroundColor: isPremium ? (isDark ? 'rgba(255,255,255,0.1)' : '#E9ECEF') : '#007AFF' }]}
+                                style={[
+                                    styles.themeTile,
+                                    isSelected && styles.themeTileSelected,
+                                ]}
                             >
-                                <Text style={[styles.planActionText, { color: isPremium ? C.text : '#FFFFFF' }]}>
-                                    {isPremium ? 'Manage' : 'Upgrade'}
-                                </Text>
-                            </Pressable>
-                        </View>
-                    </View>
-                </Animated.View>
-
-                {/* ── Study & Exam Preferences ── */}
-                <Animated.View entering={FadeInDown.duration(400).delay(150)}>
-                    <Section title="Study & Exam Preferences" isDark={isDark}>
-                        <SettingsRow isDark={isDark} icon="GraduationCap"
-                            label="Target Exams"
-                            onPress={() => router.push('/(drawer)/exams' as any)} />
-                        <SettingsRow isDark={isDark} icon="Bell"
-                            label="Study Reminders"
-                            hasSwitch switchValue={notificationsEnabled} onSwitch={setNotificationsEnabled} isLast />
-                    </Section>
-                </Animated.View>
-
-                {/* ── App Preferences ── */}
-                <Animated.View entering={FadeInDown.duration(400).delay(200)}>
-                    <Section title="App Preferences" isDark={isDark}>
-                        {/* Theme Picker */}
-                        <View style={[styles.themeRow, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: isDark ? 'rgba(255,255,255,0.07)' : '#E3E2E7' }]}>
-                            <View style={styles.themeRowHeader}>
-                                <View style={styles.rowIcon}>
-                                    <Icon name={theme === 'dark' ? 'Moon' : theme === 'light' ? 'Sun' : 'Monitor'} size={20} color="default" />
-                                </View>
-                                <Text style={[styles.rowLabel, { color: C.text }]}>Appearance</Text>
-                            </View>
-                            <View style={[styles.themePicker, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#EFEFF4' }]}>
-                                {([
-                                    { key: 'light', label: 'Light', icon: 'Sun' as const },
-                                    { key: 'dark', label: 'Dark', icon: 'Moon' as const },
-                                    { key: 'system', label: 'System', icon: 'Monitor' as const },
-                                ] as const).map(({ key, label, icon }) => {
-                                    const isSelected = theme === key;
-                                    return (
-                                        <Pressable
-                                            key={key}
-                                            onPress={() => {
-                                                haptics.selectionAsync();
-                                                setTheme(key);
-                                            }}
-                                            style={[
-                                                styles.themeOption,
-                                                isSelected && {
-                                                    backgroundColor: isDark ? '#2C2C2E' : '#FFFFFF',
-                                                    shadowColor: '#000',
-                                                    shadowOpacity: 0.08,
-                                                    shadowRadius: 4,
-                                                    shadowOffset: { width: 0, height: 1 },
-                                                    elevation: 2,
-                                                },
-                                            ]}
-                                        >
-                                            <Icon
-                                                name={icon}
-                                                size={15}
-                                                color={isSelected ? 'primary' : 'muted'}
-                                            />
-                                            <Text
+                                {({ pressed }) => (
+                                    <Animated.View
+                                        style={[
+                                            styles.themeTileInner,
+                                            {
+                                                transform: [{ scale: pressed ? 0.98 : 1 }],
+                                                transitionProperty: 'transform',
+                                                transitionDuration: '120ms',
+                                                transitionTimingFunction: 'ease-out',
+                                            },
+                                        ]}
+                                    >
+                                        <View style={styles.themeTopRow}>
+                                            <Animated.View
                                                 style={[
-                                                    styles.themeOptionText,
+                                                    styles.bareIconWrap,
                                                     {
-                                                        color: isSelected ? (isDark ? '#FFFFFF' : '#1C1C1E') : C.textSecondary,
-                                                        fontWeight: isSelected ? '700' : '500',
+                                                        transform: [
+                                                            {
+                                                                scale: pressed
+                                                                    ? 0.92
+                                                                    : 1,
+                                                            },
+                                                        ],
+                                                        transitionProperty:
+                                                            'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction:
+                                                            'ease-out',
                                                     },
                                                 ]}
                                             >
-                                                {label}
-                                            </Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
+                                                <ThemeIcon width={30} height={30} />
+                                            </Animated.View>
+
+                                            <View
+                                                style={[
+                                                    styles.radioCircle,
+                                                    isSelected &&
+                                                        styles.radioCircleSelected,
+                                                ]}
+                                            >
+                                                {isSelected ? (
+                                                    <Check
+                                                        size={13}
+                                                        color={DASHBOARD_THEME.ink}
+                                                        strokeWidth={3}
+                                                    />
+                                                ) : null}
+                                            </View>
+                                        </View>
+                                        <Text style={styles.themeLabel}>{label}</Text>
+                                    </Animated.View>
+                                )}
+                            </Pressable>
+                        );
+                    })}
+                </View>
+
+                {/* 2. Haptics & Notifications */}
+                <Text style={styles.sectionHeader}>PREFERENCES</Text>
+                <View style={styles.groupCard}>
+                    <View style={styles.groupRow}>
+                        <View style={styles.bareRowIcon}>
+                            <MobilePhoneIcon width={28} height={28} />
                         </View>
-                        <SettingsRow isDark={isDark} icon="Smartphone"
-                            label="Haptic Feedback"
-                            hasSwitch switchValue={hapticsEnabled} onSwitch={(val) => useAuthStore.getState().setHapticsEnabled(val)} isLast />
-                    </Section>
-                </Animated.View>
+                        <Text style={styles.rowTitle}>Haptics</Text>
+                        <Switch
+                            value={hapticsEnabled}
+                            onValueChange={handleToggleHaptics}
+                            trackColor={{
+                                false: DASHBOARD_THEME.border,
+                                true: DASHBOARD_THEME.primary,
+                            }}
+                            thumbColor={
+                                Platform.OS === 'ios' ? undefined : '#FFFFFF'
+                            }
+                        />
+                    </View>
 
-                {/* ── Subscription & Billing ── */}
-                <Animated.View entering={FadeInDown.duration(400).delay(250)}>
-                    <Section title="Subscription & Billing" isDark={isDark}>
-                        <SettingsRow isDark={isDark} icon="CreditCard"
-                            label="Manage Payment & Invoices"
-                            onPress={() => router.push('/paywall')} />
-                        <SettingsRow isDark={isDark} icon="RotateCcw"
-                            label="Restore Purchases"
-                            onPress={() => Alert.alert('Restore', 'No purchases to restore.')} isLast />
-                    </Section>
-                </Animated.View>
+                    <View style={styles.rowDivider} />
 
-                {/* ── Support & Community ── */}
-                <Animated.View entering={FadeInDown.duration(400).delay(300)}>
-                    <Section title="Support & Community" isDark={isDark}>
-                        <SettingsRow isDark={isDark} icon="MessageSquare"
-                            label="Send Feedback to Skeeme Team"
-                            onPress={() => router.push('/(drawer)/support' as any)} />
-                        <SettingsRow isDark={isDark} icon="Lock"
-                            label="Privacy Policy & Terms of Service"
-                            onPress={() => WebBrowser.openBrowserAsync('https://skeeme.com/privacy')} isLast />
-                    </Section>
-                </Animated.View>
+                    <View style={styles.groupRow}>
+                        <View style={styles.bareRowIcon}>
+                            <DateTimeIcon width={28} height={28} />
+                        </View>
+                        <Text style={styles.rowTitle}>Notifications</Text>
+                        <Switch
+                            value={notificationsEnabled}
+                            onValueChange={handleToggleNotifications}
+                            trackColor={{
+                                false: DASHBOARD_THEME.border,
+                                true: DASHBOARD_THEME.primary,
+                            }}
+                            thumbColor={
+                                Platform.OS === 'ios' ? undefined : '#FFFFFF'
+                            }
+                        />
+                    </View>
+                </View>
 
-                {/* ── Sign Out ── */}
-                <Animated.View entering={FadeInDown.duration(400).delay(350)}>
-                    <View style={[styles.sectionCard, { backgroundColor: isDark ? C.card : '#FFFFFF', marginHorizontal: 0, marginBottom: 16, shadowColor: '#000' }]}>
-                        <Pressable onPress={handleSignOut} style={styles.signOutBtn}>
-                            <Icon name="LogOut" size={20} color="destructive" />
-                            <Text style={styles.signOutText}>Sign Out of Skeeme</Text>
+                {/* 3. Subscription, Support & Legal */}
+                <Text style={styles.sectionHeader}>BILLING & LEGAL</Text>
+                <View style={styles.groupCard}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Subscription and billing"
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            if (isGuest) {
+                                router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
+                                return;
+                            }
+                            router.push((isPro ? '/billing' : '/paywall') as any);
+                        }}
+                        style={styles.pressableRow}
+                    >
+                        {({ pressed }) => (
+                            <View
+                                style={[
+                                    styles.groupRow,
+                                    pressed && styles.groupRowPressed,
+                                ]}
+                            >
+                                <View style={styles.bareRowIcon}>
+                                    <MoneyCoinIcon width={28} height={28} />
+                                </View>
+                                <Text style={styles.rowTitle}>
+                                    {isPro ? 'Manage subscription' : 'Upgrade to Pro'}
+                                </Text>
+                                <ChevronRight
+                                    size={18}
+                                    color={DASHBOARD_THEME.textMuted}
+                                    strokeWidth={2.3}
+                                />
+                            </View>
+                        )}
+                    </Pressable>
+
+                    {!isGuest ? (
+                        <>
+                            <View style={styles.rowDivider} />
+
+                            <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Restore purchases"
+                                onPress={handleRestorePurchases}
+                                style={styles.pressableRow}
+                            >
+                                {({ pressed }) => (
+                                    <View
+                                        style={[
+                                            styles.groupRow,
+                                            pressed && styles.groupRowPressed,
+                                        ]}
+                                    >
+                                        <View style={styles.bareRowIcon}>
+                                            <RefundReceiptIcon width={28} height={28} />
+                                        </View>
+                                        <Text style={styles.rowTitle}>Restore purchases</Text>
+                                        <ChevronRight
+                                            size={18}
+                                            color={DASHBOARD_THEME.textMuted}
+                                            strokeWidth={2.3}
+                                        />
+                                    </View>
+                                )}
+                            </Pressable>
+                        </>
+                    ) : null}
+
+                    <View style={styles.rowDivider} />
+
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Help and support"
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            router.push('/(drawer)/support' as any);
+                        }}
+                        style={styles.pressableRow}
+                    >
+                        {({ pressed }) => (
+                            <View
+                                style={[
+                                    styles.groupRow,
+                                    pressed && styles.groupRowPressed,
+                                ]}
+                            >
+                                <View style={styles.bareRowIcon}>
+                                    <HelpIcon width={28} height={28} />
+                                </View>
+                                <Text style={styles.rowTitle}>Help & support</Text>
+                                <ChevronRight
+                                    size={18}
+                                    color={DASHBOARD_THEME.textMuted}
+                                    strokeWidth={2.3}
+                                />
+                            </View>
+                        )}
+                    </Pressable>
+
+                    <View style={styles.rowDivider} />
+
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Privacy Policy"
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            void openLegalLink(PRIVACY_URL);
+                        }}
+                        style={styles.pressableRow}
+                    >
+                        {({ pressed }) => (
+                            <View
+                                style={[
+                                    styles.groupRow,
+                                    pressed && styles.groupRowPressed,
+                                ]}
+                            >
+                                <View style={styles.bareRowIcon}>
+                                    <KeyIcon width={28} height={28} />
+                                </View>
+                                <Text style={styles.rowTitle}>Privacy Policy</Text>
+                                <ChevronRight
+                                    size={18}
+                                    color={DASHBOARD_THEME.textMuted}
+                                    strokeWidth={2.3}
+                                />
+                            </View>
+                        )}
+                    </Pressable>
+
+                    <View style={styles.rowDivider} />
+
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Terms of Service"
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            void openLegalLink(TERMS_URL);
+                        }}
+                        style={styles.pressableRow}
+                    >
+                        {({ pressed }) => (
+                            <View
+                                style={[
+                                    styles.groupRow,
+                                    pressed && styles.groupRowPressed,
+                                ]}
+                            >
+                                <View style={styles.bareRowIcon}>
+                                    <KeyIcon width={28} height={28} />
+                                </View>
+                                <Text style={styles.rowTitle}>Terms of Service</Text>
+                                <ChevronRight
+                                    size={18}
+                                    color={DASHBOARD_THEME.textMuted}
+                                    strokeWidth={2.3}
+                                />
+                            </View>
+                        )}
+                    </Pressable>
+                </View>
+
+                {/* 4. Account & Danger Zone */}
+                <Text style={styles.sectionHeader}>ACCOUNT</Text>
+                {isGuest ? (
+                    <View style={styles.groupCard}>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Create free account"
+                            onPress={() => {
+                                void haptics.selectionAsync();
+                                router.push('/(onboarding)/save-study-plan?reason=settings' as any);
+                            }}
+                            style={styles.pressableRow}
+                        >
+                            {({ pressed }) => (
+                                <View
+                                    style={[
+                                        styles.groupRow,
+                                        pressed && styles.groupRowPressed,
+                                    ]}
+                                >
+                                    <View style={styles.bareRowIcon}>
+                                        <KeyIcon width={28} height={28} />
+                                    </View>
+                                    <Text style={styles.rowTitle}>Create free account</Text>
+                                    <ChevronRight
+                                        size={18}
+                                        color={DASHBOARD_THEME.textMuted}
+                                        strokeWidth={2.3}
+                                    />
+                                </View>
+                            )}
+                        </Pressable>
+
+                        <View style={styles.rowDivider} />
+
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Sign in to existing account"
+                            onPress={() => {
+                                void haptics.selectionAsync();
+                                router.push('/login' as any);
+                            }}
+                            style={styles.pressableRow}
+                        >
+                            {({ pressed }) => (
+                                <View
+                                    style={[
+                                        styles.groupRow,
+                                        pressed && styles.groupRowPressed,
+                                    ]}
+                                >
+                                    <View style={styles.bareRowIcon}>
+                                        <OnOffIcon width={28} height={28} />
+                                    </View>
+                                    <Text style={styles.rowTitle}>Sign in to existing account</Text>
+                                    <ChevronRight
+                                        size={18}
+                                        color={DASHBOARD_THEME.textMuted}
+                                        strokeWidth={2.3}
+                                    />
+                                </View>
+                            )}
                         </Pressable>
                     </View>
-                    <View style={[styles.sectionCard, { backgroundColor: isDark ? C.card : '#FFFFFF', marginHorizontal: 0, shadowColor: '#000' }]}>
-                        <Pressable onPress={() => setDeleteModalVisible(true)} style={styles.signOutBtn}>
-                            <Icon name="Trash2" size={20} color="destructive" />
-                            <Text style={styles.signOutText}>Delete Account</Text>
+                ) : (
+                    <View style={styles.groupCard}>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Log out"
+                            onPress={handleSignOut}
+                            style={styles.pressableRow}
+                        >
+                            {({ pressed }) => (
+                                <View
+                                    style={[
+                                        styles.groupRow,
+                                        pressed && styles.groupRowPressed,
+                                    ]}
+                                >
+                                    <View style={styles.bareRowIcon}>
+                                        <OnOffIcon width={28} height={28} />
+                                    </View>
+                                    <Text style={styles.rowTitle}>Log out</Text>
+                                    <ChevronRight
+                                        size={18}
+                                        color={DASHBOARD_THEME.textMuted}
+                                        strokeWidth={2.3}
+                                    />
+                                </View>
+                            )}
+                        </Pressable>
+
+                        <View style={styles.rowDivider} />
+
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Delete account"
+                            onPress={() => {
+                                void haptics.selectionAsync();
+                                setDeleteModalVisible(true);
+                            }}
+                            style={styles.pressableRow}
+                        >
+                            {({ pressed }) => (
+                                <View
+                                    style={[
+                                        styles.groupRow,
+                                        pressed && styles.groupRowPressed,
+                                    ]}
+                                >
+                                    <View style={styles.bareRowIcon}>
+                                        <CancelIcon width={28} height={28} />
+                                    </View>
+                                    <Text style={styles.destructiveTitle}>
+                                        Delete account
+                                    </Text>
+                                    <ChevronRight
+                                        size={18}
+                                        color={DASHBOARD_THEME.destructive}
+                                        strokeWidth={2.3}
+                                    />
+                                </View>
+                            )}
                         </Pressable>
                     </View>
-                </Animated.View>
+                )}
+
+                <Text style={styles.versionText}>Skeeme v{appVersion}</Text>
             </ScrollView>
 
-            {/* Delete Account Modal */}
-            <Modal visible={deleteModalVisible} animationType="fade" transparent onRequestClose={() => setDeleteModalVisible(false)}>
-                <BlurView intensity={20} tint="dark" style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 20 }}>
-                    <View style={[styles.modalCard, { backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF' }]}>
-                        <Text style={[styles.modalTitle, { color: C.text }]}>Verify Deletion</Text>
-                        <Text style={[styles.modalBody, { color: C.textSecondary }]}>
-                            This action cannot be undone. Type <Text style={{ fontWeight: '800', color: C.text }}>{deleteConfirmationCode}</Text> to confirm.
-                        </Text>
-                        <View style={[styles.modalInput, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F6F3F5' }]}>
-                            <TextInput
-                                placeholder={deleteConfirmationCode}
-                                placeholderTextColor={isDark ? '#636366' : '#8E8E93'}
-                                value={deleteInput}
-                                onChangeText={setDeleteInput}
-                                autoCapitalize="characters"
-                                style={{ color: C.text, fontSize: 15, fontWeight: '600' }}
-                            />
+            {/* Delete Account Verification Modal */}
+            <Modal
+                visible={deleteModalVisible}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                onRequestClose={() => setDeleteModalVisible(false)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={styles.modalCard}>
+                        <View style={styles.modalIconWrap}>
+                            <CancelIcon width={38} height={38} />
                         </View>
-                        <View style={{ flexDirection: 'row', gap: 10 }}>
-                            <Pressable onPress={() => setDeleteModalVisible(false)} style={[styles.modalBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F0F0F5', flex: 1 }]}>
-                                <Text style={{ color: C.text, fontWeight: '600' }}>Cancel</Text>
-                            </Pressable>
-                            <Pressable
-                                onPress={handleDeleteAccount}
-                                style={[styles.modalBtn, { backgroundColor: deleteInput === deleteConfirmationCode ? '#BA1A1A' : '#BA1A1A40', flex: 1 }]}
-                                disabled={isDeleting || deleteInput !== deleteConfirmationCode}
+                        <Text style={styles.modalTitle}>Delete account?</Text>
+                        <Text style={styles.modalBody}>
+                            This permanently deletes your study history, notes, and flashcards. Type{' '}
+                            <Text style={styles.modalCode}>
+                                {deleteConfirmationCode}
+                            </Text>{' '}
+                            below to confirm.
+                        </Text>
+
+                        <TextInput
+                            value={deleteInput}
+                            onChangeText={setDeleteInput}
+                            placeholder={deleteConfirmationCode}
+                            placeholderTextColor={DASHBOARD_THEME.textMuted}
+                            autoCapitalize="characters"
+                            autoCorrect={false}
+                            autoComplete="off"
+                            returnKeyType="done"
+                            style={styles.modalInput}
+                        />
+
+                        <View style={styles.modalButtonRow}>
+                            <TouchableOpacity
+                                activeOpacity={0.78}
+                                accessibilityRole="button"
+                                accessibilityLabel="Cancel account deletion"
+                                onPress={() => setDeleteModalVisible(false)}
+                                style={styles.modalCancelBtn}
                             >
-                                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>{isDeleting ? 'Deleting…' : 'Delete'}</Text>
-                            </Pressable>
+                                <Text style={styles.modalCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                activeOpacity={0.85}
+                                accessibilityRole="button"
+                                accessibilityLabel="Confirm permanent account deletion"
+                                disabled={
+                                    isDeleting ||
+                                    deleteInput.trim().toUpperCase() !==
+                                        deleteConfirmationCode
+                                }
+                                onPress={handleDeleteAccount}
+                                style={[
+                                    styles.modalDeleteBtn,
+                                    deleteInput.trim().toUpperCase() !==
+                                        deleteConfirmationCode &&
+                                        styles.modalDeleteBtnDisabled,
+                                ]}
+                            >
+                                <Text style={styles.modalDeleteText}>
+                                    {isDeleting ? 'Deleting…' : 'Delete'}
+                                </Text>
+                            </TouchableOpacity>
                         </View>
                     </View>
-                </BlurView>
+                </View>
             </Modal>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    scroll: { paddingHorizontal: 22, paddingTop: 12 },
-    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-    backBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-    headerTitle: { fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
-
-    // Profile
-    profileCard: { borderRadius: 20, padding: 20, marginBottom: 20, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 12, elevation: 3, overflow: 'hidden' },
-    profileBlob: { position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: 60, backgroundColor: 'rgba(0,122,255,0.05)' },
-    profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-    avatarWrap: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-    avatarInitial: { fontSize: 22, fontWeight: '800', color: '#007AFF' },
-    profileName: { fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
-    profileEmail: { fontSize: 13, marginTop: 2 },
-    proBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: 'rgba(0,122,255,0.1)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
-    proBadgeText: { fontSize: 11, fontWeight: '700', color: '#007AFF', letterSpacing: 0.5 },
-    planCard: { borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    planLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    planIconWrap: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    planLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginBottom: 2 },
-    planValue: { fontSize: 16, fontWeight: '800' },
-    planActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
-    planActionText: { fontSize: 13, fontWeight: '700' },
-
-    // Section
-    section: { marginBottom: 20 },
-    sectionLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginBottom: 8, marginLeft: 4 },
-    sectionCard: { borderRadius: 18, overflow: 'hidden', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
-
-    // Row
-    row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 16 },
-    rowIcon: { alignItems: 'center', justifyContent: 'center', marginRight: 12, flexShrink: 0 },
-    rowText: { flex: 1, minWidth: 0 },
-    rowLabel: { fontSize: 16, fontWeight: '400' },
-    rowSublabel: { fontSize: 12, marginTop: 1 },
-    rowValue: { fontSize: 15, marginRight: 6 },
-
-    // Theme picker
-    themeRow: { paddingVertical: 14, paddingHorizontal: 16 },
-    themeRowHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-    themePicker: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
-    themeOption: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderRadius: 9 },
-    themeOptionText: { fontSize: 13 },
-
-    // Active badge
-    activeBadge: { backgroundColor: 'rgba(0,122,255,0.1)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
-    activeBadgeText: { fontSize: 11, fontWeight: '700', color: '#007AFF' },
-
-    // Sign Out
-    signOutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15 },
-    signOutText: { fontSize: 16, fontWeight: '600', color: '#BA1A1A' },
-
-    // Delete Modal
-    modalCard: { borderRadius: 22, padding: 24 },
-    modalTitle: { fontSize: 20, fontWeight: '700', marginBottom: 8 },
-    modalBody: { fontSize: 15, lineHeight: 22, marginBottom: 16 },
-    modalInput: { borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 20 },
-    modalBtn: { paddingVertical: 13, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    root: {
+        flex: 1,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingBottom: 16,
+        gap: 12,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    headerTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 23,
+        lineHeight: 28,
+        color: DASHBOARD_THEME.ink,
+        letterSpacing: -0.4,
+    },
+    scrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 4,
+    },
+    sectionHeader: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 12,
+        letterSpacing: 0.6,
+        color: DASHBOARD_THEME.textMuted,
+        marginBottom: 8,
+        marginLeft: 4,
+    },
+    themeRow: {
+        flexDirection: 'row',
+        gap: 10,
+        marginBottom: 24,
+    },
+    themeTile: {
+        flex: 1,
+        minHeight: 104,
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.tile,
+        borderCurve: 'continuous',
+        padding: 14,
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    themeTileSelected: {
+        borderColor: DASHBOARD_THEME.primary,
+        backgroundColor: DASHBOARD_THEME.card,
+    },
+    themeTileInner: {
+        flex: 1,
+        justifyContent: 'space-between',
+    },
+    themeTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 10,
+    },
+    bareIconWrap: {
+        width: 34,
+        height: 34,
+        backgroundColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    radioCircle: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderCurve: 'continuous',
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.border,
+        backgroundColor: DASHBOARD_THEME.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    radioCircleSelected: {
+        backgroundColor: DASHBOARD_THEME.accentSoft,
+        borderColor: '#FFC21C',
+    },
+    themeLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 14.5,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.ink,
+    },
+    groupCard: {
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.card,
+        borderCurve: 'continuous',
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        marginBottom: 24,
+        overflow: 'hidden',
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    pressableRow: {
+        width: '100%',
+    },
+    groupRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        minHeight: 58,
+    },
+    groupRowPressed: {
+        backgroundColor: DASHBOARD_THEME.rowHighlight,
+    },
+    bareRowIcon: {
+        width: 34,
+        height: 34,
+        backgroundColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 12,
+    },
+    rowTitle: {
+        flex: 1,
+        fontFamily: 'Allo-Bold',
+        fontSize: 15.5,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.ink,
+    },
+    destructiveTitle: {
+        flex: 1,
+        fontFamily: 'Allo-Bold',
+        fontSize: 15.5,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.destructive,
+    },
+    rowDivider: {
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: DASHBOARD_THEME.borderLight,
+        marginLeft: 62,
+        marginRight: 16,
+    },
+    versionText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 12,
+        color: DASHBOARD_THEME.textMuted,
+        textAlign: 'center',
+        marginTop: 4,
+        fontVariant: ['tabular-nums'],
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(16, 27, 84, 0.36)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 20,
+    },
+    modalCard: {
+        width: '100%',
+        maxWidth: 360,
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.popover,
+        borderCurve: 'continuous',
+        padding: 24,
+        alignItems: 'center',
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    modalIconWrap: {
+        width: 48,
+        height: 48,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 8,
+    },
+    modalTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 20,
+        lineHeight: 25,
+        color: DASHBOARD_THEME.ink,
+    },
+    modalBody: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13.5,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.textSecondary,
+        textAlign: 'center',
+        marginTop: 6,
+        marginBottom: 16,
+    },
+    modalCode: {
+        fontFamily: 'Allo-Bold',
+        color: DASHBOARD_THEME.ink,
+        fontVariant: ['tabular-nums'],
+    },
+    modalInput: {
+        width: '100%',
+        height: 48,
+        borderRadius: DASHBOARD_THEME.radii.control,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.surface,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        paddingHorizontal: 16,
+        fontFamily: 'Allo-Bold',
+        fontSize: 15,
+        color: DASHBOARD_THEME.ink,
+        textAlign: 'center',
+        marginBottom: 16,
+        fontVariant: ['tabular-nums'],
+    },
+    modalButtonRow: {
+        width: '100%',
+        flexDirection: 'row',
+        gap: 12,
+    },
+    modalCancelBtn: {
+        flex: 1,
+        height: 48,
+        borderRadius: 24,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    modalCancelText: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 15,
+        color: DASHBOARD_THEME.ink,
+    },
+    modalDeleteBtn: {
+        flex: 1,
+        height: 48,
+        borderRadius: 24,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.destructive,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    modalDeleteBtnDisabled: {
+        opacity: 0.4,
+    },
+    modalDeleteText: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 15,
+        color: '#FFFFFF',
+    },
 });

@@ -43,6 +43,42 @@ func TestDailyLimit(t *testing.T) {
 	if _, err := DailyLimit("unknown", "free"); err == nil {
 		t.Fatal("DailyLimit() expected unsupported feature error")
 	}
+
+	if got, err := DailyLimit(Quiz, "guest"); err != nil || got != 1 {
+		t.Fatalf("DailyLimit(Quiz, guest) = (%d, %v), want (1, nil)", got, err)
+	}
+}
+
+func TestReserveGuestEnforcesOneTotalAcrossAllFeatures(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	sqlxDB := sqlx.NewDb(db, "postgres")
+	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+	expectedDate := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM users WHERE id = $1 FOR UPDATE")).
+		WithArgs(int64(77)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(77))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO ai_daily_usage_requests")).
+		WithArgs(int64(77), "req-2", "quiz", expectedDate).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT COALESCE(SUM(used), 0) FROM ai_daily_usage WHERE user_id = $1")).
+		WithArgs(int64(77)).
+		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(1))
+	mock.ExpectRollback()
+
+	_, err = Reserve(context.Background(), sqlxDB, 77, "req-2", Quiz, "guest", now)
+	if !errors.Is(err, ErrGuestLimitReached) {
+		t.Fatalf("Reserve(guest 2nd action) error = %v, want ErrGuestLimitReached", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestReserve(t *testing.T) {

@@ -34,6 +34,7 @@ type ChatRequest struct {
 // QuizRequest holds parameters for generating a quiz
 type QuizRequest struct {
 	Topic         string   `json:"topic"`
+	Content       string   `json:"content"`
 	Difficulty    string   `json:"difficulty"`
 	QuestionCount int      `json:"question_count"`
 	QuestionTypes []string `json:"question_types"`
@@ -44,6 +45,7 @@ type QuizRequest struct {
 // FlashcardRequest holds parameters for generating flashcards
 type FlashcardRequest struct {
 	Topic        string   `json:"topic"`
+	Content      string   `json:"content"`
 	Difficulty   string   `json:"difficulty"`
 	CardCount    int      `json:"card_count"`
 	DeckID       string   `json:"deck_id"`
@@ -54,6 +56,7 @@ type FlashcardRequest struct {
 // SummaryRequest holds parameters for generating a study summary
 type SummaryRequest struct {
 	Topic        string   `json:"topic"`
+	Content      string   `json:"content"`
 	ExtractionID string   `json:"extraction_id"`
 	Provider     Provider `json:"provider"`
 }

@@ -6,7 +6,8 @@ export interface User {
     id: number;
     name: string;
     email: string;
-    plan_name?: string; // 'free', 'pro', 'max'
+    plan_name?: string; // 'guest', 'free', 'pro', 'max'
+    is_guest?: boolean;
     is_premium?: boolean;
     streak?: {
         current_streak: number;

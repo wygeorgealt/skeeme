@@ -133,6 +133,8 @@ func (h *OAuthHandler) HandleProvider(w http.ResponseWriter, r *http.Request) {
 		firstName = strings.TrimSpace(req.FirstName)
 	}
 
+	guestUser := resolveOptionalGuestUser(r.Context(), h.DB, r)
+
 	var user models.User
 	var isNewUser bool
 
@@ -212,31 +214,55 @@ func (h *OAuthHandler) HandleProvider(w http.ResponseWriter, r *http.Request) {
 			refCode := strings.ToUpper(hex.EncodeToString(referralBytes))
 			role := "student"
 
-			query := `
-				INSERT INTO users (
-					name, first_name, last_name, email, password, role, status,
-					provider, provider_id, avatar, referral_code,
-					email_verified_at, approved_at, created_at, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW(), NOW(), NOW()) RETURNING *
-			`
-			err = h.DB.QueryRowxContext(
-				r.Context(),
-				query,
-				fullName,
-				firstName,
-				lastName,
-				email,
-				string(hashedPassword),
-				role,
-				"active",
-				provider,
-				subject,
-				nullIfEmpty(picture),
-				refCode,
-			).StructScan(&user)
-			if err != nil {
-				http.Error(w, "Failed to create user", http.StatusInternalServerError)
-				return
+			if guestUser != nil {
+				promoted, promoteErr := PromoteGuestOAuth(
+					r.Context(),
+					h.DB,
+					guestUser.ID,
+					fullName,
+					firstName,
+					lastName,
+					email,
+					string(hashedPassword),
+					provider,
+					subject,
+					picture,
+					refCode,
+				)
+				if promoteErr == nil {
+					user = promoted
+				} else {
+					err = promoteErr
+				}
+			}
+
+			if user.ID == 0 {
+				query := `
+					INSERT INTO users (
+						name, first_name, last_name, email, password, role, status,
+						provider, provider_id, avatar, referral_code,
+						email_verified_at, approved_at, created_at, updated_at
+					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW(), NOW(), NOW()) RETURNING *
+				`
+				err = h.DB.QueryRowxContext(
+					r.Context(),
+					query,
+					fullName,
+					firstName,
+					lastName,
+					email,
+					string(hashedPassword),
+					role,
+					"active",
+					provider,
+					subject,
+					nullIfEmpty(picture),
+					refCode,
+				).StructScan(&user)
+				if err != nil {
+					http.Error(w, "Failed to create user", http.StatusInternalServerError)
+					return
+				}
 			}
 
 			emailService := services.NewEmailService()
@@ -250,6 +276,13 @@ func (h *OAuthHandler) HandleProvider(w http.ResponseWriter, r *http.Request) {
 		if user.Status != "active" {
 			http.Error(w, "Your account is "+user.Status+". Please contact support.", http.StatusForbidden)
 			return
+		}
+	}
+
+	// If an existing non-guest user signed in while holding a guest session, merge their guest work.
+	if guestUser != nil && guestUser.ID != user.ID {
+		if mergeErr := MergeGuestIntoUser(r.Context(), h.DB, guestUser.ID, user.ID); mergeErr == nil {
+			_ = h.DB.GetContext(r.Context(), &user, "SELECT * FROM users WHERE id = $1 LIMIT 1", user.ID)
 		}
 	}
 

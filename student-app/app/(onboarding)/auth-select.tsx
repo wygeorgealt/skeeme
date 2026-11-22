@@ -1,19 +1,27 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
     Pressable,
     View,
     StyleSheet,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import Animated, {
+    useAnimatedStyle,
+    useReducedMotion,
+    useSharedValue,
+    withDelay,
+    withSequence,
+    withSpring,
+    withTiming,
+} from 'react-native-reanimated';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuthStore } from '@/store/authStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
 import { haptics } from '@/lib/haptics';
 import { resetOnboardingEntrances } from '@/components/onboarding/useOnboardingEntrance';
 import { Colors } from '@/constants/theme';
-import { openLegalLink, PRIVACY_URL, TERMS_URL } from '@/lib/legalLinks';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
+import { useSplashCompleted } from '@/components/AnimatedSplash';
 import { Text } from '@/components/ui/Text';
 
 const headlineTheme = {
@@ -27,10 +35,254 @@ export default function AuthSelectScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { setOnboardingStep } = useAuthStore();
+    const reduceMotion = useReducedMotion();
+    const splashCompleted = useSplashCompleted();
+    const [ctaPressed, setCtaPressed] = useState(false);
+
+    // 1. Mascot top-drop shared values
+    const mascotY = useSharedValue(reduceMotion ? 0 : -220);
+    const mascotScale = useSharedValue(reduceMotion ? 1 : 0.84);
+    const mascotOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    // 2. "Turn pages into" wrinkle/unfurl shared values
+    const introY = useSharedValue(reduceMotion ? 0 : 24);
+    const introRotate = useSharedValue(reduceMotion ? 0 : -5.5);
+    const introScaleX = useSharedValue(reduceMotion ? 1 : 0.84);
+    const introScaleY = useSharedValue(reduceMotion ? 1 : 1.16);
+    const introOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    // 3. "BRIGHT IDEAS" counter-wrinkle shared values
+    const emphasisY = useSharedValue(reduceMotion ? 0 : 30);
+    const emphasisRotate = useSharedValue(reduceMotion ? 0 : 6);
+    const emphasisScaleX = useSharedValue(reduceMotion ? 1 : 0.78);
+    const emphasisScaleY = useSharedValue(reduceMotion ? 1 : 1.2);
+    const emphasisOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    // 4. CTA button & login link entrance shared values
+    const ctaY = useSharedValue(reduceMotion ? 0 : 36);
+    const ctaScale = useSharedValue(reduceMotion ? 1 : 0.92);
+    const ctaOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const promptY = useSharedValue(reduceMotion ? 0 : 20);
+    const promptOpacity = useSharedValue(reduceMotion ? 1 : 0);
+
+    const runWelcomeEntrance = useCallback(() => {
+        if (reduceMotion) {
+            mascotY.value = 0;
+            mascotScale.value = 1;
+            mascotOpacity.value = 1;
+            introY.value = 0;
+            introRotate.value = 0;
+            introScaleX.value = 1;
+            introScaleY.value = 1;
+            introOpacity.value = 1;
+            emphasisY.value = 0;
+            emphasisRotate.value = 0;
+            emphasisScaleX.value = 1;
+            emphasisScaleY.value = 1;
+            emphasisOpacity.value = 1;
+            ctaY.value = 0;
+            ctaScale.value = 1;
+            ctaOpacity.value = 1;
+            promptY.value = 0;
+            promptOpacity.value = 1;
+            return;
+        }
+
+        // Reset to pre-drop / pre-wrinkle positions
+        mascotY.value = -220;
+        mascotScale.value = 0.84;
+        mascotOpacity.value = 0;
+
+        introY.value = 24;
+        introRotate.value = -5.5;
+        introScaleX.value = 0.84;
+        introScaleY.value = 1.16;
+        introOpacity.value = 0;
+
+        emphasisY.value = 30;
+        emphasisRotate.value = 6;
+        emphasisScaleX.value = 0.78;
+        emphasisScaleY.value = 1.2;
+        emphasisOpacity.value = 0;
+
+        ctaY.value = 36;
+        ctaScale.value = 0.92;
+        ctaOpacity.value = 0;
+
+        promptY.value = 20;
+        promptOpacity.value = 0;
+
+        // 1. Mascot drops from the top with a lively spring bounce
+        mascotOpacity.value = withTiming(1, { duration: 220 });
+        mascotY.value = withSpring(0, {
+            damping: 12,
+            stiffness: 155,
+            mass: 0.9,
+        });
+        mascotScale.value = withSequence(
+            withTiming(1.04, { duration: 260 }),
+            withSpring(1, { damping: 12, stiffness: 180 }),
+        );
+
+        // 2. "Turn pages into" wrinkles/unfurls in
+        introOpacity.value = withDelay(120, withTiming(1, { duration: 180 }));
+        introY.value = withDelay(
+            120,
+            withSpring(0, { damping: 14, stiffness: 190 }),
+        );
+        introRotate.value = withDelay(
+            120,
+            withSequence(
+                withTiming(2.2, { duration: 130 }),
+                withTiming(-0.9, { duration: 110 }),
+                withSpring(0, { damping: 14, stiffness: 220 }),
+            ),
+        );
+        introScaleX.value = withDelay(
+            120,
+            withSequence(
+                withTiming(1.06, { duration: 130 }),
+                withTiming(0.97, { duration: 110 }),
+                withSpring(1, { damping: 14, stiffness: 220 }),
+            ),
+        );
+        introScaleY.value = withDelay(
+            120,
+            withSequence(
+                withTiming(0.94, { duration: 130 }),
+                withTiming(1.02, { duration: 110 }),
+                withSpring(1, { damping: 14, stiffness: 220 }),
+            ),
+        );
+
+        // 3. "BRIGHT IDEAS" counter-wrinkles/snaps in
+        emphasisOpacity.value = withDelay(220, withTiming(1, { duration: 180 }));
+        emphasisY.value = withDelay(
+            220,
+            withSpring(0, { damping: 13, stiffness: 185 }),
+        );
+        emphasisRotate.value = withDelay(
+            220,
+            withSequence(
+                withTiming(-2.8, { duration: 135 }),
+                withTiming(1.2, { duration: 115 }),
+                withSpring(0, { damping: 13, stiffness: 210 }),
+            ),
+        );
+        emphasisScaleX.value = withDelay(
+            220,
+            withSequence(
+                withTiming(1.08, { duration: 135 }),
+                withTiming(0.96, { duration: 115 }),
+                withSpring(1, { damping: 13, stiffness: 210 }),
+            ),
+        );
+        emphasisScaleY.value = withDelay(
+            220,
+            withSequence(
+                withTiming(0.92, { duration: 135 }),
+                withTiming(1.03, { duration: 115 }),
+                withSpring(1, { damping: 13, stiffness: 210 }),
+            ),
+        );
+
+        // 4. CTA button & login link spring up
+        ctaOpacity.value = withDelay(340, withTiming(1, { duration: 220 }));
+        ctaY.value = withDelay(
+            340,
+            withSpring(0, { damping: 15, stiffness: 190 }),
+        );
+        ctaScale.value = withDelay(
+            340,
+            withSpring(1, { damping: 14, stiffness: 190 }),
+        );
+
+        promptOpacity.value = withDelay(430, withTiming(1, { duration: 220 }));
+        promptY.value = withDelay(
+            430,
+            withSpring(0, { damping: 16, stiffness: 190 }),
+        );
+    }, [
+        reduceMotion,
+        mascotY,
+        mascotScale,
+        mascotOpacity,
+        introY,
+        introRotate,
+        introScaleX,
+        introScaleY,
+        introOpacity,
+        emphasisY,
+        emphasisRotate,
+        emphasisScaleX,
+        emphasisScaleY,
+        emphasisOpacity,
+        ctaY,
+        ctaScale,
+        ctaOpacity,
+        promptY,
+        promptOpacity,
+    ]);
 
     useEffect(() => {
         setOnboardingStep(1);
     }, [setOnboardingStep]);
+
+    // Trigger right when the splash screen finishes
+    useEffect(() => {
+        if (!splashCompleted) return;
+        runWelcomeEntrance();
+    }, [splashCompleted, runWelcomeEntrance]);
+
+    // Also replay when returning to the welcome screen after splash is already done
+    useFocusEffect(
+        useCallback(() => {
+            if (!splashCompleted) return;
+            runWelcomeEntrance();
+        }, [splashCompleted, runWelcomeEntrance]),
+    );
+
+    const mascotAnimStyle = useAnimatedStyle(() => ({
+        opacity: mascotOpacity.value,
+        transform: [
+            { translateY: mascotY.value },
+            { scale: mascotScale.value },
+        ],
+    }));
+
+    const introAnimStyle = useAnimatedStyle(() => ({
+        opacity: introOpacity.value,
+        transform: [
+            { translateY: introY.value },
+            { rotateZ: `${introRotate.value}deg` },
+            { scaleX: introScaleX.value },
+            { scaleY: introScaleY.value },
+        ],
+    }));
+
+    const emphasisAnimStyle = useAnimatedStyle(() => ({
+        opacity: emphasisOpacity.value,
+        transform: [
+            { translateY: emphasisY.value },
+            { rotateZ: `${emphasisRotate.value}deg` },
+            { scaleX: emphasisScaleX.value },
+            { scaleY: emphasisScaleY.value },
+        ],
+    }));
+
+    const ctaAnimStyle = useAnimatedStyle(() => ({
+        opacity: ctaOpacity.value,
+        transform: [
+            { translateY: ctaY.value },
+            { scale: ctaScale.value },
+        ],
+    }));
+
+    const promptAnimStyle = useAnimatedStyle(() => ({
+        opacity: promptOpacity.value,
+        transform: [{ translateY: promptY.value }],
+    }));
 
     const handleGetStarted = () => {
         haptics.selectionAsync();
@@ -69,8 +321,11 @@ export default function AuthSelectScreen() {
                 ]}
             >
                 <View style={styles.mascotStage}>
-                    <AnimatedMascot animation="enthusiastic-scribbles" />
+                    <Animated.View style={mascotAnimStyle}>
+                        <AnimatedMascot animation="enthusiastic-scribbles" />
+                    </Animated.View>
                 </View>
+
                 <View style={styles.actions}>
                     <View
                         style={styles.headline}
@@ -78,51 +333,76 @@ export default function AuthSelectScreen() {
                         accessibilityRole="header"
                         accessibilityLabel="Turn pages into. Bright ideas."
                     >
-                        <Text
-                            style={[
-                                styles.headlineIntro,
-                                { color: headlineTheme.textColor },
-                            ]}
-                        >
-                            Turn pages into
-                        </Text>
-                        <View
-                            style={[
-                                styles.headlineHighlight,
-                                {
-                                    backgroundColor:
-                                        headlineTheme.backgroundColor,
-                                },
-                            ]}
-                        >
+                        <Animated.View style={introAnimStyle}>
                             <Text
                                 style={[
-                                    styles.headlineEmphasis,
+                                    styles.headlineIntro,
+                                    { color: headlineTheme.textColor },
+                                ]}
+                            >
+                                Turn pages into
+                            </Text>
+                        </Animated.View>
+
+                        <Animated.View style={emphasisAnimStyle}>
+                            <View
+                                style={[
+                                    styles.headlineHighlight,
                                     {
-                                        color: headlineTheme.textColor,
-                                        fontFamily: headlineTheme.fontFamily,
+                                        backgroundColor:
+                                            headlineTheme.backgroundColor,
                                     },
                                 ]}
-                                numberOfLines={1}
-                                adjustsFontSizeToFit
-                                minimumFontScale={0.75}
                             >
-                                BRIGHT IDEAS
-                            </Text>
-                        </View>
+                                <Text
+                                    style={[
+                                        styles.headlineEmphasis,
+                                        {
+                                            color: headlineTheme.textColor,
+                                            fontFamily: headlineTheme.fontFamily,
+                                        },
+                                    ]}
+                                    numberOfLines={1}
+                                    adjustsFontSizeToFit
+                                    minimumFontScale={0.75}
+                                >
+                                    BRIGHT IDEAS
+                                </Text>
+                            </View>
+                        </Animated.View>
                     </View>
-                    <AnimatedButton
-                        title="Get started"
-                        onPress={handleGetStarted}
-                        type="capsule"
-                        backgroundColor={headlineTheme.textColor}
-                        shadowColor="#FFDF00"
-                        textColor={headlineTheme.backgroundColor}
-                        minHeight={58}
-                        style={styles.button}
-                        textStyle={styles.buttonText}
-                        fullWidth={false}
-                    />
+
+                    <View style={styles.ctaOuterWrap}>
+                        <Animated.View style={ctaAnimStyle}>
+                            <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Get started"
+                                onPressIn={() => setCtaPressed(true)}
+                                onPressOut={() => setCtaPressed(false)}
+                                onPress={handleGetStarted}
+                                style={styles.ctaPressable}
+                            >
+                                <View style={styles.ctaCapsuleBase}>
+                                    <View
+                                        style={[
+                                            styles.ctaCapsuleFace,
+                                            ctaPressed && styles.ctaCapsuleFacePressed,
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.buttonText,
+                                                { color: headlineTheme.backgroundColor },
+                                            ]}
+                                        >
+                                            Get started
+                                        </Text>
+                                    </View>
+                                </View>
+                            </Pressable>
+                        </Animated.View>
+                    </View>
+
                     {__DEV__ ? (
                         <Pressable
                             accessibilityRole="button"
@@ -132,33 +412,35 @@ export default function AuthSelectScreen() {
                                 styles.devShortcut,
                                 pressed ? styles.devShortcutPressed : null,
                             ]}
-                        >
-                        </Pressable>
+                        />
                     ) : null}
-                    <View style={styles.accountPrompt}>
-                        <Text
-                            style={[
-                                styles.accountPromptText,
-                                { color: headlineTheme.textColor },
-                            ]}
-                        >
-                            Not New?
-                        </Text>
-                        <Pressable
-                            accessibilityRole="link"
-                            onPress={handleLogin}
-                            style={styles.loginLinkTarget}
-                        >
+
+                    <Animated.View style={promptAnimStyle}>
+                        <View style={styles.accountPrompt}>
                             <Text
                                 style={[
-                                    styles.loginLink,
+                                    styles.accountPromptText,
                                     { color: headlineTheme.textColor },
                                 ]}
                             >
-                                Log in
+                                Not New?
                             </Text>
-                        </Pressable>
-                    </View>
+                            <Pressable
+                                accessibilityRole="link"
+                                onPress={handleLogin}
+                                style={styles.loginLinkTarget}
+                            >
+                                <Text
+                                    style={[
+                                        styles.loginLink,
+                                        { color: headlineTheme.textColor },
+                                    ]}
+                                >
+                                    Log in
+                                </Text>
+                            </Pressable>
+                        </View>
+                    </Animated.View>
                 </View>
             </View>
         </View>
@@ -214,15 +496,46 @@ const styles = StyleSheet.create({
         lineHeight: 48,
         textAlign: 'center',
     },
-    button: {
-        width: '84%',
+    ctaOuterWrap: {
+        width: '68%',
+        maxWidth: 248,
         alignSelf: 'center',
-        marginBottom: 0,
+    },
+    ctaPressable: {
+        width: '100%',
+    },
+    ctaCapsuleBase: {
+        width: '100%',
+        backgroundColor: '#C99E00',
+        borderRadius: 30,
+        borderCurve: 'continuous',
+        paddingBottom: 5,
+        shadowColor: '#002255',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.28,
+        shadowRadius: 14,
+        elevation: 6,
+    },
+    ctaCapsuleFace: {
+        width: '100%',
+        height: 54,
+        borderRadius: 27,
+        borderCurve: 'continuous',
+        backgroundColor: '#FFDF00',
+        borderWidth: 1.5,
+        borderColor: '#E5B800',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 28,
+    },
+    ctaCapsuleFacePressed: {
+        transform: [{ translateY: 3.5 }],
     },
     buttonText: {
         fontFamily: 'Allo-Black',
         fontSize: 18,
-        fontWeight: '900',
+        lineHeight: 22,
+        letterSpacing: -0.2,
     },
     devShortcut: {
         minHeight: 44,
@@ -237,12 +550,6 @@ const styles = StyleSheet.create({
     },
     devShortcutPressed: {
         opacity: 0.72,
-    },
-    devShortcutText: {
-        fontFamily: 'Allo-Bold',
-        color: '#FFDF00',
-        fontSize: 14,
-        textAlign: 'center',
     },
     accountPrompt: {
         marginTop: 16,
@@ -268,42 +575,5 @@ const styles = StyleSheet.create({
         fontFamily: 'Allo-Bold',
         color: Colors.light.primaryText,
         fontWeight: '700',
-    },
-    legalPrompt: {
-        marginTop: 5,
-        alignItems: 'center',
-    },
-    legalCopy: {
-        fontFamily: 'Allo-Regular',
-        color: Colors.light.textSecondary,
-        fontSize: 12,
-        lineHeight: 18,
-        textAlign: 'center',
-    },
-    legalLinks: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        columnGap: 4,
-    },
-    legalLinkTarget: {
-        minWidth: 44,
-        minHeight: 44,
-        paddingHorizontal: 4,
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-    },
-    legalConjunction: {
-        fontFamily: 'Allo-Regular',
-        color: Colors.light.textSecondary,
-        fontSize: 12,
-        lineHeight: 18,
-    },
-    legalLink: {
-        fontFamily: 'Allo-Medium',
-        color: Colors.light.primaryText,
-        fontWeight: '500',
-        lineHeight: 18,
     },
 });

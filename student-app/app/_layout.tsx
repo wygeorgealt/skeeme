@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import '../global.css';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { QueryProvider } from '@/components/QueryProvider';
 import { useStudent } from '@/hooks/useStudent';
 import { View, useColorScheme as useNativeColorScheme, LogBox, TouchableOpacity, TextStyle, Platform, AppState, Appearance } from 'react-native';
@@ -33,10 +34,10 @@ import * as SystemUI from 'expo-system-ui';
 import DangerTriangle from '@/assets/icons/pikaicons/troubleshoot.svg';
 import Refresh from '@/assets/icons/pikaicons/arrow-down.svg';
 import { initializeMonetization } from '@/lib/monetization';
-import { preloadStudyGlow } from '@/lib/preloadStudyGlow';
 import * as Application from 'expo-application';
 import NetInfo from '@react-native-community/netinfo';
 import { api, apiStandard, resetServiceFailureNotification } from '@/lib/api';
+import { prefetchStudyGlow } from '@/lib/studyGlowRuntime';
 import * as Haptics from 'expo-haptics';
 
 
@@ -73,7 +74,8 @@ function isVersionLess(a: string, b: string) {
 }
 
 export default function RootLayout() {
-  const { hydrate, isLoading, user, onboardingComplete, onboardingStep, onboardingData, storedEmail } = useAuthStore();
+  const { hydrate, isLoading, user, isGuest, onboardingComplete, onboardingStep, onboardingData, storedEmail } = useAuthStore();
+  const hydrateWalkthrough = useGuestWalkthroughStore((s) => s.hydrate);
   const [isAnimationFinished, setIsAnimationFinished] = useState(false);
   const finishSplashAnimation = useCallback(
     () => setIsAnimationFinished(true),
@@ -104,36 +106,57 @@ export default function RootLayout() {
 
   useEffect(() => {
     hydrate();
-    void preloadStudyGlow();
-  }, [hydrate]);
+    void hydrateWalkthrough();
+    prefetchStudyGlow();
+  }, [hydrate, hydrateWalkthrough]);
 
   // Initialize monetization SDK (Superwall when configured, otherwise RevenueCat),
-  // then re-configure with the real user ID once authenticated.
+  // then re-configure with the real user ID once authenticated (never identify guest IDs).
   useEffect(() => {
-    // RevenueCat "offerings" can be empty in Expo Go/dev if appUserID changes or is undefined.
-    // Use a stable fallback anon id when logged out so paywalls render correctly.
-    const stableAnonId = user?.id?.toString() ?? 'anon';
-    initializeMonetization(stableAnonId);
-  }, [user?.id]);
+    const stableUserId = user && !isGuest ? user.id.toString() : 'anon';
+    initializeMonetization(stableUserId);
+  }, [user?.id, isGuest]);
 
   useEffect(() => {
     if (isLoading) return;
 
     const publicRoutes = ['login', 'signup', '(onboarding)', 'welcome', 'forgot-password', 'otp', 'new-password'];
     const currentSegment = segments[0] as string;
-    const isPublicRoute = publicRoutes.includes(currentSegment);
 
     if (user) {
       if (!onboardingComplete) {
-        if (currentSegment !== '(onboarding)' && !(currentSegment === 'login' && saveStudyPlan === 'true')) {
+        if (
+          currentSegment !== '(onboarding)' &&
+          currentSegment !== 'paywall' &&
+          !(currentSegment === 'login' && saveStudyPlan === 'true')
+        ) {
           router.replace(
             onboardingData.onboarding_flow_completed
               ? '/(onboarding)/save-study-plan'
               : '/(onboarding)/name',
           );
         }
+      } else if (isGuest) {
+        // Guest users who finished personalization can explore the workspace AND
+        // open signup / login / save-study-plan at any time to upgrade their account.
+        const guestOnboardingScreensToSkip = [
+          'auth-select',
+          'name',
+          'start',
+          'explanation-preferences',
+          'study-challenges',
+          'daily-goal',
+          'personalized-plan',
+          'reminders',
+        ];
+        const isOldOnboardingStep =
+          currentSegment === '(onboarding)' &&
+          (!segments[1] || guestOnboardingScreensToSkip.includes(segments[1] as string));
+        if (!currentSegment || isOldOnboardingStep) {
+          router.replace('/(drawer)/(tabs)');
+        }
       } else {
-        // Allow all users (Free or Pro) to access the app after onboarding.
+        // Allow all registered users (Free or Pro) to access the app after onboarding.
         const authOnlyOnboardingRoutes = [
           'auth-select',
           'name',
@@ -155,12 +178,13 @@ export default function RootLayout() {
         }
       }
     } else {
-      // Direct to dashboard so you can immediately focus on the workspace design
-      if (currentSegment !== '(drawer)' && currentSegment !== '(tabs)') {
-        router.replace('/(drawer)/(tabs)');
+      // Not logged in — start at auth-select (welcome screen), while allowing public auth routes and modals.
+      const allowedLoggedOutSegments = [...publicRoutes, 'paywall', 'billing'];
+      if (!allowedLoggedOutSegments.includes(currentSegment)) {
+        router.replace('/(onboarding)/auth-select');
       }
     }
-  }, [user, isLoading, segments, router, onboardingComplete, onboardingStep, onboardingData, storedEmail, saveStudyPlan]);
+  }, [user, isGuest, isLoading, segments, router, onboardingComplete, onboardingStep, onboardingData, storedEmail, saveStudyPlan]);
 
   useEffect(() => {
     if (fontsLoaded && !isLoading) {
@@ -270,8 +294,16 @@ export default function RootLayout() {
                 <Stack.Screen name="forgot-password" options={{ headerShown: false, animation: 'slide_from_right' }} />
                 <Stack.Screen name="otp" options={{ headerShown: false, animation: 'slide_from_right' }} />
                 <Stack.Screen name="new-password" options={{ headerShown: false, animation: 'slide_from_right' }} />
-                <Stack.Screen name="(drawer)" options={{ headerShown: false, animation: 'fade', headerTransparent: true }} />
-                <Stack.Screen name="paywall" options={{ headerShown: false, animation: 'fade' }} />
+                <Stack.Screen name="(drawer)" options={{ headerShown: false, animation: 'fade', headerTransparent: true, contentStyle: { backgroundColor: 'transparent' } }} />
+                <Stack.Screen
+                  name="paywall"
+                  options={{
+                    headerShown: false,
+                    presentation: 'transparentModal',
+                    animation: 'fade',
+                    contentStyle: { backgroundColor: 'transparent' },
+                  }}
+                />
                 <Stack.Screen name="billing" options={{ headerShown: false, animation: 'slide_from_right' }} />
 
                 <Stack.Screen name="+not-found" />

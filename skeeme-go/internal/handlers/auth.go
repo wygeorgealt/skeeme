@@ -89,6 +89,16 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// If the caller is upgrading from an active guest session, merge guest study history
+	// into this authenticated account before issuing the new token.
+	if guestUser := resolveOptionalGuestUser(r.Context(), h.DB, r); guestUser != nil && guestUser.ID != user.ID {
+		if mergeErr := MergeGuestIntoUser(r.Context(), h.DB, guestUser.ID, user.ID); mergeErr != nil {
+			log.Printf("[auth] Failed to merge guest %d into user %d on login: %v", guestUser.ID, user.ID, mergeErr)
+		} else {
+			_ = h.DB.GetContext(r.Context(), &user, "SELECT * FROM users WHERE id = $1 LIMIT 1", user.ID)
+		}
+	}
+
 	if req.Device == "" {
 		req.Device = "mobile_app"
 	}
@@ -237,6 +247,11 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		// Remember active guest session so VerifyAccount merges study history once OTP succeeds.
+		if guestUser := resolveOptionalGuestUser(r.Context(), h.DB, r); guestUser != nil && h.Redis != nil {
+			_ = h.Redis.Set(r.Context(), pendingGuestMergeKey(cleanEmail), fmt.Sprintf("%d", guestUser.ID), 2*time.Hour).Err()
+		}
+
 		// Generate and send fresh OTP
 		code := fmt.Sprintf("%06d", rand.Intn(1000000))
 		h.Redis.Set(r.Context(), fmt.Sprintf("otp_token_%s", cleanEmail), code, 10*time.Minute)
@@ -298,6 +313,10 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 			"message": fmt.Sprintf("Failed to create user account: %v", err),
 		})
 		return
+	}
+
+	if guestUser := resolveOptionalGuestUser(r.Context(), h.DB, r); guestUser != nil && h.Redis != nil {
+		_ = h.Redis.Set(r.Context(), pendingGuestMergeKey(cleanEmail), fmt.Sprintf("%d", guestUser.ID), 2*time.Hour).Err()
 	}
 
 	if req.ReferralCode != "" {
@@ -363,6 +382,26 @@ func (h *AuthHandler) VerifyAccount(w http.ResponseWriter, r *http.Request) {
 			"message": "Failed to activate account. Please try again.",
 		})
 		return
+	}
+
+	// Merge any guest study history attached to this registration (via header or Redis key).
+	var guestIDToMerge int64
+	if guestUser := resolveOptionalGuestUser(r.Context(), h.DB, r); guestUser != nil && guestUser.ID != user.ID {
+		guestIDToMerge = guestUser.ID
+	} else if h.Redis != nil {
+		if rawGuestID, redisErr := h.Redis.Get(r.Context(), pendingGuestMergeKey(cleanEmail)).Result(); redisErr == nil {
+			guestIDToMerge = parseGuestIDString(rawGuestID)
+		}
+	}
+	if guestIDToMerge > 0 && guestIDToMerge != user.ID {
+		if mergeErr := MergeGuestIntoUser(r.Context(), h.DB, guestIDToMerge, user.ID); mergeErr != nil {
+			log.Printf("[auth] Failed to merge guest %d into verified user %d: %v", guestIDToMerge, user.ID, mergeErr)
+		} else {
+			if h.Redis != nil {
+				_ = h.Redis.Del(r.Context(), pendingGuestMergeKey(cleanEmail)).Err()
+			}
+			_ = h.DB.GetContext(r.Context(), &user, "SELECT * FROM users WHERE id = $1 LIMIT 1", user.ID)
+		}
 	}
 
 	emailService := services.NewEmailService()

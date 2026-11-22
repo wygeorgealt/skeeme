@@ -1,37 +1,69 @@
-import React, { useCallback, useState } from 'react';
-import { View, Alert } from 'react-native';
-import { FlashcardEditor } from '@/components/flashcards/FlashcardEditor';
-import { createDeckFromTopic, createDeckFromExtraction } from '@/lib/flashcardsService';
-import * as DocumentPicker from 'expo-document-picker';
-import { api } from '@/lib/api';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { router, useLocalSearchParams } from 'expo-router';
+import { ArrowLeft } from 'lucide-react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import {
+    FlashcardEditor,
+    type FlashcardGeneratePayload,
+} from '@/components/flashcards/FlashcardEditor';
+import { createDeckFromTopic, createDeckFromExtraction } from '@/lib/flashcardsService';
+import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
-
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { Colors } from '@/constants/theme';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
+import { Text } from '@/components/ui/Text';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 
 export default function GenerateFlashcardScreen() {
-    const params = useLocalSearchParams<{ topic?: string }>();
+    const insets = useSafeAreaInsets();
+    const params = useLocalSearchParams<{ topic?: string; fromNote?: string }>();
     const user = useAuthStore((s) => s.user);
-    const [loading, setLoading] = useState(false);
-    const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const [prefilledTopic, setPrefilledTopic] = useState<string | undefined>(params.topic);
+    const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(
+        null,
+    );
     const [extractionId, setExtractionId] = useState<string | null>(null);
     const [isExtracting, setIsExtracting] = useState(false);
 
-    const scheme = useColorScheme();
-    const isDark = scheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
+    const noteContentRef = useRef<string | null>(null);
+    const noteExtractionIdRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (params.fromNote !== 'true') return;
+        const payload = useGuestWalkthroughStore
+            .getState()
+            .consumePendingTransform('flashcards');
+        if (!payload) return;
+        setPrefilledTopic(payload.title?.trim() || 'My Study Note');
+        noteContentRef.current = payload.content || null;
+        noteExtractionIdRef.current = payload.extractionId || null;
+    }, [params.fromNote]);
+
+    const nextRouteRef = useRef<{
+        pathname: string;
+        params: Record<string, string>;
+    } | null>(null);
+
+    const handleGoBack = useCallback(() => {
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(drawer)/(tabs)' as any);
+        }
+    }, []);
 
     const onPickFile = useCallback(async () => {
         try {
-            const r = await DocumentPicker.getDocumentAsync({ 
+            const r = await DocumentPicker.getDocumentAsync({
                 type: [
-                    'application/pdf', 
-                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 
-                    'text/plain', 
-                    'text/markdown'
-                ] 
+                    'application/pdf',
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    'text/plain',
+                    'text/markdown',
+                ],
             });
 
             if (!r.canceled && r.assets && r.assets[0]) {
@@ -54,7 +86,7 @@ export default function GenerateFlashcardScreen() {
                     } as any);
                     fd.append('type', 'flashcard');
 
-                    const res = await api.post('files/extract', fd, { 
+                    const res = await api.post('files/extract', fd, {
                         headers: { 'Content-Type': 'multipart/form-data' },
                         skipGlobalError: true,
                     } as any);
@@ -67,7 +99,10 @@ export default function GenerateFlashcardScreen() {
                         setSelectedFile(null);
                     }
                 } catch (e: any) {
-                    Alert.alert('Extraction Failed', e?.response?.data?.message || 'Could not extract text from document.');
+                    Alert.alert(
+                        'Extraction Failed',
+                        e?.response?.data?.message || 'Could not extract text from document.',
+                    );
                     setSelectedFile(null);
                 } finally {
                     setIsExtracting(false);
@@ -85,91 +120,143 @@ export default function GenerateFlashcardScreen() {
         setIsExtracting(false);
     }, []);
 
-    const onGenerate = useCallback(async ({ 
-        topic, 
-        count, 
-        mode 
-    }: { 
-        topic?: string; 
-        count: number; 
-        contentFocus: string[]; 
-        mode: 'topic' | 'file';
-    }) => {
-        try {
-            setLoading(true);
+    const onGenerate = useCallback(
+        async ({ topic, count, mode }: FlashcardGeneratePayload) => {
+            nextRouteRef.current = null;
 
             if (mode === 'topic') {
                 if (!topic || !topic.trim()) {
-                    Alert.alert('Required', 'Please enter a topic.');
-                    return;
+                    throw new Error('Please enter a study topic first.');
                 }
+                const cleanTopic = topic.trim();
+                const deck = await createDeckFromTopic(cleanTopic, count);
+                if (!deck?.id) {
+                    throw new Error('Could not create a flashcard deck for this topic.');
+                }
+                if (noteContentRef.current) {
+                    useGuestWalkthroughStore
+                        .getState()
+                        .setFlashcardNoteContent(String(deck.id), noteContentRef.current);
+                    noteContentRef.current = null;
+                }
+                const nextParams: Record<string, string> = {
+                    id: String(deck.id),
+                    autoStart: 'true',
+                    topic: cleanTopic,
+                    card_count: String(count || 15),
+                };
+                if (noteExtractionIdRef.current) {
+                    nextParams.extraction_id = noteExtractionIdRef.current;
+                    noteExtractionIdRef.current = null;
+                }
+                nextRouteRef.current = {
+                    pathname: '/(drawer)/flashcards/[id]',
+                    params: nextParams,
+                };
             } else {
                 if (!selectedFile) {
-                    Alert.alert('Required', 'Please select a document.');
-                    return;
+                    throw new Error('Please select a document to build your flashcards.');
                 }
                 if (isExtracting) {
-                    Alert.alert('Processing', 'Please wait for document extraction to finish.');
-                    return;
+                    throw new Error('Please wait for document extraction to finish.');
                 }
                 if (!extractionId) {
-                    Alert.alert('Required', 'Could not read document text. Please upload again.');
-                    return;
+                    throw new Error('Could not read document text. Please upload again.');
                 }
+                const deckTitle =
+                    selectedFile?.name?.replace(/\.[^/.]+$/, '') || 'Document Flashcards';
+                const deck = await createDeckFromExtraction(extractionId, deckTitle);
+                if (!deck?.id) {
+                    throw new Error('Could not create a flashcard deck from this document.');
+                }
+                nextRouteRef.current = {
+                    pathname: '/(drawer)/flashcards/[id]',
+                    params: {
+                        id: String(deck.id),
+                        autoStart: 'true',
+                        topic: deckTitle,
+                        card_count: String(count || 15),
+                        extraction_id: extractionId,
+                    },
+                };
             }
+        },
+        [selectedFile, extractionId, isExtracting],
+    );
 
-            if (mode === 'file') {
-                const deckTitle = selectedFile?.name?.replace(/\.[^/.]+$/, '') || 'Document Flashcards';
-                const deck = await createDeckFromExtraction(extractionId!, deckTitle);
-                if (deck?.id) {
-                    router.replace({
-                        pathname: '/(drawer)/flashcards/[id]',
-                        params: {
-                            id: String(deck.id),
-                            autoStart: 'true',
-                            topic: deckTitle,
-                            card_count: String(count || 15),
-                            extraction_id: extractionId!,
-                        },
-                    } as any);
-                } else {
-                    Alert.alert('Error', 'Could not create deck from document');
-                }
-            } else {
-                const deck = await createDeckFromTopic(topic!.trim(), count);
-                if (deck?.id) {
-                    router.replace({
-                        pathname: '/(drawer)/flashcards/[id]',
-                        params: {
-                            id: String(deck.id),
-                            autoStart: 'true',
-                            topic: topic!.trim(),
-                            card_count: String(count || 15),
-                        },
-                    } as any);
-                } else {
-                    Alert.alert('Error', 'Could not create deck');
-                }
-            }
-        } catch (err: any) {
-            Alert.alert('Error', err?.response?.data?.message || 'Failed to create deck');
-        } finally {
-            setLoading(false);
+    const handleGenerateSuccess = useCallback(() => {
+        if (nextRouteRef.current) {
+            router.replace(nextRouteRef.current as any);
         }
-    }, [selectedFile, extractionId, isExtracting]);
+    }, []);
 
     return (
-        <View style={{ flex: 1, backgroundColor: C.background }}> 
-            <ScreenHeader title="Create Flashcards" onBack={() => router.back()} />
-            <FlashcardEditor 
-                onGenerate={onGenerate} 
-                onPickFile={onPickFile} 
+        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+            <StatusBar style="dark" />
+
+            {/* Top Header */}
+            <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    onPress={handleGoBack}
+                    style={styles.backButton}
+                >
+                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                </TouchableOpacity>
+                <Text style={styles.headerTitle}>Create flashcards</Text>
+            </View>
+
+            <FlashcardEditor
+                onGenerate={onGenerate}
+                onGenerateSuccess={handleGenerateSuccess}
+                onPickFile={onPickFile}
                 selectedFile={selectedFile}
                 isExtracting={isExtracting}
                 onClearFile={onClearFile}
-                initialTopic={params.topic} 
-                maxCount={user?.plan_name && user.plan_name !== 'free' ? 30 : 10}
+                initialTopic={prefilledTopic || params.topic}
+                maxCount={
+                    !isGuest &&
+                    user?.plan_name &&
+                    user.plan_name !== 'free' &&
+                    user.plan_name !== 'guest'
+                        ? 30
+                        : 10
+                }
             />
         </View>
     );
 }
+
+const styles = StyleSheet.create({
+    root: {
+        flex: 1,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingBottom: 14,
+        gap: 14,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    headerTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 22,
+        lineHeight: 27,
+        letterSpacing: -0.4,
+        color: DASHBOARD_THEME.ink,
+    },
+});

@@ -31,6 +31,22 @@ func TestApplyRunsUnappliedMigrationsAndExcludesReferenceSchema(t *testing.T) {
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO skeeme_schema_migrations (migration_id) VALUES ($1)")).
 		WithArgs("002_daily_ai_usage.sql").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
+		WithArgs("003_daily_brightness.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectExec(`(?s)CREATE TABLE IF NOT EXISTS daily_brightness_completions`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO skeeme_schema_migrations (migration_id) VALUES ($1)")).
+		WithArgs("003_daily_brightness.sql").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
+		WithArgs("004_guest_accounts.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectExec(`(?s)ALTER TABLE users`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO skeeme_schema_migrations (migration_id) VALUES ($1)")).
+		WithArgs("004_guest_accounts.sql").
+		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
 	if err := Apply(context.Background(), database); err != nil {
@@ -57,6 +73,12 @@ func TestApplySkipsRecordedMigrations(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
 		WithArgs("002_daily_ai_usage.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
+		WithArgs("003_daily_brightness.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
+		WithArgs("004_guest_accounts.sql").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectCommit()
 

@@ -30,6 +30,21 @@ const bundledClips: Record<MascotAnimation, Asset> = {
   'name-wave': Asset.fromModule(
     require('../assets/mascot/name-wave-android.mp4'),
   ),
+  error: Asset.fromModule(
+    require('../assets/mascot/error-android.mp4'),
+  ),
+  success: Asset.fromModule(
+    require('../assets/mascot/profile-ready-android.mp4'),
+  ),
+  celebrates: Asset.fromModule(
+    require('../assets/mascot/celebrates-android.mp4'),
+  ),
+  encourages: Asset.fromModule(
+    require('../assets/mascot/encourages-android.mp4'),
+  ),
+  reading: Asset.fromModule(
+    require('../assets/mascot/quietly-writes-looks-android.mp4'),
+  ),
 };
 
 const cachedClips: Partial<Record<MascotAnimation, ClipFiles>> = {};
@@ -68,4 +83,17 @@ export function loadMascotClip(
 
   loadingClips[animation] = nextClip;
   return nextClip;
+}
+
+// Pre-warm frequently used bundled clips so getCachedMascotClip() resolves synchronously on mount.
+for (const key of [
+  'peacefully-opens',
+  'enthusiastic-scribbles',
+  'reading',
+  'celebrates',
+  'encourages',
+  'error',
+  'quietly-writes-looks',
+] as const) {
+  loadMascotClip(key).catch(() => undefined);
 }

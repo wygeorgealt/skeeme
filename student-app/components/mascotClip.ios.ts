@@ -30,6 +30,21 @@ const bundledClips: Record<MascotAnimation, Asset> = {
   'name-wave': Asset.fromModule(
     require('../assets/mascot/name-wave-ios.mov'),
   ),
+  error: Asset.fromModule(
+    require('../assets/mascot/error-ios.mov'),
+  ),
+  success: Asset.fromModule(
+    require('../assets/mascot/profile-ready-ios.mov'),
+  ),
+  celebrates: Asset.fromModule(
+    require('../assets/mascot/celebrates-ios.mov'),
+  ),
+  encourages: Asset.fromModule(
+    require('../assets/mascot/encourages-ios.mov'),
+  ),
+  reading: Asset.fromModule(
+    require('../assets/mascot/study-glow/aeb14f73-38b9-4d2c-93b4-0ab021274dc4-ios.mov'),
+  ),
 };
 
 const cachedClips: Partial<Record<MascotAnimation, ClipFiles>> = {};
@@ -66,4 +81,17 @@ export function loadMascotClip(
 
   loadingClips[animation] = nextClip;
   return nextClip;
+}
+
+// Pre-warm frequently used bundled clips so getCachedMascotClip() resolves synchronously on mount.
+for (const key of [
+  'peacefully-opens',
+  'enthusiastic-scribbles',
+  'reading',
+  'celebrates',
+  'encourages',
+  'error',
+  'quietly-writes-looks',
+] as const) {
+  loadMascotClip(key).catch(() => undefined);
 }

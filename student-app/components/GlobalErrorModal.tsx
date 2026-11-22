@@ -1,18 +1,24 @@
-import { Text } from '@/components/ui/Text';
-import React from 'react';
-import { View, TouchableOpacity, useColorScheme, Platform, StyleSheet, Dimensions, Modal, Pressable } from 'react-native';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
-import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
+import React, { useState } from 'react';
+import {
+    ActivityIndicator,
+    Modal,
+    Pressable,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 import { BlurView } from 'expo-blur';
-import Animated, { 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
     FadeIn,
     FadeOut,
     SlideInDown,
-    SlideOutDown
+    SlideOutDown,
 } from 'react-native-reanimated';
-
-const { width } = Dimensions.get('window');
-const ERROR_ICON = require('../assets/3dicons/warning-3d icon.png');
+import { AnimatedMascot } from '@/components/AnimatedMascot';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { Text } from '@/components/ui/Text';
+import { haptics } from '@/lib/haptics';
 
 interface GlobalErrorModalProps {
     visible: boolean;
@@ -22,19 +28,22 @@ interface GlobalErrorModalProps {
     retrying?: boolean;
 }
 
-export default function GlobalErrorModal({ visible, error, onDismiss, onRetry, retrying = false }: GlobalErrorModalProps) {
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
-
-    const badgeColor = '#FF3B30';
-    const badgeBg = isDark ? 'rgba(255, 59, 48, 0.16)' : 'rgba(255, 59, 48, 0.1)';
-    const iconBoxBg = isDark ? 'rgba(255, 59, 48, 0.15)' : 'rgba(255, 59, 48, 0.08)';
+export default function GlobalErrorModal({
+    visible,
+    error,
+    onDismiss,
+    onRetry,
+    retrying = false,
+}: GlobalErrorModalProps) {
+    const insets = useSafeAreaInsets();
+    const [ctaPressed, setCtaPressed] = useState(false);
 
     return (
         <Modal
             transparent
             visible={visible}
             animationType="none"
+            statusBarTranslucent
             onRequestClose={onDismiss}
         >
             <View style={styles.container}>
@@ -45,74 +54,87 @@ export default function GlobalErrorModal({ visible, error, onDismiss, onRetry, r
                     style={StyleSheet.absoluteFill}
                 >
                     <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss}>
-                        <BlurView 
-                            intensity={25} 
-                            style={StyleSheet.absoluteFill} 
-                            tint={isDark ? 'dark' : 'light'} 
+                        <BlurView
+                            intensity={30}
+                            style={StyleSheet.absoluteFill}
+                            tint="light"
                         />
-                        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]} />
+                        <View style={styles.backdropScrim} />
                     </Pressable>
                 </Animated.View>
 
-                {/* The Actual Bottom Sheet */}
+                {/* Bottom Sheet */}
                 <Animated.View
-                    entering={SlideInDown.springify().damping(20).stiffness(150)}
+                    entering={SlideInDown.springify().damping(20).stiffness(160)}
                     exiting={SlideOutDown.duration(180)}
                     style={[
                         styles.sheet,
-                        { backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF' }
+                        { paddingBottom: Math.max(insets.bottom, 20) + 12 },
                     ]}
                 >
-                    <View style={[styles.handle, { backgroundColor: isDark ? '#3A3A3C' : '#E5E5EA' }]} />
+                    <View style={styles.handle} />
 
                     <View style={styles.content}>
-                        <View style={[styles.iconBox, { backgroundColor: iconBoxBg }]}>
-                            <AnimatedIcon
-                                source={ERROR_ICON}
-                                size={52}
-                                animationType="wobble"
+                        <View style={styles.mascotWrap}>
+                            <AnimatedMascot
+                                size={188}
+                                animation="error"
+                                stopAfterMs={4800}
+                                playbackKey={visible ? 'err-open' : 'err-closed'}
                             />
                         </View>
 
-                        <View style={[styles.statusPill, { backgroundColor: badgeBg }]}>
-                            <View style={[styles.statusDot, { backgroundColor: badgeColor }]} />
-                            <Text style={[styles.statusPillText, { color: badgeColor }]}>
-                                SERVICE STATUS
-                            </Text>
-                        </View>
+                        <Text style={styles.title}>Skeemy lost the spark</Text>
 
-                        <Text style={[styles.title, { color: isDark ? '#FFFFFF' : '#000000' }]}>
-                            Skeeme is unavailable
-                        </Text>
-                        
-                        <Text style={[styles.message, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
-                            {error || 'Skeeme is having trouble connecting to the servers. Please check your connection and try again.'}
+                        <Text style={styles.message}>
+                            {error ||
+                                'We had trouble connecting to the study server. Check your connection and try again.'}
                         </Text>
 
                         <View style={styles.actions}>
-                            <AnimatedButton
-                                title={onRetry ? (retrying ? 'Checking connection…' : 'Try Again') : 'Got it'}
-                                onPress={onRetry || onDismiss}
-                                loading={retrying}
-                                loadingText="Checking connection…"
-                                type="capsule"
-                                backgroundColor="#007AFF"
-                                shadowColor="#0066D6"
-                                fullWidth
-                            />
+                            <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={onRetry ? 'Try Again' : 'Got it'}
+                                disabled={retrying}
+                                onPressIn={() => setCtaPressed(true)}
+                                onPressOut={() => setCtaPressed(false)}
+                                onPress={() => {
+                                    void haptics.selectionAsync();
+                                    (onRetry || onDismiss)();
+                                }}
+                                style={styles.ctaWrap}
+                            >
+                                <View style={styles.capsuleBase}>
+                                    <View
+                                        style={[
+                                            styles.capsuleFace,
+                                            ctaPressed && styles.capsuleFacePressed,
+                                        ]}
+                                    >
+                                        {retrying ? (
+                                            <ActivityIndicator
+                                                size="small"
+                                                color={DASHBOARD_THEME.ink}
+                                            />
+                                        ) : (
+                                            <Text style={styles.capsuleLabel}>
+                                                {onRetry ? 'Try Again' : 'Got it'}
+                                            </Text>
+                                        )}
+                                    </View>
+                                </View>
+                            </Pressable>
 
                             {onRetry ? (
                                 <TouchableOpacity
-                                    onPress={onDismiss}
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        onDismiss();
+                                    }}
                                     activeOpacity={0.75}
-                                    style={[
-                                        styles.secondaryBtn,
-                                        { backgroundColor: isDark ? '#2C2C2E' : '#F1F5F9' }
-                                    ]}
+                                    style={styles.secondaryBtn}
                                 >
-                                    <Text style={[styles.secondaryBtnText, { color: isDark ? '#E2E8F0' : '#334155' }]}>
-                                        Dismiss
-                                    </Text>
+                                    <Text style={styles.secondaryBtnText}>Dismiss</Text>
                                 </TouchableOpacity>
                             ) : null}
                         </View>
@@ -128,79 +150,103 @@ const styles = StyleSheet.create({
         flex: 1,
         justifyContent: 'flex-end',
     },
+    backdropScrim: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: 'rgba(16, 27, 84, 0.24)',
+    },
     sheet: {
-        width: width,
-        borderTopLeftRadius: 36,
-        borderTopRightRadius: 36,
-        paddingTop: 14,
-        paddingBottom: Platform.OS === 'ios' ? 42 : 30,
+        width: '100%',
+        backgroundColor: DASHBOARD_THEME.card,
+        borderTopLeftRadius: DASHBOARD_THEME.radii.sheet,
+        borderTopRightRadius: DASHBOARD_THEME.radii.sheet,
+        borderCurve: 'continuous',
+        paddingTop: 12,
+        ...DASHBOARD_THEME.cardShadowHover,
     },
     handle: {
         width: 40,
-        height: 5,
-        borderRadius: 2.5,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: DASHBOARD_THEME.border,
         alignSelf: 'center',
-        marginBottom: 22,
+        marginBottom: 10,
     },
     content: {
         paddingHorizontal: 24,
         alignItems: 'center',
     },
-    iconBox: {
-        width: 76,
-        height: 76,
-        borderRadius: 38,
+    mascotWrap: {
         alignItems: 'center',
         justifyContent: 'center',
-        marginBottom: 14,
-    },
-    statusPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 5,
-        borderRadius: 999,
-        marginBottom: 12,
-        gap: 6,
-    },
-    statusDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-    },
-    statusPillText: {
-        fontSize: 11,
-        fontWeight: '800',
-        letterSpacing: 0.6,
+        marginBottom: 4,
     },
     title: {
-        fontSize: 24,
-        fontWeight: '900',
+        fontFamily: 'Allo-Black',
+        fontSize: 23,
+        lineHeight: 28,
+        letterSpacing: -0.4,
+        color: DASHBOARD_THEME.ink,
         textAlign: 'center',
-        marginBottom: 10,
-        letterSpacing: -0.5,
+        marginBottom: 8,
     },
     message: {
-        fontSize: 15.5,
-        fontWeight: '500',
+        fontFamily: 'Allo-Medium',
+        fontSize: 15,
+        lineHeight: 21,
+        color: DASHBOARD_THEME.textSecondary,
         textAlign: 'center',
-        lineHeight: 22,
-        marginBottom: 28,
-        paddingHorizontal: 8,
+        marginBottom: 24,
+        paddingHorizontal: 6,
     },
     actions: {
         width: '100%',
-        gap: 6,
+        gap: 10,
+    },
+    ctaWrap: {
+        width: '100%',
+    },
+    capsuleBase: {
+        backgroundColor: '#0755B5',
+        borderRadius: 28,
+        borderCurve: 'continuous',
+        paddingBottom: 4,
+        shadowColor: '#101B54',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.16,
+        shadowRadius: 10,
+        elevation: 5,
+    },
+    capsuleFace: {
+        height: 52,
+        borderRadius: 26,
+        borderCurve: 'continuous',
+        backgroundColor: '#FFD500',
+        borderWidth: 2,
+        borderColor: '#0755B5',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    capsuleFacePressed: {
+        transform: [{ translateY: 3 }],
+    },
+    capsuleLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 16,
+        color: DASHBOARD_THEME.ink,
     },
     secondaryBtn: {
         width: '100%',
-        height: 52,
-        borderRadius: 999,
+        minHeight: 44,
         alignItems: 'center',
         justifyContent: 'center',
     },
     secondaryBtnText: {
-        fontSize: 16,
-        fontWeight: '700',
+        fontFamily: 'Allo-Bold',
+        fontSize: 14.5,
+        color: DASHBOARD_THEME.textSecondary,
     },
 });

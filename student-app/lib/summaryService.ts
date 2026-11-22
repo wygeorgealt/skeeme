@@ -70,15 +70,22 @@ function parseSummaryJson(raw: string): any {
 export function generateAiSummary(
     topic: string,
     extractionId?: string | null,
-    onStatus?: (status: string) => void
+    onStatus?: (status: string) => void,
+    onDailyActivity?: (activity: unknown) => void,
+    content?: string | null,
 ): Promise<AiSummary> {
     const cleanTopic = topic.trim();
 
     return new Promise<AiSummary>((resolve, reject) => {
         streamSummaryGenerate(
-            { topic: cleanTopic, extraction_id: extractionId || null },
+            {
+                topic: cleanTopic,
+                extraction_id: extractionId || null,
+                content: content || undefined,
+            },
             {
                 onStatus,
+                onDailyActivity,
                 onComplete: async (fullText) => {
                     try {
                         const parsed = parseSummaryJson(fullText);

@@ -1,50 +1,67 @@
-import { useState, useCallback } from 'react';
-import { View, TouchableOpacity, KeyboardAvoidingView, Platform, StyleSheet, ScrollView, Alert, Image } from 'react-native';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import Animated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
-import { LoadingSpinner } from '@/components/LoadingSpinner';
-import { useRouter, useFocusEffect } from 'expo-router';
-import { StatusBar } from 'expo-status-bar'
-import * as ImagePicker from 'expo-image-picker';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
-import { useAuthStore } from '@/store/authStore';
-import { api } from '@/lib/api';
+import React, { useRef, useState, type ComponentType } from 'react';
+import {
+    Alert,
+    Image,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    type TextInput as RNTextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Spacing, Radius } from '@/constants/theme';
-import AltArrowLeft from '@/assets/icons/pikaicons/arrow-left.svg';
-import CloseCircle from '@/assets/icons/pikaicons/multiple-cross-cancel-circle.svg';
-import Gallery from '@/assets/icons/pikaicons/photo-image-default.svg';
-import Letter from '@/assets/icons/pikaicons/envelope-default.svg';
-
-
+import * as ImagePicker from 'expo-image-picker';
+import { ArrowLeft } from 'lucide-react-native';
+import BugIcon from '@/assets/icons/streamline-stickies-duo/Bug--Streamline-Stickies.svg';
+import MoneyCoinIcon from '@/assets/icons/streamline-stickies-duo/Money-Coin-2--Streamline-Stickies.svg';
+import MailIcon from '@/assets/icons/streamline-stickies-duo/Mail--Streamline-Stickies.svg';
+import PictureIcon from '@/assets/icons/streamline-stickies-duo/Picture--Streamline-Stickies.svg';
+import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
+import { FloatingSaveCapsule } from '@/components/dashboard/FloatingSaveCapsule';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
-import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
-import { GlassSurface } from '@/components/liquid-glass/GlassSurface';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { TextInput } from '@/components/ui/TextInput';
+import { api } from '@/lib/api';
+import { haptics } from '@/lib/haptics';
+
+type SupportCategory = 'bug' | 'billing' | 'feedback';
+
+const SUPPORT_TOPICS: Array<{
+    id: SupportCategory;
+    label: string;
+    icon: ComponentType<{ width?: number; height?: number }>;
+}> = [
+    { id: 'bug', label: 'Bug', icon: BugIcon },
+    { id: 'billing', label: 'Billing', icon: MoneyCoinIcon },
+    { id: 'feedback', label: 'Feedback', icon: MailIcon },
+];
 
 export default function SupportScreen() {
     const router = useRouter();
-
-    const [animKey, setAnimKey] = useState(0);
-
-    useFocusEffect(
-        useCallback(() => {
-            setAnimKey(prev => prev + 1);
-        }, [])
-    );
-
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
-    const { user } = useAuthStore();
     const insets = useSafeAreaInsets();
+    const inputRef = useRef<React.ComponentRef<typeof RNTextInput>>(null);
 
+    const [category, setCategory] = useState<SupportCategory>('bug');
     const [message, setMessage] = useState('');
     const [screenshot, setScreenshot] = useState<string | null>(null);
-    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    const hasMessage = message.trim().length > 0;
+
+    const handleGoBack = () => {
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(drawer)/settings' as any);
+        }
+    };
 
     const pickImage = async () => {
+        void haptics.selectionAsync();
         const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
             allowsEditing: true,
@@ -57,192 +74,391 @@ export default function SupportScreen() {
     };
 
     const removeScreenshot = () => {
+        void haptics.selectionAsync();
         setScreenshot(null);
     };
 
-    const handleSubmit = async () => {
-        if (!message.trim()) {
-            return Alert.alert('Required', 'Please describe what happened so we can help.');
+    const handleSubmit = async (): Promise<void> => {
+        const trimmed = message.trim();
+        if (!trimmed) {
+            Alert.alert('Required', 'Please describe what happened so we can help.');
+            return;
         }
 
-        if (message.length < 10) {
-            return Alert.alert('Too short', 'Please provide a bit more detail (at least 10 characters).');
+        if (trimmed.length < 10) {
+            Alert.alert(
+                'Add a little more detail',
+                'Please write at least 10 characters so our team can assist you.',
+            );
+            return;
         }
 
-        setIsSubmitting(true);
-        try {
-            const formData = new FormData();
-            formData.append('message', message.trim());
+        Keyboard.dismiss();
 
-            if (screenshot) {
-                const filename = screenshot.split('/').pop() || 'screenshot.jpg';
-                const match = /\.(\w+)$/.exec(filename);
-                const type = match ? `image/${match[1]}` : 'image/jpeg';
+        const topicLabel =
+            SUPPORT_TOPICS.find((t) => t.id === category)?.label ?? 'Support';
+        const formData = new FormData();
+        formData.append('message', `[${topicLabel}] ${trimmed}`);
 
-                formData.append('screenshot', {
-                    uri: screenshot,
-                    name: filename,
-                    type,
-                } as any);
-            }
+        if (screenshot) {
+            const filename = screenshot.split('/').pop() || 'screenshot.jpg';
+            const match = /\.(\w+)$/.exec(filename);
+            const type = match ? `image/${match[1]}` : 'image/jpeg';
 
-            await api.post('support/contact', formData, {
-                headers: {
-                    'Content-Type': 'multipart/form-data',
-                },
-            });
-
-            Alert.alert('Message Sent', 'Our support team will get back to you shortly.', [
-                { text: 'Okay', onPress: () => (router.canGoBack() ? router.back() : router.replace('/(drawer)/(tabs)' as any)) }
-            ]);
-        } catch (error: any) {
-            const msg = error.response?.data?.message || 'Something went wrong. Please try again.';
-            Alert.alert('Send Failed', msg);
-        } finally {
-            setIsSubmitting(false);
+            formData.append('screenshot', {
+                uri: screenshot,
+                name: filename,
+                type,
+            } as any);
         }
+
+        await api.post('support/contact', formData, {
+            headers: {
+                'Content-Type': 'multipart/form-data',
+            },
+        });
+    };
+
+    const handleSendSuccess = () => {
+        setMessage('');
+        setScreenshot(null);
+        handleGoBack();
     };
 
     return (
-        <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={{ flex: 1, backgroundColor: C.background }}
-        >
-            <StatusBar style={isDark ? 'light' : 'dark'} />
+        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+            <StatusBar style="dark" />
 
-            <ScreenHeader 
-                title="Support" 
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/(drawer)/settings' as any))}
-            />
+            {/* Top Header matching Settings & Notes */}
+            <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    onPress={handleGoBack}
+                    style={styles.backButton}
+                >
+                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                </TouchableOpacity>
+                <Text style={styles.headerTitle}>Support</Text>
+            </View>
 
-            <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 110 }}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={styles.flex1}
             >
-                <Animated.View key={`hero-${animKey}`} entering={FadeInDown.delay(80).duration(400)} style={{ marginBottom: 16 }}>
-                    <Text style={[s.heroTitle, { color: C.text, marginBottom: 0 }]}>
-                        How can we help?
-                    </Text>
-                </Animated.View>
+                <ScrollView
+                    style={styles.flex1}
+                    contentContainerStyle={[
+                        styles.scrollContent,
+                        { paddingBottom: Math.max(insets.bottom, 24) + 110 },
+                    ]}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                >
+                    {/* 3-Column Tactile Topic Tiles */}
+                    <Text style={styles.sectionHeader}>TOPIC</Text>
+                    <View style={styles.topicRow}>
+                        {SUPPORT_TOPICS.map(({ id, label, icon: TopicIcon }) => {
+                            const isSelected = category === id;
+                            return (
+                                <Pressable
+                                    key={id}
+                                    accessibilityRole="radio"
+                                    accessibilityState={{ checked: isSelected }}
+                                    accessibilityLabel={label}
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        setCategory(id);
+                                    }}
+                                    style={[
+                                        styles.topicTile,
+                                        isSelected && styles.topicTileSelected,
+                                    ]}
+                                >
+                                    <View style={styles.topicTopRow}>
+                                        <TopicIcon width={26} height={26} />
+                                        <View
+                                            style={[
+                                                styles.radioOuter,
+                                                isSelected && styles.radioOuterSelected,
+                                            ]}
+                                        >
+                                            {isSelected ? (
+                                                <View style={styles.radioInner} />
+                                            ) : null}
+                                        </View>
+                                    </View>
+                                    <Text
+                                        style={[
+                                            styles.topicLabel,
+                                            isSelected && styles.topicLabelSelected,
+                                        ]}
+                                    >
+                                        {label}
+                                    </Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
 
-                <Animated.View key={`card-${animKey}`} entering={FadeInDown.delay(160).duration(400)}>
-                    <GlassSurface padding={20} intensity={30} style={s.card}>
-                    <TextInput
-                        style={[
-                            s.textArea,
-                            { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC', borderColor: C.separator, color: C.text }
-                        ]}
-                        placeholder="Describe your issue or feedback..."
-                        placeholderTextColor={isDark ? '#4b5563' : '#94a3b8'}
-                        multiline
-                        textAlignVertical="top"
-                        value={message}
-                        onChangeText={setMessage}
-                    />
+                    {/* Direct Writing Surface Card */}
+                    <Text style={styles.sectionHeader}>MESSAGE</Text>
+                    <Pressable
+                        onPress={() => inputRef.current?.focus()}
+                        style={styles.messageCard}
+                    >
+                        <TextInput
+                            ref={inputRef}
+                            value={message}
+                            onChangeText={setMessage}
+                            placeholder="Tell us what happened or what we can improve..."
+                            placeholderTextColor={DASHBOARD_THEME.textMuted}
+                            multiline
+                            textAlignVertical="top"
+                            style={styles.messageInput}
+                        />
+                    </Pressable>
 
                     {/* Screenshot Attachment */}
-                    <Text style={[s.inputLabel, { color: C.textSecondary }]}>Screenshot (optional)</Text>
+                    <Text style={styles.sectionHeader}>ATTACHMENT</Text>
                     {screenshot ? (
-                        <View style={s.screenshotPreview}>
-                            <Image source={{ uri: screenshot }} style={s.screenshotImage} resizeMode="cover" />
+                        <View style={styles.screenshotCard}>
+                            <Image
+                                source={{ uri: screenshot }}
+                                style={styles.screenshotImage}
+                                resizeMode="cover"
+                            />
                             <TouchableOpacity
+                                activeOpacity={0.82}
+                                accessibilityRole="button"
+                                accessibilityLabel="Remove screenshot"
                                 onPress={removeScreenshot}
-                                activeOpacity={0.7}
-                                style={s.removeScreenshotBtn}
+                                style={styles.removeScreenshotBtn}
                             >
-                                <CloseCircle width={24} height={24} color="#ef4444" />
+                                <CancelIcon width={22} height={22} />
                             </TouchableOpacity>
                         </View>
                     ) : (
-                        <TouchableOpacity
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Add screenshot"
                             onPress={pickImage}
-                            activeOpacity={0.7}
-                            style={[
-                                s.attachBtn,
-                                { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC', borderColor: C.separator }
+                            style={({ pressed }) => [
+                                styles.attachCard,
+                                pressed && styles.attachCardPressed,
                             ]}
                         >
-                            <Gallery width={22} height={22} color={isDark ? '#6b7280' : '#94a3b8'} />
-                            <Text style={[s.attachBtnText, { color: isDark ? '#9ca3af' : '#64748b' }]}>
-                                Add a screenshot
-                            </Text>
-                        </TouchableOpacity>
+                            <View style={styles.attachRow}>
+                                <PictureIcon width={28} height={28} />
+                                <Text style={styles.attachTitle}>Add a screenshot</Text>
+                                <View style={styles.optionalPill}>
+                                    <Text style={styles.optionalPillText}>Optional</Text>
+                                </View>
+                            </View>
+                        </Pressable>
                     )}
+                </ScrollView>
+            </KeyboardAvoidingView>
 
-                    <View style={{ width: '100%', alignItems: 'center', marginTop: 10 }}>
-                        <AnimatedButton
-                            title="Send Message"
-                            onPress={handleSubmit}
-                            loading={isSubmitting}
-                            type="capsule"
-                            backgroundColor="#007AFF"
-                            shadowColor="#0066D6"
-                            fullWidth
-                        />
-                    </View>
-                    </GlassSurface>
-                </Animated.View>
-            </ScrollView>
-        </KeyboardAvoidingView>
+            {/* Appearing 3D Gold/Cobalt Floating Capsule */}
+            <FloatingSaveCapsule
+                visible={hasMessage}
+                label="Send"
+                loadingTitle="Sending to support..."
+                onSave={handleSubmit}
+                onSuccess={handleSendSuccess}
+            />
+        </View>
     );
 }
 
-const s = StyleSheet.create({
-    header: { paddingHorizontal: 16, paddingBottom: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    backBtn: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-    headerTitle: { fontSize: 17, fontWeight: '700' },
-
-    heroTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.5, marginBottom: 8 },
-    heroSubtitle: { fontSize: 16, lineHeight: 22, marginBottom: 32 },
-
-    card: { borderRadius: Radius.lg, padding: 20, borderWidth: StyleSheet.hairlineWidth },
-
-    userInfoBadge: { alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(148,163,184,0.1)' },
-    userInfoText: { color: '#007AFF', fontSize: 15, fontWeight: '600' },
-    userInfoSub: { fontSize: 13, marginTop: 2 },
-
-    inputLabel: { fontSize: 13, fontWeight: '600', marginBottom: 12, marginLeft: 4 },
-    textArea: { height: 160, borderRadius: 16, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16, fontSize: 16, fontWeight: '500', borderWidth: StyleSheet.hairlineWidth, marginBottom: 24 },
-
-    // Screenshot attachment
-    attachBtn: {
+const styles = StyleSheet.create({
+    root: {
+        flex: 1,
+    },
+    flex1: {
+        flex: 1,
+    },
+    header: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 56,
-        borderRadius: 16,
-        borderWidth: 1.5,
-        borderStyle: 'dashed',
-        marginBottom: 24,
+        paddingHorizontal: 20,
+        paddingBottom: 16,
+        gap: 12,
     },
-    attachBtnText: { fontSize: 15, fontWeight: '600' },
-
-    screenshotPreview: {
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    headerTitle: {
+        flex: 1,
+        fontFamily: 'Allo-Bold',
+        fontSize: 23,
+        lineHeight: 28,
+        color: DASHBOARD_THEME.ink,
+        letterSpacing: -0.4,
+    },
+    scrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 4,
+    },
+    sectionHeader: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 12,
+        letterSpacing: 0.6,
+        color: DASHBOARD_THEME.textMuted,
+        marginBottom: 8,
+        marginLeft: 4,
+    },
+    topicRow: {
+        flexDirection: 'row',
+        gap: 10,
+        marginBottom: 22,
+    },
+    topicTile: {
+        flex: 1,
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.tile,
+        borderCurve: 'continuous',
+        padding: 12,
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
+        gap: 10,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    topicTileSelected: {
+        borderColor: DASHBOARD_THEME.primary,
+    },
+    topicTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    radioOuter: {
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.border,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    radioOuterSelected: {
+        borderColor: '#FFC21C',
+        backgroundColor: '#FFE28A',
+    },
+    radioInner: {
+        width: 7,
+        height: 7,
+        borderRadius: 3.5,
+        backgroundColor: DASHBOARD_THEME.ink,
+    },
+    topicLabel: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 13.5,
+        lineHeight: 17,
+        color: DASHBOARD_THEME.textSecondary,
+    },
+    topicLabelSelected: {
+        color: DASHBOARD_THEME.ink,
+    },
+    messageCard: {
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.card,
+        borderCurve: 'continuous',
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
+        paddingHorizontal: 18,
+        paddingVertical: 16,
+        minHeight: 184,
+        marginBottom: 22,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    messageInput: {
+        flex: 1,
+        minHeight: 152,
+        fontFamily: 'Allo-Medium',
+        fontSize: 16,
+        lineHeight: 23,
+        color: DASHBOARD_THEME.ink,
+        paddingTop: 0,
+        paddingBottom: 0,
+        paddingHorizontal: 0,
+    },
+    attachCard: {
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.card,
+        borderCurve: 'continuous',
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    attachCardPressed: {
+        backgroundColor: DASHBOARD_THEME.rowHighlight,
+    },
+    attachRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 16,
+        paddingVertical: 15,
+        gap: 12,
+    },
+    attachTitle: {
+        flex: 1,
+        fontFamily: 'Allo-Bold',
+        fontSize: 15.5,
+        color: DASHBOARD_THEME.ink,
+    },
+    optionalPill: {
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: DASHBOARD_THEME.radii.pill,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.surface,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+    },
+    optionalPillText: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 11.5,
+        color: DASHBOARD_THEME.textSecondary,
+    },
+    screenshotCard: {
         position: 'relative',
-        borderRadius: 16,
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.card,
+        borderCurve: 'continuous',
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
         overflow: 'hidden',
-        marginBottom: 24,
+        ...DASHBOARD_THEME.cardShadow,
     },
     screenshotImage: {
         width: '100%',
-        height: 200,
-        borderRadius: 16,
+        height: 210,
     },
     removeScreenshotBtn: {
         position: 'absolute',
-        top: 8,
-        right: 8,
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        top: 12,
+        right: 12,
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
         alignItems: 'center',
         justifyContent: 'center',
+        ...DASHBOARD_THEME.cardShadow,
     },
-
-    submitBtn: { height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
-    submitBtnText: { fontWeight: '700', fontSize: 16, color: '#fff' },
 });

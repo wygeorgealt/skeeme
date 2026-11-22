@@ -112,12 +112,27 @@ func (h *AIHandler) getIdempotencyKey(r *http.Request) string {
 }
 
 func (h *AIHandler) reserveDailyUsage(w http.ResponseWriter, r *http.Request, userID int64, tier, requestID string, feature dailyusage.Feature) (dailyusage.Reservation, bool) {
+	if user := middleware.GetUser(r.Context()); user != nil && user.IsGuest {
+		tier = "guest"
+	}
 	reservation, err := dailyusage.Reserve(r.Context(), h.DB, userID, requestID, feature, tier, time.Now())
 	if err == nil {
 		return reservation, true
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if err == dailyusage.ErrGuestLimitReached {
+		w.WriteHeader(http.StatusTooManyRequests)
+		json.NewEncoder(w).Encode(map[string]any{
+			"error":   "guest_limit_reached",
+			"code":    "guest_limit_reached",
+			"feature": string(feature),
+			"limit":   1,
+			"used":    1,
+			"message": "Create a free account to save your progress and keep generating.",
+		})
+		return dailyusage.Reservation{}, false
+	}
 	if err == dailyusage.ErrDailyLimitReached {
 		w.WriteHeader(http.StatusTooManyRequests)
 		json.NewEncoder(w).Encode(map[string]any{
@@ -336,7 +351,7 @@ func (h *AIHandler) GenerateQuiz(w http.ResponseWriter, r *http.Request) {
 	if req.QuestionCount > 30 {
 		req.QuestionCount = 30
 	}
-	if dailyusage.IsFreeTier(user.SubscriptionTier) {
+	if dailyusage.IsFreeTier(user.SubscriptionTier) || dailyusage.IsGuestTier(user.SubscriptionTier) || user.IsGuest {
 		if req.QuestionCount > 10 {
 			req.QuestionCount = 10
 		}
@@ -344,7 +359,21 @@ func (h *AIHandler) GenerateQuiz(w http.ResponseWriter, r *http.Request) {
 
 	extractedText := h.getExtractedText(r.Context(), user.ID, req.ExtractionID)
 	content := req.Topic
+	if strings.TrimSpace(req.Content) != "" {
+		rawNote := strings.TrimSpace(req.Content)
+		if len(rawNote) > 12000 {
+			rawNote = rawNote[:12000]
+		}
+		if strings.TrimSpace(req.Topic) != "" {
+			content = req.Topic + "\n\n" + rawNote
+		} else {
+			content = rawNote
+		}
+	}
 	if extractedText != "" {
+		if len(extractedText) > 12000 {
+			extractedText = extractedText[:12000]
+		}
 		content = extractedText
 	}
 
@@ -437,7 +466,7 @@ func (h *AIHandler) GenerateFlashcards(w http.ResponseWriter, r *http.Request) {
 	if req.CardCount > 30 {
 		req.CardCount = 30
 	}
-	if dailyusage.IsFreeTier(user.SubscriptionTier) {
+	if dailyusage.IsFreeTier(user.SubscriptionTier) || dailyusage.IsGuestTier(user.SubscriptionTier) || user.IsGuest {
 		if req.CardCount > 10 {
 			req.CardCount = 10
 		}
@@ -445,7 +474,21 @@ func (h *AIHandler) GenerateFlashcards(w http.ResponseWriter, r *http.Request) {
 
 	extractedText := h.getExtractedText(r.Context(), user.ID, req.ExtractionID)
 	content := req.Topic
+	if strings.TrimSpace(req.Content) != "" {
+		rawNote := strings.TrimSpace(req.Content)
+		if len(rawNote) > 12000 {
+			rawNote = rawNote[:12000]
+		}
+		if strings.TrimSpace(req.Topic) != "" {
+			content = req.Topic + "\n\n" + rawNote
+		} else {
+			content = rawNote
+		}
+	}
 	if extractedText != "" {
+		if len(extractedText) > 12000 {
+			extractedText = extractedText[:12000]
+		}
 		content = extractedText
 	}
 

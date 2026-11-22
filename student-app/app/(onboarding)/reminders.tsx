@@ -28,6 +28,7 @@ import {
     scheduleDailyLearningReminder,
 } from '@/lib/notifications';
 import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import type { OnboardingAnswers, ReminderChoice } from '@/types';
 
 const reminderChoiceIds = reminderChoices.map((c) => c.id);
@@ -118,19 +119,48 @@ export default function RemindersScreen() {
             };
             await setNotificationsEnabled(remindersEnabled);
             await setOnboardingData({ ...answers, onboarding_flow_completed: true });
+
             if (user) {
                 await api.post('me/onboarding', {
                     learning_style: answers.explanation_preference,
                     onboarding_data: answers,
                 });
                 const cu = useAuthStore.getState().user;
-                if (cu) updateUser({
-                    ai_preferences: { ...cu.ai_preferences, learning_style: answers.explanation_preference, onboarding_answers: answers },
-                });
+                if (cu) {
+                    await updateUser({
+                        ai_preferences: {
+                            ...cu.ai_preferences,
+                            learning_style: answers.explanation_preference,
+                            onboarding_answers: answers,
+                        },
+                    });
+                }
                 await completeOnboarding();
-                router.replace('/(drawer)/(tabs)'); return;
+                router.replace('/(drawer)/(tabs)');
+                return;
             }
-            router.replace('/(onboarding)/save-study-plan');
+
+            // Progressive sign-up: create a server-backed guest session, save their
+            // personalized preferences, start the guided Notes walkthrough, and enter Home!
+            const { startGuestSession } = useAuthStore.getState();
+            await startGuestSession(cd.first_name);
+            await api.post('me/onboarding', {
+                learning_style: answers.explanation_preference,
+                onboarding_data: answers,
+            });
+            const guestUser = useAuthStore.getState().user;
+            if (guestUser) {
+                await updateUser({
+                    ai_preferences: {
+                        ...guestUser.ai_preferences,
+                        learning_style: answers.explanation_preference,
+                        onboarding_answers: answers,
+                    },
+                });
+            }
+            await completeOnboarding();
+            await useGuestWalkthroughStore.getState().startWalkthrough();
+            router.replace('/(drawer)/(tabs)');
         } catch (error) {
             console.error('[Onboarding] save error', error);
             setErrorMessage('Could not save. Check your connection and try again.');

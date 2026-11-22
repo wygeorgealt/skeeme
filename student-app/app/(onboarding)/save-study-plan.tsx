@@ -38,15 +38,26 @@ type Provider = 'google' | 'apple';
 
 export default function SaveStudyPlanScreen() {
     const router = useRouter();
-    const { devPreview } = useLocalSearchParams<{ devPreview?: string }>();
+    const { devPreview, reason } = useLocalSearchParams<{
+        devPreview?: string;
+        reason?: string;
+    }>();
     const insets = useSafeAreaInsets();
     const { height, width } = useWindowDimensions();
     const {
+        user,
+        isGuest,
         onboardingData,
         login,
     } = useAuthStore();
-    const answers = getCompletedOnboardingAnswers(onboardingData);
+    const answers =
+        getCompletedOnboardingAnswers(onboardingData) ??
+        user?.ai_preferences?.onboarding_answers ??
+        null;
     const isDevPreview = __DEV__ && devPreview === 'true';
+    const isGuestUpgrade = isGuest || Boolean(reason);
+    const isHardLimit = reason === 'limit';
+    const canUpgradeNow = isGuestUpgrade || Boolean(answers);
     const [loadingProvider, setLoadingProvider] = useState<Provider | null>(null);
     const [errorMessage, setErrorMessage] = useState('');
     const contentWidth = Math.max(0, Math.min(width - 48, 480));
@@ -56,19 +67,22 @@ export default function SaveStudyPlanScreen() {
     );
 
     const attachPlanAndContinue = async (result: SocialAuthResult) => {
-        if (!answers) {
+        if (!canUpgradeNow) {
             throw new Error('Your study plan is incomplete. Go back and finish onboarding, then try again.');
         }
 
+        const hadLocalAnswers = Boolean(getCompletedOnboardingAnswers(onboardingData));
         await login(result.user, result.token);
-        try {
-            await saveOnboardingToAccount();
-        } catch (error) {
-            const detail = getSocialAuthErrorMessage(error, 'Please try again.');
-            throw new Error(
-                `Your account is ready, but your study plan could not be saved. ` +
-                `Your answers are still on this device. ${detail}`,
-            );
+        if (hadLocalAnswers) {
+            try {
+                await saveOnboardingToAccount();
+            } catch (error) {
+                const detail = getSocialAuthErrorMessage(error, 'Please try again.');
+                throw new Error(
+                    `Your account is ready, but your study plan could not be saved. ` +
+                    `Your answers are still on this device. ${detail}`,
+                );
+            }
         }
 
         router.replace('/(drawer)/(tabs)');
@@ -76,7 +90,7 @@ export default function SaveStudyPlanScreen() {
 
     const handleNativeSignIn = async (provider: Provider) => {
         if (loadingProvider) return;
-        if (!answers) {
+        if (!canUpgradeNow) {
             setErrorMessage('Your study plan is incomplete. Go back and finish onboarding, then try again.');
             return;
         }
@@ -84,9 +98,12 @@ export default function SaveStudyPlanScreen() {
         setLoadingProvider(provider);
         setErrorMessage('');
         try {
+            const firstName =
+                onboardingData.first_name ??
+                (user?.name && user.name !== 'Student' ? user.name : '');
             const result = provider === 'google'
-                ? await signInWithGoogle(onboardingData.first_name ?? '')
-                : await signInWithApple(onboardingData.first_name ?? '');
+                ? await signInWithGoogle(firstName)
+                : await signInWithApple(firstName);
             if (result) await attachPlanAndContinue(result);
         } catch (error) {
             setErrorMessage(getSocialAuthErrorMessage(error, `${provider} Sign-In failed.`));
@@ -101,17 +118,20 @@ export default function SaveStudyPlanScreen() {
     };
 
     const handleGoogleWebToken = async (accessToken: string) => {
-        if (!answers) {
+        if (!canUpgradeNow) {
             throw new Error('Your study plan is incomplete. Go back and finish onboarding, then try again.');
         }
-        const result = await exchangeGoogleAccessToken(accessToken, onboardingData.first_name ?? '');
+        const firstName =
+            onboardingData.first_name ??
+            (user?.name && user.name !== 'Student' ? user.name : '');
+        const result = await exchangeGoogleAccessToken(accessToken, firstName);
         await attachPlanAndContinue(result);
     };
 
     const googleButton = (
         <GoogleSignInButton
             busy={loadingProvider === 'google'}
-            disabled={!answers || loadingProvider !== null}
+            disabled={!canUpgradeNow || loadingProvider !== null}
             backgroundColor="#FFFFFF"
             borderColor="transparent"
             textColor="#1F2937"
@@ -144,14 +164,30 @@ export default function SaveStudyPlanScreen() {
             >
                 <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel={isDevPreview ? 'Back to sign-in options' : 'Back to reminders'}
+                    accessibilityLabel={
+                        isGuestUpgrade
+                            ? 'Back to dashboard'
+                            : isDevPreview
+                              ? 'Back to sign-in options'
+                              : 'Back to reminders'
+                    }
                     hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                     activeOpacity={0.7}
-                    onPress={() => router.replace(
-                        isDevPreview
-                            ? '/(onboarding)/auth-select'
-                            : '/(onboarding)/reminders',
-                    )}
+                    onPress={() => {
+                        if (isGuestUpgrade) {
+                            if (router.canGoBack()) {
+                                router.back();
+                            } else {
+                                router.replace('/(drawer)/(tabs)');
+                            }
+                            return;
+                        }
+                        router.replace(
+                            isDevPreview
+                                ? '/(onboarding)/auth-select'
+                                : '/(onboarding)/reminders',
+                        );
+                    }}
                     style={styles.backButton}
                 >
                     <ArrowLeft size={24} color={theme.textColor} />
@@ -184,20 +220,42 @@ export default function SaveStudyPlanScreen() {
                             style={styles.headline}
                             accessible
                             accessibilityRole="header"
-                            accessibilityLabel="Save your study plan"
+                            accessibilityLabel={
+                                isHardLimit
+                                    ? 'Keep your spark going'
+                                    : isGuestUpgrade
+                                      ? 'Save your spark'
+                                      : 'Save your study plan'
+                            }
                         >
                             <Text style={styles.title}>
-                                Save your <Text style={styles.titleBold}>study plan</Text>
+                                {isHardLimit ? (
+                                    <>
+                                        Keep your <Text style={styles.titleBold}>spark going</Text>
+                                    </>
+                                ) : isGuestUpgrade ? (
+                                    <>
+                                        Save your <Text style={styles.titleBold}>progress</Text>
+                                    </>
+                                ) : (
+                                    <>
+                                        Save your <Text style={styles.titleBold}>study plan</Text>
+                                    </>
+                                )}
                             </Text>
                         </View>
 
                         <Text style={styles.subtitle}>
-                            Your notes, revisions, and rhythm stay synced wherever you go. Pick up right where you left off.
+                            {isHardLimit
+                                ? 'Create a free account to keep your note, study results, and unlock daily quizzes, summaries & flashcards.'
+                                : isGuestUpgrade
+                                  ? 'Everything you just created stays with you. Create a free account so your notes and progress never get lost.'
+                                  : 'Your notes, revisions, and rhythm stay synced wherever you go. Pick up right where you left off.'}
                         </Text>
                     </View>
 
                     <View style={styles.actions}>
-                        {!answers ? (
+                        {!canUpgradeNow ? (
                             <Text
                                 accessibilityLiveRegion="polite"
                                 style={styles.error}
@@ -226,12 +284,41 @@ export default function SaveStudyPlanScreen() {
                                 ) : (
                                     <AppleSignInButton
                                         dark={true}
-                                        disabled={!answers || loadingProvider !== null}
+                                        disabled={!canUpgradeNow || loadingProvider !== null}
                                         onPress={() => void handleNativeSignIn('apple')}
                                     />
                                 )
                             ) : null}
                             {googleButton}
+
+                            <TouchableOpacity
+                                accessibilityRole="button"
+                                activeOpacity={0.8}
+                                disabled={loadingProvider !== null}
+                                onPress={() => router.push('/signup' as any)}
+                                style={styles.emailCtaButton}
+                            >
+                                <Text style={styles.emailCtaText}>Continue with Email</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                accessibilityRole="button"
+                                activeOpacity={0.75}
+                                disabled={loadingProvider !== null}
+                                onPress={() =>
+                                    router.push(
+                                        (isGuestUpgrade
+                                            ? '/login'
+                                            : '/login?saveStudyPlan=true') as any,
+                                    )
+                                }
+                                style={styles.loginLinkWrap}
+                            >
+                                <Text style={styles.loginLinkText}>
+                                    Already have an account?{' '}
+                                    <Text style={styles.loginLinkBold}>Log in</Text>
+                                </Text>
+                            </TouchableOpacity>
                         </View>
 
                         <Text style={styles.legal}>
@@ -621,5 +708,37 @@ const styles = StyleSheet.create({
         borderTopColor: '#0057B8',
         borderRightColor: '#CBD5E1',
         borderBottomLeftRadius: 2,
+    },
+    emailCtaButton: {
+        width: '100%',
+        height: 54,
+        borderRadius: 27,
+        borderCurve: 'continuous',
+        backgroundColor: 'rgba(255, 255, 255, 0.14)',
+        borderWidth: 1.5,
+        borderColor: 'rgba(255, 223, 0, 0.72)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    emailCtaText: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 16,
+        color: '#FFDF00',
+    },
+    loginLinkWrap: {
+        minHeight: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginTop: 4,
+    },
+    loginLinkText: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 14,
+        color: 'rgba(255, 223, 0, 0.88)',
+    },
+    loginLinkBold: {
+        fontFamily: 'Allo-Bold',
+        color: '#FFDF00',
+        textDecorationLine: 'underline',
     },
 });

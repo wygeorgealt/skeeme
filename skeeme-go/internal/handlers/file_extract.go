@@ -26,7 +26,8 @@ type FileExtractHandler struct {
 }
 
 type FileExtractResponse struct {
-	ExtractionID string `json:"extraction_id"`
+	ExtractionID  string `json:"extraction_id"`
+	ExtractedText string `json:"extracted_text,omitempty"`
 }
 
 func (h *FileExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +136,9 @@ func (h *FileExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
 
 	res := FileExtractResponse{
 		ExtractionID: extractionID,
+	}
+	if r.FormValue("include_text") == "true" {
+		res.ExtractedText = extractedText
 	}
 
 	w.Header().Set("Content-Type", "application/json")

@@ -7,7 +7,7 @@ import { BlurView } from 'expo-blur';
 import { isSuperwallEnabled } from '@/lib/monetization';
 
 export default function PaywallScreen() {
-    const { user, checkAuth } = useAuthStore();
+    const { user, isGuest, checkAuth } = useAuthStore();
     const params = useLocalSearchParams();
     const fromOnboarding = params.fromOnboarding === 'true';
     const [showDiscount, setShowDiscount] = useState(false);
@@ -16,11 +16,20 @@ export default function PaywallScreen() {
     const { Paywall } = require('@/lib/monetization');
 
     useEffect(() => {
+        // Never bind a RevenueCat / Superwall purchase to an anonymous guest ID.
+        if (isGuest) {
+            router.replace('/(onboarding)/save-study-plan?reason=upgrade' as any);
+            return;
+        }
         // If already subscribed and coming from onboarding, skip paywall
         if (fromOnboarding && user && user.plan_name !== 'free') {
             router.replace('/(drawer)/(tabs)');
         }
-    }, [user, fromOnboarding]);
+    }, [user, isGuest, fromOnboarding]);
+
+    if (isGuest) {
+        return null;
+    }
 
     const handleNavigation = () => {
         if (fromOnboarding) {
@@ -88,7 +97,7 @@ export default function PaywallScreen() {
 const s = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#000000',
+        backgroundColor: 'transparent',
         justifyContent: 'center',
         alignItems: 'center',
     },

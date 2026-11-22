@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="-1 -1 40 40" id="Globe-1--Streamline-Stickies">
+  <desc>
+    Globe 1 Streamline Icon: https://streamlinehq.com
+  </desc>
+  <g clip-path="url(#a)">
+    <path fill="url(#mb)" stroke="url(#ms)" stroke-miterlimit="10" d="M18.65325 0.50729715C8.8017405 0.50729715 0.81698575 8.492999999999999 0.81698575 18.344499999999996c0 9.994 8.359995249999999 19.166249999999998 18.52976425 19.166249999999998 9.851499999999998 0 17.836249999999996 -7.9857000000000005 17.836249999999996 -17.8353 0 -9.994 -8.36 -19.16720285 -18.52975 -19.16720285v-0.00095Z" stroke-width="1.65"></path>
+    <path fill="url(#mg)" stroke="url(#ms)" stroke-miterlimit="10" d="M18.65325 36.1798c9.8496 0 17.8353 -7.9857000000000005 17.8353 -17.836249999999996C36.48949999999999 8.492999999999999 28.5038 0.50729715 18.65325 0.50729715 8.8017405 0.50729715 0.81698575 8.492999999999999 0.81698575 18.344499999999996c0 9.85055 7.98569525 17.8353 17.83626425 17.8353Z" stroke-width="1.65"></path>
+    <path fill="url(#mp)" stroke="url(#ms)" stroke-miterlimit="10" d="M14.8295 5.7579405c2.88135 -0.08264999999999999 4.9399999999999995 0.38380000000000003 5.5613 1.15235 0.61275 0.3933 1.2349999999999999 2.4699999999999998 1.2349999999999999 4.1895095 0 1.7195 -0.62225 3.7867 -1.2349999999999999 4.18 -0.524685 0.42294 -1.1597600000000001 0.686375 -1.8296999999999999 0.75905 -1.14285 4.8107999999999995 -3.61285 8.37805 -8.6165 7.54585 -1.9836095 -0.32964999999999994 -4.7462095 -2.10425 -4.0147094999999995 -9.768849999999999 0.5035 -5.4606094999999994 3.5767595 -8.057909500000001 8.8996095 -8.057909500000001Z" stroke-width="1.65"></path>
+    <path fill="url(#mp)" stroke="url(#ms)" stroke-miterlimit="10" d="M23.22655 22.6974c0.4389 -0.5671499999999999 2.0662499999999997 -0.55765 3.2375999999999996 -0.31065 1.1703999999999999 0.247 2.6523999999999996 0.9138999999999999 2.82625 1.5997999999999999 0.209285 1.1635600000000001 0.16549 2.35847 -0.12825 3.5036 -0.46549999999999997 2.17645 -3.6584499999999998 3.7771999999999997 -4.5733 3.5852999999999997 -1.1703999999999999 -0.247 -2.6618999999999997 -0.9148499999999999 -2.82625 -1.59125 -0.22591 -1.173915 -0.18534499999999998 -2.3835499999999996 0.11875 -3.5397 0.204345 -1.168025 0.66367 -2.27677 1.3452 -3.2471Z" stroke-width="1.65"></path>
+  </g>
+  <defs>
+    <linearGradient id="mg" x1="0.12" y1="0.06" x2="0.88" y2="0.94" gradientUnits="objectBoundingBox">
+      <stop offset="0%" stop-color="#FFFDF2"/>
+      <stop offset="18%" stop-color="#FFF199"/>
+      <stop offset="48%" stop-color="#FFE033"/>
+      <stop offset="78%" stop-color="#F7B200"/>
+      <stop offset="100%" stop-color="#C97E00"/>
+    </linearGradient>
+    <linearGradient id="mp" x1="0.12" y1="0.06" x2="0.88" y2="0.94" gradientUnits="objectBoundingBox">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="38%" stop-color="#F2F7FF"/>
+      <stop offset="75%" stop-color="#D8E6FF"/>
+      <stop offset="100%" stop-color="#B3CCFA"/>
+    </linearGradient>
+    <linearGradient id="mb" x1="2" y1="2" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3388FF"/>
+      <stop offset="45%" stop-color="#0B5ED7"/>
+      <stop offset="100%" stop-color="#052A6B"/>
+    </linearGradient>
+    <linearGradient id="ms" x1="2" y1="2" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2274E8"/>
+      <stop offset="52%" stop-color="#0848A3"/>
+      <stop offset="100%" stop-color="#042359"/>
+    </linearGradient>
+    <clipPath id="a">
+      <path fill="#ffffff" d="M0 0h38v38H0z" stroke-width="2"></path>
+    </clipPath>
+  </defs>
+</svg>

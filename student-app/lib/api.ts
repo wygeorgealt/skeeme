@@ -130,6 +130,12 @@ api.interceptors.response.use(
         }
 
         if (error.response?.status === 429) {
+            if (error.response.data?.code === 'guest_limit_reached') {
+                import('expo-router').then(({ router }) => {
+                    router.push('/(onboarding)/save-study-plan?reason=limit' as any);
+                }).catch(() => {});
+                return Promise.reject(error);
+            }
             if (error.response.data?.code === 'daily_limit_reached') {
                 const feature = error.response.data?.feature;
                 const validFeatures = ['scan', 'quiz', 'flashcard', 'chat', 'summary'];

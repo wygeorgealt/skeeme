@@ -1,12 +1,18 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Text } from '@/components/ui/Text';
 import { Search, BookOpen, Layers, CheckCircle2, FileText, ArrowRight } from 'lucide-react-native';
 import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
 import { useTabBarScroll } from '@/components/ui/TabBarScrollContext';
+import { useAuthStore } from '@/store/authStore';
+import { api } from '@/lib/api';
+import { getStoredNotes } from '@/lib/notesService';
+import { getStoredSummaries } from '@/lib/summaryService';
+import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
+import { formatTopicTitle } from '@/lib/formatTopicTitle';
 
 type FilterType = 'all' | 'notes' | 'summaries' | 'flashcards' | 'quizzes';
 
@@ -22,56 +28,205 @@ interface LibraryItem {
     typeLabel: string;
     metadata: string;
     date: string;
+    timestamp: number;
     route: string;
 }
 
-const SAMPLE_ITEMS: LibraryItem[] = [
-    {
-        id: '1',
-        title: 'Introduction to Biology',
-        type: 'notes',
-        typeLabel: 'Notes',
-        metadata: 'Cell structure & photosynthesis',
-        date: 'Today',
-        route: '/(drawer)/scan',
-    },
-    {
-        id: '2',
-        title: 'Cellular Respiration Overview',
-        type: 'summaries',
-        typeLabel: 'Summary',
-        metadata: 'Glycolysis, Krebs cycle, ETC',
-        date: 'Yesterday',
-        route: '/(drawer)/summary',
-    },
-    {
-        id: '3',
-        title: 'Organic Chemistry Reactions',
-        type: 'flashcards',
-        typeLabel: 'Flashcards',
-        metadata: '18 cards · 85% mastery',
-        date: '2 days ago',
-        route: '/(drawer)/flashcards/create',
-    },
-    {
-        id: '4',
-        title: 'Newtonian Mechanics Quiz',
-        type: 'quizzes',
-        typeLabel: 'Quiz',
-        metadata: '10 questions · Practice test',
-        date: '3 days ago',
-        route: '/(drawer)/generate',
-    },
-];
+function parseTimestamp(raw: unknown): number {
+    if (!raw) return 0;
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+    if (typeof raw === 'string') {
+        const parsed = Date.parse(raw);
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (typeof raw === 'object' && raw !== null) {
+        const obj = raw as { Valid?: boolean; Time?: string };
+        if (obj.Valid && typeof obj.Time === 'string') {
+            const parsed = Date.parse(obj.Time);
+            return Number.isFinite(parsed) ? parsed : 0;
+        }
+    }
+    return 0;
+}
+
+function formatRelativeDate(epochMs: number): string {
+    if (!epochMs || !Number.isFinite(epochMs)) return 'Recently';
+    const diffMs = Date.now() - epochMs;
+    const dayMs = 1000 * 60 * 60 * 24;
+    if (diffMs < dayMs) return 'Today';
+    if (diffMs < dayMs * 2) return 'Yesterday';
+    const days = Math.floor(diffMs / dayMs);
+    if (days < 7) return `${days} days ago`;
+    return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
+        new Date(epochMs),
+    );
+}
 
 export default function LibraryScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
+    const token = useAuthStore((s) => s.token);
     const { filter } = useLocalSearchParams<{ filter?: string }>();
     const [selectedFilter, setSelectedFilter] = useState<FilterType>('all');
     const activeFilter = isFilterType(filter) ? filter : selectedFilter;
     const [searchQuery, setSearchQuery] = useState('');
+    const [items, setItems] = useState<LibraryItem[]>([]);
+    const [refreshing, setRefreshing] = useState(false);
     const handleScroll = useTabBarScroll('library');
+
+    const loadLibrary = useCallback(async () => {
+        const collected: LibraryItem[] = [];
+
+        try {
+            const notes = await getStoredNotes();
+            for (const n of notes) {
+                const ts = parseTimestamp(n.updatedAt || n.createdAt) || Date.now();
+                const words = n.body?.trim() ? n.body.trim().split(/\s+/).length : 0;
+                collected.push({
+                    id: `note-${n.id}`,
+                    title: formatTopicTitle(n.title || 'Untitled note'),
+                    type: 'notes',
+                    typeLabel: 'Notes',
+                    metadata: words > 0 ? `${words} words` : 'Study note',
+                    date: formatRelativeDate(ts),
+                    timestamp: ts,
+                    route: `/(drawer)/notes/${n.id}`,
+                });
+            }
+        } catch {
+            // Ignore local note load failure
+        }
+
+        try {
+            const summaries = await getStoredSummaries();
+            for (const s of summaries) {
+                const ts = s.createdAt || Date.now();
+                const pts = Array.isArray(s.keyPoints) ? s.keyPoints.length : 0;
+                collected.push({
+                    id: `summary-${s.id}`,
+                    title: formatTopicTitle(s.title || 'Study summary'),
+                    type: 'summaries',
+                    typeLabel: 'Summary',
+                    metadata: pts > 0 ? `${pts} key points` : 'Study summary',
+                    date: formatRelativeDate(ts),
+                    timestamp: ts,
+                    route: '/(drawer)/summary',
+                });
+            }
+        } catch {
+            // Ignore local summary load failure
+        }
+
+        try {
+            const savedQuizzes = await getSavedQuizzes();
+            for (const q of savedQuizzes) {
+                const ts = Date.parse(q.saved_at) || Date.now();
+                const qCount = Array.isArray(q.questions) ? q.questions.length : 0;
+                const pct =
+                    typeof q.percentage === 'number'
+                        ? `${Math.round(q.percentage)}% score`
+                        : 'Practice quiz';
+                collected.push({
+                    id: `quiz-local-${q.id}`,
+                    title: formatTopicTitle(q.topic || 'Practice quiz'),
+                    type: 'quizzes',
+                    typeLabel: 'Quiz',
+                    metadata: qCount > 0 ? `${pct} · ${qCount} questions` : pct,
+                    date: formatRelativeDate(ts),
+                    timestamp: ts,
+                    route: `/(drawer)/(tabs)/history/saved/quiz/${q.id}`,
+                });
+            }
+        } catch {
+            // Ignore local quiz load failure
+        }
+
+        try {
+            const savedDecks = await getSavedDecks();
+            for (const d of savedDecks) {
+                const ts = Date.parse(d.saved_at) || Date.now();
+                const cCount = Array.isArray(d.cards) ? d.cards.length : 0;
+                collected.push({
+                    id: `deck-local-${d.id}`,
+                    title: formatTopicTitle(d.title || 'Flashcard deck'),
+                    type: 'flashcards',
+                    typeLabel: 'Flashcards',
+                    metadata: cCount > 0 ? `${cCount} cards` : 'Flashcard deck',
+                    date: formatRelativeDate(ts),
+                    timestamp: ts,
+                    route: `/(drawer)/(tabs)/history/saved/flashcards/${d.id}`,
+                });
+            }
+        } catch {
+            // Ignore local deck load failure
+        }
+
+        if (token) {
+            const [quizRes, deckRes] = await Promise.all([
+                api.get('quizzes/history', { skipGlobalError: true } as any).catch(() => null),
+                api.get('flashcards/decks', { skipGlobalError: true } as any).catch(() => null),
+            ]);
+
+            const remoteQuizzes = Array.isArray(quizRes?.data)
+                ? quizRes.data
+                : quizRes?.data?.data ?? [];
+            for (const rq of remoteQuizzes) {
+                const idStr = String(rq.id);
+                if (collected.some((item) => item.id === `quiz-local-${idStr}`)) continue;
+                const ts = parseTimestamp(rq.created_at) || Date.now();
+                const pct =
+                    typeof rq.score_percentage === 'number'
+                        ? `${Math.round(rq.score_percentage)}% score`
+                        : 'Quiz';
+                const qCount = rq.total_questions ?? 0;
+                collected.push({
+                    id: `quiz-remote-${idStr}`,
+                    title: formatTopicTitle(rq.topic || 'Quiz session'),
+                    type: 'quizzes',
+                    typeLabel: 'Quiz',
+                    metadata: qCount > 0 ? `${pct} · ${qCount} questions` : pct,
+                    date: formatRelativeDate(ts),
+                    timestamp: ts,
+                    route: `/(drawer)/(tabs)/history/${idStr}`,
+                });
+            }
+
+            const remoteDecks = Array.isArray(deckRes?.data)
+                ? deckRes.data
+                : deckRes?.data?.data ?? [];
+            for (const rd of remoteDecks) {
+                const idStr = String(rd.id);
+                if (collected.some((item) => item.id === `deck-local-${idStr}`)) continue;
+                const ts = parseTimestamp(rd.created_at) || Date.now();
+                const count = rd.flashcards_count ?? rd.cards?.length ?? 0;
+                collected.push({
+                    id: `deck-remote-${idStr}`,
+                    title: formatTopicTitle(rd.title || 'Flashcard deck'),
+                    type: 'flashcards',
+                    typeLabel: 'Flashcards',
+                    metadata: count > 0 ? `${count} cards` : 'Flashcard deck',
+                    date: formatRelativeDate(ts),
+                    timestamp: ts,
+                    route: `/(drawer)/flashcards/${idStr}`,
+                });
+            }
+        }
+
+        collected.sort((a, b) => b.timestamp - a.timestamp);
+        setItems(collected);
+    }, [token]);
+
+    useFocusEffect(
+        useCallback(() => {
+            void loadLibrary();
+        }, [loadLibrary]),
+    );
+
+    const onRefresh = useCallback(async () => {
+        setRefreshing(true);
+        await loadLibrary();
+        setRefreshing(false);
+    }, [loadLibrary]);
 
     const filters: { id: FilterType; label: string }[] = [
         { id: 'all', label: 'All' },
@@ -81,11 +236,17 @@ export default function LibraryScreen() {
         { id: 'quizzes', label: 'Quizzes' },
     ];
 
-    const filteredItems = SAMPLE_ITEMS.filter((item) => {
-        const matchesFilter = activeFilter === 'all' || item.type === activeFilter;
-        const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase());
-        return matchesFilter && matchesSearch;
-    });
+    const filteredItems = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return items.filter((item) => {
+            const matchesFilter = activeFilter === 'all' || item.type === activeFilter;
+            const matchesSearch =
+                !q ||
+                item.title.toLowerCase().includes(q) ||
+                item.metadata.toLowerCase().includes(q);
+            return matchesFilter && matchesSearch;
+        });
+    }, [items, activeFilter, searchQuery]);
 
     const getTypeIcon = (type: LibraryItem['type']) => {
         switch (type) {
@@ -163,31 +324,49 @@ export default function LibraryScreen() {
                 showsVerticalScrollIndicator={false}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={onRefresh}
+                        tintColor={DASHBOARD_THEME.primary}
+                    />
+                }
             >
-                {filteredItems.map((item) => (
-                    <TouchableOpacity
-                        key={item.id}
-                        activeOpacity={0.8}
-                        onPress={() => router.push(item.route as any)}
-                        style={styles.card}
-                    >
-                        <View style={styles.cardHeader}>
-                            <View style={styles.iconCircle}>{getTypeIcon(item.type)}</View>
-                            <View style={styles.tagWrap}>
-                                <Text style={styles.tagText}>{item.typeLabel}</Text>
+                {filteredItems.length === 0 ? (
+                    <View style={styles.emptyWrap}>
+                        <Text style={styles.emptyTitle}>Nothing here yet</Text>
+                        <Text style={styles.emptySubtitle}>
+                            {searchQuery.trim()
+                                ? 'Try a different search term or filter.'
+                                : 'Tap + to create notes, summaries, quizzes, or flashcard decks.'}
+                        </Text>
+                    </View>
+                ) : (
+                    filteredItems.map((item) => (
+                        <TouchableOpacity
+                            key={item.id}
+                            activeOpacity={0.8}
+                            onPress={() => router.push(item.route as any)}
+                            style={styles.card}
+                        >
+                            <View style={styles.cardHeader}>
+                                <View style={styles.iconCircle}>{getTypeIcon(item.type)}</View>
+                                <View style={styles.tagWrap}>
+                                    <Text style={styles.tagText}>{item.typeLabel}</Text>
+                                </View>
+                                <Text style={styles.dateText}>{item.date}</Text>
                             </View>
-                            <Text style={styles.dateText}>{item.date}</Text>
-                        </View>
 
-                        <Text style={styles.itemTitle}>{item.title}</Text>
-                        <Text style={styles.itemMeta}>{item.metadata}</Text>
+                            <Text style={styles.itemTitle}>{item.title}</Text>
+                            <Text style={styles.itemMeta}>{item.metadata}</Text>
 
-                        <View style={styles.cardFooter}>
-                            <Text style={styles.openText}>Open</Text>
-                            <ArrowRight size={14} color={DASHBOARD_THEME.primary} strokeWidth={2.5} />
-                        </View>
-                    </TouchableOpacity>
-                ))}
+                            <View style={styles.cardFooter}>
+                                <Text style={styles.openText}>Open</Text>
+                                <ArrowRight size={14} color={DASHBOARD_THEME.primary} strokeWidth={2.5} />
+                            </View>
+                        </TouchableOpacity>
+                    ))
+                )}
             </ScrollView>
         </View>
     );
@@ -275,10 +454,9 @@ const styles = StyleSheet.create({
         marginBottom: 10,
     },
     iconCircle: {
-        width: 32,
-        height: 32,
-        borderRadius: 10,
-        backgroundColor: '#F8FAFC',
+        width: 30,
+        height: 30,
+        backgroundColor: 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 8,
@@ -323,5 +501,24 @@ const styles = StyleSheet.create({
         fontFamily: 'Allo-Bold',
         fontSize: 13,
         color: DASHBOARD_THEME.primary,
+    },
+    emptyWrap: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 48,
+        paddingHorizontal: 24,
+    },
+    emptyTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 17,
+        color: DASHBOARD_THEME.ink,
+        marginBottom: 6,
+    },
+    emptySubtitle: {
+        fontFamily: 'Allo-Medium',
+        fontSize: 13.5,
+        color: DASHBOARD_THEME.textSecondary,
+        textAlign: 'center',
+        lineHeight: 20,
     },
 });

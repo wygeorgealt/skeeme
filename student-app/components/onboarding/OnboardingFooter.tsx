@@ -1,10 +1,11 @@
-import React from 'react';
-import { StyleSheet, TouchableOpacity, View, useColorScheme } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, TouchableOpacity, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/Text';
 import { Icon } from '@/components/ui/Icon';
 import { Colors } from '@/constants/theme';
-import { ONBOARDING_BLUE } from './onboardingStyles';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { haptics } from '@/lib/haptics';
 
 interface OnboardingFooterProps {
     onContinue: () => void;
@@ -29,6 +30,7 @@ export function OnboardingFooter({
     const isDark = useColorScheme() === 'dark';
     const C = Colors[isDark ? 'dark' : 'light'];
     const isDisabled = disabled || loading;
+    const [pressed, setPressed] = useState(false);
 
     return (
         <View
@@ -51,35 +53,40 @@ export function OnboardingFooter({
                 </TouchableOpacity>
             ) : null}
 
-            <TouchableOpacity
+            <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={loading ? 'Saving…' : label}
                 accessibilityState={{ disabled: isDisabled }}
                 disabled={isDisabled}
-                onPress={onContinue}
-                activeOpacity={0.85}
-                style={[
-                    styles.continueButton,
-                    {
-                        backgroundColor: ONBOARDING_BLUE,
-                        opacity: isDisabled ? 0.45 : 1,
-                    },
-                    !isDisabled && styles.continueButtonActive,
-                ]}
+                onPressIn={() => setPressed(true)}
+                onPressOut={() => setPressed(false)}
+                onPress={() => {
+                    void haptics.selectionAsync();
+                    onContinue();
+                }}
+                style={[styles.capsuleWrap, isDisabled && styles.capsuleDisabled]}
             >
-                <View style={styles.continueContent}>
-                    <Text style={styles.continueText}>
-                        {loading ? 'Saving…' : label}
-                    </Text>
-                    {showArrow && !loading ? (
-                        <View
-                            accessible={false}
-                            importantForAccessibility="no"
-                        >
-                            <Icon name="ArrowRight" size={18} color="#FFFFFF" />
-                        </View>
-                    ) : null}
+                <View style={[styles.capsuleBase, !isDisabled && styles.capsuleBaseShadow]}>
+                    <View
+                        style={[
+                            styles.capsuleFace,
+                            pressed && !isDisabled && styles.capsuleFacePressed,
+                        ]}
+                    >
+                        <Text style={styles.continueText}>
+                            {loading ? 'Saving…' : label}
+                        </Text>
+                        {showArrow && !loading ? (
+                            <View
+                                accessible={false}
+                                importantForAccessibility="no"
+                            >
+                                <Icon name="ArrowRight" size={18} color={DASHBOARD_THEME.ink} />
+                            </View>
+                        ) : null}
+                    </View>
                 </View>
-            </TouchableOpacity>
+            </Pressable>
         </View>
     );
 }
@@ -94,36 +101,54 @@ const styles = StyleSheet.create({
         minHeight: 36,
         alignItems: 'center',
         justifyContent: 'center',
-        marginBottom: 6,
+        marginBottom: 8,
     },
     skipText: {
         fontFamily: 'Allo-Bold',
         fontSize: 14,
     },
-    continueButton: {
+    capsuleWrap: {
         width: '100%',
-        minHeight: 56,
+    },
+    capsuleDisabled: {
+        opacity: 0.48,
+    },
+    capsuleBase: {
+        width: '100%',
+        backgroundColor: DASHBOARD_THEME.primary,
         borderRadius: 28,
-        alignItems: 'center',
-        justifyContent: 'center',
+        borderCurve: 'continuous',
+        paddingBottom: 4,
     },
-    continueButtonActive: {
-        shadowColor: ONBOARDING_BLUE,
+    capsuleBaseShadow: {
+        shadowColor: DASHBOARD_THEME.ink,
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.32,
-        shadowRadius: 14,
-        elevation: 4,
+        shadowOpacity: 0.18,
+        shadowRadius: 12,
+        elevation: 6,
     },
-    continueText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 17,
-        letterSpacing: -0.2,
-        color: '#FFFFFF',
-    },
-    continueContent: {
+    capsuleFace: {
+        width: '100%',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
+        height: 52,
+        paddingHorizontal: 26,
+        borderRadius: 26,
+        borderCurve: 'continuous',
+        backgroundColor: '#FFD500',
+        borderWidth: 2,
+        borderColor: DASHBOARD_THEME.primary,
+    },
+    capsuleFacePressed: {
+        transform: [{ translateY: 3 }],
+    },
+    continueText: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 17,
+        lineHeight: 21,
+        letterSpacing: -0.2,
+        color: DASHBOARD_THEME.ink,
     },
 });

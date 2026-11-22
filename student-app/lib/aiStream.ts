@@ -36,6 +36,7 @@ export interface StreamCallbacks {
     onComplete?: (fullText: string) => void;
     onError?: (error: string, isDailyLimitReached?: boolean) => void;
     onStatus?: (message: string) => void;
+    onDailyActivity?: (activity: unknown) => void;
 }
 
 /**
@@ -93,6 +94,12 @@ export function streamFromAI(
             } catch (e) {
                 console.error('Failed to parse SSE data', e);
             }
+        } else if (event.type === 'daily_activity') {
+            try {
+                callbacks.onDailyActivity?.(JSON.parse(event.data || '{}'));
+            } catch (e) {
+                if (__DEV__) console.warn('Could not parse daily activity update.', e);
+            }
         } else if (event.type === 'error') {
             es.close();
 
@@ -101,6 +108,18 @@ export function streamFromAI(
                 try {
                     errorData = JSON.parse(event.data);
                 } catch (_) {}
+            }
+
+            if (errorData?.code === 'guest_limit_reached' || errorData?.error === 'guest_limit_reached') {
+                isDailyLimitReached = true;
+                import('expo-router').then(({ router }) => {
+                    router.push('/(onboarding)/save-study-plan?reason=limit' as any);
+                }).catch(() => {});
+                callbacks.onError?.(
+                    errorData?.message || 'Create a free account to save your progress and keep generating.',
+                    true,
+                );
+                return;
             }
 
             if (errorData?.code === 'daily_limit_reached' || errorData?.error === 'daily_limit_reached') {
@@ -169,6 +188,7 @@ export function streamQuizGenerate(
         difficulty: string;
         question_types: string[];
         extraction_id?: string | null;
+        content?: string | null;
     },
     callbacks: StreamCallbacks
 ): () => void {
@@ -185,6 +205,7 @@ export function streamFlashcardGenerate(
         difficulty: string;
         deck_id: string;
         extraction_id?: string | null;
+        content?: string | null;
     },
     callbacks: StreamCallbacks
 ): () => void {
@@ -198,6 +219,7 @@ export function streamSummaryGenerate(
     params: {
         topic: string;
         extraction_id?: string | null;
+        content?: string | null;
     },
     callbacks: StreamCallbacks
 ): () => void {

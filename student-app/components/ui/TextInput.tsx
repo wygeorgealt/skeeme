@@ -9,7 +9,10 @@ type AppTextInputProps = RNTextInputProps & {
   className?: string;
 };
 
-export const TextInput = React.forwardRef<RNTextInput, AppTextInputProps>(
+export const TextInput = React.forwardRef<
+  React.ComponentRef<typeof RNTextInput>,
+  AppTextInputProps
+>(
   ({ style, className, ...rest }, ref) => {
     const resolved = resolveAlloTextProps(style, className);
 

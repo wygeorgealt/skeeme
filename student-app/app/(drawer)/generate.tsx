@@ -1,8 +1,24 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { View, TouchableOpacity, Pressable, ScrollView, Alert, Animated, StyleSheet, Modal, Platform, BackHandler } from 'react-native';
+import {
+    Alert,
+    Animated,
+    BackHandler,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { ArrowLeft } from 'lucide-react-native';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AnimatedButton } from 'react-native-3d-animated-buttons';
 import ReanimatedAnimated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { AnimatedMascot } from '@/components/AnimatedMascot';
+import { QuizSetupView } from '@/components/quiz/QuizSetupView';
 import { Icon } from '@/components/ui/Icon';
 import { MathText, formatMathPlainText } from '@/components/ui/MathText';
 import { streamQuizGenerate } from '@/lib/aiStream';
@@ -11,6 +27,7 @@ import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { api } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
+import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import * as DocumentPicker from 'expo-document-picker';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
@@ -20,6 +37,7 @@ import { generateQuizHTML } from '@/lib/pdfGenerator';
 // import { generateUUID } from '@/lib/utils';
 import { posthog } from '@/lib/posthog';
 import { markGenerationSuccess } from '@/lib/storeReview';
+import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
 import { markFreePaywallOfferShown, shouldShowFreePaywallOffer } from '@/lib/freeOffer';
 import GlobalErrorModal from '@/components/GlobalErrorModal';
 
@@ -161,14 +179,36 @@ export default function GenerateQuizScreen() {
         [correctCount, questions.length]
     );
 
-    // Read topic from scan route param
-    const params = useLocalSearchParams<{ topic?: string }>();
+    // Read topic or pending note transform from route params
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const noteContentRef = useRef<string | null>(null);
+    const params = useLocalSearchParams<{ topic?: string; fromNote?: string }>();
     useEffect(() => {
+        if (params.fromNote === 'true') {
+            const payload = useGuestWalkthroughStore
+                .getState()
+                .consumePendingTransform('quiz');
+            if (payload) {
+                setQuestions([]);
+                setSelectedAnswers({});
+                setTheoryResults({});
+                setCurrentQIndex(0);
+                setIsRevealed(false);
+                setIsCelebration(false);
+                setMode('topic');
+                setTopic(payload.title?.trim() || 'My Study Note');
+                noteContentRef.current = payload.content || null;
+                if (payload.extractionId) {
+                    setExtractionId(payload.extractionId);
+                }
+                return;
+            }
+        }
         if (params.topic && questions.length === 0) {
             setTopic(params.topic);
             setMode('topic');
         }
-    }, [params.topic]);
+    }, [params.topic, params.fromNote]);
 
     const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
 
@@ -253,6 +293,10 @@ export default function GenerateQuizScreen() {
 
     const handleResetQuiz = () => {
         haptics.impactAsync();
+        if (useAuthStore.getState().isGuest) {
+            router.push('/(onboarding)/save-study-plan?reason=trial_complete' as any);
+            return;
+        }
         setQuestions([]);
         setSelectedAnswers({});
         setTheoryResults({});
@@ -396,6 +440,7 @@ export default function GenerateQuizScreen() {
                     difficulty,
                     question_types: types,
                     extraction_id: extractionId,
+                    content: mode === 'topic' ? (noteContentRef.current || undefined) : undefined,
                 },
                 {
                     onStatus: (message) => {
@@ -487,6 +532,10 @@ export default function GenerateQuizScreen() {
             }
 
             setQuestions(questionsArr);
+            noteContentRef.current = null;
+            if (useAuthStore.getState().isGuest) {
+                void useGuestWalkthroughStore.getState().advanceTo('trial_used');
+            }
             
             posthog.capture('quiz_generated_stream', { mode, difficulty, format });
             markGenerationSuccess('quiz').catch(() => {});
@@ -544,6 +593,7 @@ export default function GenerateQuizScreen() {
         try {
             const res = await api.post('quizzes/history', payload);
             setIsSaved(true);
+            celebrateDailyBrightnessCompletion(res.data);
             
             // Refresh user stats & history via React Query
             queryClient.invalidateQueries({ queryKey: ['student', 'me'] });
@@ -594,396 +644,65 @@ export default function GenerateQuizScreen() {
 
     // ── SETUP FORM ─────────────────────────────────────────────────────────────
     if (questions.length === 0) {
-        const canGenerate = mode === 'topic' ? topic.trim().length > 0 : (selectedFile !== null && !isExtracting);
+        const canGenerate =
+            mode === 'topic' ? topic.trim().length > 0 : selectedFile !== null && !isExtracting;
+        const maxQuizCount = user?.plan_name && user.plan_name !== 'free' ? 30 : 10;
 
         return (
-            <View style={{ flex: 1, backgroundColor: C.background }}>
-                <ScreenHeader 
-                    title={isLoading ? (loadingStage || 'Skeeming...') : 'Create Quiz'} 
-                    onBack={handleDiscardOrBack}
-                />
+            <View style={[setupStyles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+                <StatusBar style="dark" />
+
+                {/* Top Header */}
+                <View style={[setupStyles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+                    <TouchableOpacity
+                        activeOpacity={0.78}
+                        accessibilityRole="button"
+                        accessibilityLabel="Back"
+                        onPress={handleDiscardOrBack}
+                        style={setupStyles.backButton}
+                    >
+                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    </TouchableOpacity>
+                    <Text style={setupStyles.headerTitle}>Create quiz</Text>
+                </View>
 
                 {isLoading ? (
-                    <View className="flex-1 px-4 pt-5">
-                        <SkeletonCard isDark={isDark} />
+                    <View style={setupStyles.loadingStageWrap}>
+                        <AnimatedMascot
+                            size={240}
+                            animation="quietly-writes-looks"
+                        />
+                        <Text style={setupStyles.loadingStageTitle}>
+                            {loadingStage || 'Writing your quiz...'}
+                        </Text>
                     </View>
                 ) : (
-                <ScrollView
-                    className="flex-1 w-full"
-                    contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 24, paddingTop: 16 }}
-                    showsVerticalScrollIndicator={false}
-                >
-                    <View className="flex-col gap-6 w-full max-w-xl mx-auto">
-                        
-                        {/* Section 1: Source Material Selector */}
-                        <View 
-                            className="rounded-3xl p-5 shadow-sm flex-col gap-4"
-                            style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: 1 }}
-                        >
-
-                            {/* Segmented Switcher */}
-                            <View 
-                                className="p-1 rounded-2xl flex-row items-center gap-1"
-                                style={{ backgroundColor: C.surfaceLow }}
-                            >
-                                <Pressable 
-                                    className="flex-1 py-2.5 rounded-xl flex-row items-center justify-center gap-2"
-                                    style={mode === 'topic' ? { backgroundColor: C.card, shadowOpacity: 0.08, shadowRadius: 4, elevation: 1 } : { backgroundColor: 'transparent' }}
-                                    onPress={() => { setMode('topic'); setSelectedFile(null); }}
-                                >
-                                    <Icon name="PenTool" size={18} color={mode === 'topic' ? 'primary' : 'textSecondary'} />
-                                    <Text className="text-[14px] font-[600]" style={{ color: mode === 'topic' ? C.primary : C.textSecondary }}>Input Topic</Text>
-                                </Pressable>
-                                <Pressable 
-                                    className="flex-1 py-2.5 rounded-xl flex-row items-center justify-center gap-2"
-                                    style={mode === 'file' ? { backgroundColor: C.card, shadowOpacity: 0.08, shadowRadius: 4, elevation: 1 } : { backgroundColor: 'transparent' }}
-                                    onPress={() => { setMode('file'); }}
-                                >
-                                    <Icon name="UploadCloud" size={18} color={mode === 'file' ? 'primary' : 'textSecondary'} />
-                                    <Text className="text-[14px] font-[600]" style={{ color: mode === 'file' ? C.primary : C.textSecondary }}>Upload Notes</Text>
-                                </Pressable>
-                            </View>
-
-                            {/* Tab View: Topic Input */}
-                            {mode === 'topic' ? (
-                                <View className="flex-col gap-3">
-                                    <View 
-                                        className="rounded-2xl p-3"
-                                        style={{ backgroundColor: C.surfaceLow }}
-                                    >
-                                        <TextInput
-                                            className="w-full bg-transparent text-[15px] font-[400]"
-                                            placeholder="e.g. AP Calculus Derivatives, or paste your syllabus chapter..."
-                                            placeholderTextColor={C.textTertiary}
-                                            value={topic}
-                                            onChangeText={setTopic}
-                                            multiline
-                                            numberOfLines={4}
-                                            textAlignVertical="top"
-                                            style={{ minHeight: 80, color: C.text }}
-                                        />
-                                        <View className="flex-row items-center justify-between pt-2">
-                                            <Pressable onPress={() => setTopic('')} className="p-1">
-                                                <Icon name="X" size={18} color={C.textTertiary} />
-                                            </Pressable>
-                                        </View>
-                                    </View>
-
-                                    {/* Quick Topic Suggestion Chips */}
-                                    <View className="flex-col gap-1.5">
-                                        <Text className="text-[11px] font-[700] tracking-[0.5px]" style={{ color: C.textSecondary }}>Popular Suggestions</Text>
-                                        <View className="flex-row flex-wrap gap-2">
-                                            {['AP Calculus', 'Cell Biology', 'World History', 'Python Basics'].map(s => (
-                                                <Pressable 
-                                                    key={s} 
-                                                    onPress={() => setTopic(s)} 
-                                                    className="px-3 py-1.5 rounded-full"
-                                                    style={{ backgroundColor: C.surfaceLow }}
-                                                >
-                                                    <Text className="text-[11px] font-[700] tracking-[0.5px]" style={{ color: C.text }}>{s}</Text>
-                                                </Pressable>
-                                            ))}
-                                        </View>
-                                    </View>
-                                </View>
-                            ) : (
-                                /* Tab View: Upload Notes */
-                                <View className="flex-col gap-3">
-                                    <Pressable 
-                                        onPress={handleFileSelect}
-                                        disabled={isProcessingFile}
-                                        className="rounded-2xl p-6 flex-col items-center justify-center text-center gap-3"
-                                        style={{ backgroundColor: C.surfaceLow }}
-                                    >
-                                        {isProcessingFile ? (
-                                            <View className="items-center">
-                                                <LoadingSpinner size={32} />
-                                                <Text className="text-[13px] font-[400] text-primary mt-2">Analyzing document...</Text>
-                                            </View>
-                                        ) : selectedFile ? (
-                                            <>
-                                                <View className="w-14 h-14 rounded-2xl items-center justify-center" style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.15)' : '#e0edff' }}>
-                                                    <Icon name="FileText" size={30} color="primary" animated="pulse" />
-                                                </View>
-                                                <View className="items-center">
-                                                    <Text className="text-[16px] font-[600]" style={{ color: C.text }}>{selectedFile.name}</Text>
-                                                    {isExtracting ? (
-                                                        <View className="flex-row items-center mt-1">
-                                                            <LoadingSpinner size={14} color={C.primary} />
-                                                            <Text className="text-[13px] font-[400] text-primary ml-1.5">Extracting text...</Text>
-                                                        </View>
-                                                    ) : (
-                                                        <Text className="text-[13px] font-[400] mt-0.5" style={{ color: C.textSecondary }}>Ready to generate</Text>
-                                                    )}
-                                                </View>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <View className="w-14 h-14 rounded-2xl items-center justify-center" style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.15)' : '#e0edff' }}>
-                                                    <Icon name="Upload" size={30} color="primary" animated="pulse" />
-                                                </View>
-                                                <View className="items-center">
-                                                    <Text className="text-[16px] font-[600]" style={{ color: C.text }}>Drop lecture slides, syllabus, or notes</Text>
-                                                    <Text className="text-[13px] font-[400] mt-0.5" style={{ color: C.textSecondary }}>Supports PDF, DOCX, TXT (Max 5MB)</Text>
-                                                </View>
-                                                <View 
-                                                    className="mt-1 px-4 py-2 rounded-xl flex-row items-center gap-1.5 shadow-sm"
-                                                    style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.2)' : '#e0edff' }}
-                                                >
-                                                    <Icon name="PlusCircle" size={18} color="primary" />
-                                                    <Text className="text-[14px] font-[600] text-accent-electric-blue">Add Document</Text>
-                                                </View>
-                                            </>
-                                        )}
-                                    </Pressable>
-                                </View>
-                            )}
-                        </View>
-
-                        {/* Section 2: Number of Questions */}
-                        <View 
-                            className="rounded-3xl p-5 shadow-sm flex-col gap-4"
-                            style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: 1 }}
-                        >
-                            <View className="flex-row items-center justify-between">
-                                <View className="flex-row items-center gap-2">
-                                    <Icon name="ListOrdered" size={20} color="default" />
-                                    <Text className="text-[16px] font-[600]" style={{ color: C.text }}>Question Count</Text>
-                                </View>
-                            </View>
-
-                            <View 
-                                className="rounded-2xl p-4 flex-row items-center justify-between"
-                                style={{ backgroundColor: C.surfaceLow }}
-                            >
-                                <Pressable
-                                    className="w-11 h-11 rounded-xl items-center justify-center"
-                                    style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: StyleSheet.hairlineWidth }}
-                                    onPress={() => {
-                                        haptics.selectionAsync();
-                                        const maxCount = user?.plan_name && user.plan_name !== 'free' ? 30 : 10;
-                                        setQuestionCount(prev => String(Math.max(5, Math.min(maxCount, parseInt(prev) - 5))));
-                                    }}
-                                >
-                                    <Icon name="Minus" size={20} color="default" />
-                                </Pressable>
-                                <View className="flex-col items-center">
-                                    <View className="flex-row items-baseline gap-1">
-                                        <Text className="text-[40px] font-[800] tracking-[-1.2px] text-accent-electric-blue">{questionCount}</Text>
-                                        <Text className="text-[16px] font-[600]" style={{ color: C.textSecondary }}>Questions</Text>
-                                    </View>
-                                </View>
-                                <Pressable 
-                                    className="w-11 h-11 rounded-xl items-center justify-center"
-                                    style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: StyleSheet.hairlineWidth }}
-                                    onPress={() => {
-                                        haptics.selectionAsync();
-                                        const maxCount = user?.plan_name && user.plan_name !== 'free' ? 30 : 10;
-                                        setQuestionCount(prev => String(Math.min(maxCount, parseInt(prev) + 5)));
-                                    }}
-                                >
-                                    <Icon name="Plus" size={20} color="default" />
-                                </Pressable>
-                            </View>
-
-                            <View className="flex-row flex-wrap gap-2 w-full justify-between">
-                                {[5, 10, 15, 20, 30]
-                                    .filter((val) => (user?.plan_name && user.plan_name !== 'free') || val <= 10)
-                                    .map(val => {
-                                    const isSelected = parseInt(questionCount) === val;
-                                    return (
-                                        <Pressable 
-                                            key={val}
-                                            onPress={() => {
-                                                haptics.selectionAsync();
-                                                setQuestionCount(String(val));
-                                            }}
-                                            className="py-2.5 flex-1 rounded-xl items-center justify-center"
-                                            style={{
-                                                backgroundColor: isSelected ? '#007AFF' : C.surfaceLow,
-                                                borderColor: isSelected ? '#007AFF' : C.border,
-                                                borderWidth: 1,
-                                            }}
-                                        >
-                                            <Text 
-                                                style={{ 
-                                                    fontSize: 14, 
-                                                    fontWeight: '700', 
-                                                    color: isSelected ? '#FFFFFF' : C.text 
-                                                }}
-                                            >
-                                                {val}
-                                            </Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        {/* Section 3: Difficulty Level */}
-                        <View 
-                            className="rounded-3xl p-5 shadow-sm flex-col gap-4"
-                            style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: 1 }}
-                        >
-                            <View className="flex-row items-center gap-2">
-                                <Icon name="Brain" size={20} color="default" />
-                                <Text className="text-[16px] font-[600]" style={{ color: C.text }}>Difficulty</Text>
-                            </View>
-
-                            <View className="flex-row gap-2.5 w-full">
-                                {[
-                                    { key: 'easy', label: 'Easy' },
-                                    { key: 'medium', label: 'Medium' },
-                                    { key: 'hard', label: 'Hard' },
-                                ].map(opt => {
-                                    const isActive = difficulty === opt.key;
-                                    return (
-                                        <Pressable
-                                            key={opt.key}
-                                            onPress={() => {
-                                                haptics.selectionAsync();
-                                                setDifficulty(opt.key as Difficulty);
-                                            }}
-                                            className="flex-1 py-4 rounded-2xl items-center justify-center"
-                                            style={{
-                                                backgroundColor: isActive ? (isDark ? 'rgba(0,122,255,0.18)' : '#e0edff') : C.surfaceLow,
-                                                borderColor: isActive ? '#007AFF' : 'transparent',
-                                                borderWidth: 1,
-                                            }}
-                                        >
-                                            <Text className="text-[16px] font-[600]" style={{ color: isActive ? '#007AFF' : C.text }}>{opt.label}</Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        {/* Section 4: Timer */}
-                        <View 
-                            className="rounded-3xl p-5 shadow-sm flex-col gap-4"
-                            style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: 1 }}
-                        >
-                            <View className="flex-row items-center justify-between">
-                                <View className="flex-row items-center gap-3">
-                                    <View className="w-10 h-10 rounded-xl items-center justify-center" style={{ backgroundColor: C.surfaceLow }}>
-                                        <Icon name="Timer" size={20} color="default" />
-                                    </View>
-                                    <Text className="text-[16px] font-[600]" style={{ color: C.text }}>Quiz Timer</Text>
-                                </View>
-                                <Pressable 
-                                    onPress={() => {
-                                        haptics.selectionAsync();
-                                        setTimerEnabled(!timerEnabled);
-                                    }}
-                                    className="w-14 h-8 rounded-full p-1 justify-center"
-                                    style={{
-                                        backgroundColor: timerEnabled ? '#007AFF' : C.surfaceLow,
-                                        borderColor: timerEnabled ? '#007AFF' : C.border,
-                                        borderWidth: 1,
-                                    }}
-                                >
-                                    <Animated.View style={{ transform: [{ translateX: timerEnabled ? 24 : 0 }] }}>
-                                        <View 
-                                            className="w-6 h-6 rounded-full" 
-                                            style={{ 
-                                                backgroundColor: C.card,
-                                                shadowColor: '#000',
-                                                shadowOffset: { width: 0, height: 1 },
-                                                shadowOpacity: 0.15,
-                                                shadowRadius: 2,
-                                                elevation: 2,
-                                            }} 
-                                        />
-                                    </Animated.View>
-                                </Pressable>
-                            </View>
-
-                            {timerEnabled && (
-                                <View className="flex-col gap-3 pt-2">
-                                    <View 
-                                        className="rounded-2xl p-4 flex-row items-center justify-between"
-                                        style={{ backgroundColor: C.surfaceLow }}
-                                    >
-                                        <Pressable 
-                                            className="w-10 h-10 rounded-xl items-center justify-center"
-                                            style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: StyleSheet.hairlineWidth }}
-                                            onPress={() => {
-                                                haptics.selectionAsync();
-                                                setTimerMinutes(prev => String(Math.max(5, parseInt(prev || '10') - 5)));
-                                            }}
-                                        >
-                                            <Icon name="Minus" size={20} color="default" />
-                                        </Pressable>
-                                        <View className="flex-col items-center">
-                                            <View className="flex-row items-baseline gap-1">
-                                                <Text className="text-[40px] font-[800] tracking-[-1.2px]" style={{ color: C.text }}>{timerMinutes}</Text>
-                                                <Text className="text-[16px] font-[600]" style={{ color: C.textSecondary }}>min</Text>
-                                            </View>
-                                        </View>
-                                        <Pressable 
-                                            className="w-10 h-10 rounded-xl items-center justify-center"
-                                            style={{ backgroundColor: C.card, borderColor: C.border, borderWidth: StyleSheet.hairlineWidth }}
-                                            onPress={() => {
-                                                haptics.selectionAsync();
-                                                setTimerMinutes(prev => String(Math.min(60, parseInt(prev || '10') + 5)));
-                                            }}
-                                        >
-                                            <Icon name="Plus" size={20} color="default" />
-                                        </Pressable>
-                                    </View>
-
-                                    <View className="flex-row flex-wrap gap-2 w-full justify-between">
-                                        {[5, 15, 25, 45, 60].map(val => {
-                                            const isSelected = parseInt(timerMinutes) === val;
-                                            return (
-                                                <Pressable 
-                                                    key={val}
-                                                    onPress={() => {
-                                                        haptics.selectionAsync();
-                                                        setTimerMinutes(String(val));
-                                                    }}
-                                                    className="py-2.5 flex-1 rounded-xl items-center justify-center"
-                                                    style={{
-                                                        backgroundColor: isSelected ? '#007AFF' : C.surfaceLow,
-                                                        borderColor: isSelected ? '#007AFF' : C.border,
-                                                        borderWidth: 1,
-                                                    }}
-                                                >
-                                                    <Text 
-                                                        style={{ 
-                                                            fontSize: 14, 
-                                                            fontWeight: '700', 
-                                                            color: isSelected ? '#FFFFFF' : C.text 
-                                                        }}
-                                                    >
-                                                        {val}m
-                                                    </Text>
-                                                </Pressable>
-                                            );
-                                        })}
-                                    </View>
-                                </View>
-                            )}
-                        </View>
-
-                        {/* Primary CTA Button (matches Flashcards page) */}
-                        <View style={{ width: '100%', alignItems: 'center', marginTop: 10 }}>
-                            <AnimatedButton
-                                title="Generate Quiz"
-                                onPress={handleGenerate}
-                                loading={isLoading}
-                                disabled={!canGenerate || isLoading}
-                                type="capsule"
-                                backgroundColor="#007AFF"
-                                shadowColor="#0066D6"
-                                fullWidth
-                            />
-                        </View>
-                    </View>
-                </ScrollView>
+                    <QuizSetupView
+                        mode={mode}
+                        setMode={setMode}
+                        topic={topic}
+                        setTopic={setTopic}
+                        selectedFile={selectedFile}
+                        onClearFile={() => setSelectedFile(null)}
+                        onPickFile={handleFileSelect}
+                        isProcessingFile={isProcessingFile}
+                        isExtracting={isExtracting}
+                        questionCount={questionCount}
+                        setQuestionCount={setQuestionCount}
+                        maxCount={maxQuizCount}
+                        difficulty={difficulty}
+                        setDifficulty={setDifficulty}
+                        timerEnabled={timerEnabled}
+                        setTimerEnabled={setTimerEnabled}
+                        timerMinutes={timerMinutes}
+                        setTimerMinutes={setTimerMinutes}
+                        canGenerate={canGenerate}
+                        isLoading={isLoading}
+                        onGenerate={handleGenerate}
+                    />
                 )}
 
-                <GlobalErrorModal 
+                <GlobalErrorModal
                     visible={showErrorModal}
                     error={globalError}
                     onDismiss={() => setShowErrorModal(false)}
@@ -1983,11 +1702,12 @@ export default function GenerateQuizScreen() {
 
                         <View style={{ flex: 1 }}>
                             <AnimatedButton
-                                title="New Quiz"
+                                title={isGuest ? 'Save & Sign Up' : 'New Quiz'}
                                 onPress={handleResetQuiz}
                                 type="capsule"
-                                backgroundColor="#007AFF"
-                                shadowColor="#0066D6"
+                                backgroundColor={isGuest ? '#FFD500' : '#007AFF'}
+                                shadowColor={isGuest ? '#0755B5' : '#0066D6'}
+                                textColor={isGuest ? '#101B54' : '#FFFFFF'}
                                 fullWidth
                             />
                         </View>
@@ -2209,49 +1929,51 @@ const s = StyleSheet.create({
     sheetCloseBtnText: { fontWeight: '700', fontSize: 16 },
 });
 
-// ── Setup Form StyleSheet (sf) ───────────────────────────────────────────────
-const sf = StyleSheet.create({
-    header: { paddingHorizontal: 24, paddingBottom: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    headerTitle: { fontSize: 34, fontWeight: '800', letterSpacing: -1 },
-
-    segCtrl: { flexDirection: 'row', borderRadius: 999, padding: 4, marginBottom: 20 },
-    segCtrlLight: { backgroundColor: 'rgba(255,255,255,0.6)', borderWidth: 1, borderColor: '#FFFFFF' },
-    segCtrlDark: { backgroundColor: 'rgba(0,0,0,0.5)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-    segBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
-    segBtnActiveLight: { backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
-    segBtnActiveDark: { backgroundColor: 'rgba(255,255,255,0.1)', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 8 },
-    segText: { fontSize: 15 },
-    chipRow: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginHorizontal: 0, marginBottom: 0 },
-    chipBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 999, borderWidth: 1, flex: 1, minWidth: 110 },
-    chipSmall: { paddingHorizontal: 10, paddingVertical: 8, minHeight: 44, minWidth: 100 },
-    chipEmojiSmall: { fontSize: 16, marginRight: 6 },
-    chipLabelSmall: { fontSize: 13, fontWeight: '700' },
-    chipEmoji: { fontSize: 18, marginRight: 8 },
-    chipLabel: { fontSize: 14, fontWeight: '700' },
-
-    inputCard: { paddingHorizontal: 16, paddingVertical: 4, marginBottom: 24 },
-    textInput: { height: 52, fontSize: 16, fontWeight: '500' },
-
-    uploadBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 24, gap: 10, marginBottom: 24 },
-    uploadTitle: { fontSize: 16, fontWeight: '600', textAlign: 'center' },
-    uploadSub: { fontSize: 13, textAlign: 'center' },
-    centered: { alignItems: 'center' },
-
-    sectionLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1.2, marginTop: 5, marginBottom: 10, marginLeft: 4 },
-
-    stepperCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, marginBottom: 28 },
-    stepperLabel: { fontSize: 16, fontWeight: '600' },
-    stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 20 },
-    stepperBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,122,255,0.1)' },
-    stepperBtnText: { fontSize: 24, fontWeight: '400', lineHeight: 28 },
-    stepperValue: { fontSize: 20, fontWeight: '800', minWidth: 32, textAlign: 'center' },
-
-    optRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, gap: 14, minHeight: 64 },
-    optIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    optLabel: { fontSize: 16, fontWeight: '600', marginBottom: 2 },
-    optDesc: { fontSize: 13 },
-
-    footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 16 },
-    generateBtn: { width: '100%', height: 56, borderRadius: 100, alignItems: 'center', justifyContent: 'center', shadowColor: '#007AFF', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 6 },
-    generateBtnText: { color: '#FFF', fontSize: 16, fontWeight: '800' },
+// ── Setup Form StyleSheet (setupStyles) ──────────────────────────────────────
+const setupStyles = StyleSheet.create({
+    root: {
+        flex: 1,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingBottom: 14,
+        gap: 14,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    headerTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 22,
+        lineHeight: 27,
+        letterSpacing: -0.4,
+        color: DASHBOARD_THEME.ink,
+    },
+    loadingStageWrap: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 28,
+        paddingBottom: 64,
+    },
+    loadingStageTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 20,
+        lineHeight: 26,
+        color: DASHBOARD_THEME.ink,
+        textAlign: 'center',
+        marginTop: 14,
+        letterSpacing: -0.3,
+    },
 });

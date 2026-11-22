@@ -35,9 +35,9 @@ func (h *QuizHandler) History(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"message": "Unauthorized access"})
 		return
 	}
-	
+
 	var sessions []models.QuizSession
-	err := h.DB.SelectContext(r.Context(), &sessions, 
+	err := h.DB.SelectContext(r.Context(), &sessions,
 		"SELECT * FROM quiz_sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100", user.ID)
 	if err != nil {
 		log.Printf("[quiz] History DB error for user %d: %v", user.ID, err)
@@ -201,7 +201,7 @@ func (h *QuizHandler) StoreSession(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"message": "Unauthorized access"})
 		return
 	}
-	
+
 	var req QuizSessionStoreRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -267,6 +267,12 @@ func (h *QuizHandler) StoreSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	dailyBrightness, err := recordDailyActivity(r.Context(), tx, user.ID, user.Timezone, "quizzes", time.Now())
+	if err != nil {
+		fail("record daily brightness", err)
+		return
+	}
+
 	if err := tx.Commit(); err != nil {
 		fail("commit", err)
 		return
@@ -275,8 +281,9 @@ func (h *QuizHandler) StoreSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message": "Quiz session saved successfully",
-		"id":      newID,
-		"data":    map[string]any{"id": newID},
+		"message":          "Quiz session saved successfully",
+		"id":               newID,
+		"daily_brightness": dailyBrightness,
+		"data":             map[string]any{"id": newID},
 	})
 }

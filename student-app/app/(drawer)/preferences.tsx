@@ -1,293 +1,606 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Pressable, View, ScrollView, Alert, StyleSheet } from 'react-native';
+import { useEffect, useState, type ComponentType } from 'react';
+import {
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { useRouter } from 'expo-router';
+import { ArrowLeft, Check } from 'lucide-react-native';
+import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
+import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
+import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
+import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
+import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
+import TimeIcon from '@/assets/icons/streamline-stickies-duo/Time--Streamline-Stickies.svg';
+import {
+    explanationPreferences,
+    learningGoals,
+    studyChallenges,
+} from '@/components/onboarding/onboardingContent';
+import { FloatingSaveCapsule } from '@/components/dashboard/FloatingSaveCapsule';
 import { Text } from '@/components/ui/Text';
 import { useAuthStore } from '@/store/authStore';
-import * as ExpoHaptics from 'expo-haptics';
 import { api } from '@/lib/api';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
 import { haptics } from '@/lib/haptics';
-import Animated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
-import { Icon } from '@/components/ui/Icon';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { Colors } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
-import { TextInput } from '@/components/ui/TextInput';
+import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import type {
+    ExplanationPreference,
+    LearningGoal,
+    StudyChallenge,
+} from '@/types';
 
-// ─── Data ──────────────────────────────────────────────────────────────────────
+const EXPLANATION_ICONS: Record<
+    ExplanationPreference,
+    ComponentType<{ width?: number; height?: number }>
+> = {
+    simple: PenIcon,
+    real_life_examples: LibraryResearchIcon,
+    detailed: EducationDegreeIcon,
+    mixture: DrawerInboxIcon,
+    step_by_step: WandIcon,
+};
 
-const STYLES = [
-    { key: 'simple', label: 'Simple', desc: 'Everyday language & analogies', icon: 'MessageCircle' },
-    { key: 'detailed', label: 'Detailed', desc: 'In-depth academic breakdown', icon: 'BookOpen' },
-];
+const GOAL_ICONS: Record<
+    LearningGoal,
+    ComponentType<{ width?: number; height?: number }>
+> = {
+    prepare_for_exams: EducationDegreeIcon,
+    remember_learning: LibraryResearchIcon,
+    test_knowledge: PenIcon,
+    make_studying_easier: WandIcon,
+    understand_difficult_topics: WandIcon,
+    clear_study_notes: PenIcon,
+};
 
-const TONES = [
-    { key: 'supportive', label: 'Supportive', icon: 'Heart' },
-    { key: 'strict', label: 'Strict', icon: 'CheckCircle2' },
-    { key: 'concise', label: 'Concise', icon: 'AlignLeft' },
-    { key: 'fun', label: 'Fun & Witty', icon: 'Smile' },
-];
+const CHALLENGE_ICONS: Record<
+    StudyChallenge,
+    ComponentType<{ width?: number; height?: number }>
+> = {
+    understanding_concepts: WandIcon,
+    remembering_reading: LibraryResearchIcon,
+    staying_focused: EducationDegreeIcon,
+    managing_study_time: TimeIcon,
+    knowing_where_to_start: PenIcon,
+    exam_preparation: EducationDegreeIcon,
+};
 
-const GOALS = [
-    { key: 'conceptual', label: 'Deep Dive', desc: 'First-principles theory', icon: 'Lightbulb' },
-    { key: 'exam', label: 'Exam Prep', desc: 'High-yield tips & traps', icon: 'ListChecks' },
-    { key: 'cheat', label: 'Cheat Sheet', desc: 'Quick summaries', icon: 'FileText' },
-];
-
-// ─── Screen ────────────────────────────────────────────────────────────────────
-
-export default function PreferencesScreen() {
-    const { user, updateUser } = useAuthStore();
-    const [animKey, setAnimKey] = useState(0);
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
-
-    useFocusEffect(
-        useCallback(() => {
-            setAnimKey(prev => prev + 1);
-        }, [])
-    );
-
-    const prefs = user?.ai_preferences;
-
-    const [field, setField] = useState<string>(prefs?.field_of_study || '');
-    const [style, setStyle] = useState<string>(prefs?.learning_style || '');
-    const [tone, setTone] = useState<string>(prefs?.tone || 'supportive');
-    const [academicGoal, setAcademicGoal] = useState<string>(prefs?.academic_goal || 'conceptual');
-    const [saving, setSaving] = useState(false);
-    const [hasInitialized, setHasInitialized] = useState(false);
+export default function LearningStyleScreen() {
     const insets = useSafeAreaInsets();
+    const router = useRouter();
+    const user = useAuthStore((s) => s.user);
+    const token = useAuthStore((s) => s.token);
+    const onboardingData = useAuthStore((s) => s.onboardingData);
+    const setOnboardingData = useAuthStore((s) => s.setOnboardingData);
+    const updateUser = useAuthStore((s) => s.updateUser);
+
+    const savedAnswers = user?.ai_preferences?.onboarding_answers;
+
+    const initialExplanation: ExplanationPreference =
+        savedAnswers?.explanation_preference ??
+        onboardingData?.explanation_preference ??
+        (user?.ai_preferences?.learning_style as ExplanationPreference | undefined) ??
+        'simple';
+
+    const initialGoal: LearningGoal =
+        savedAnswers?.learning_goals?.[0] ??
+        onboardingData?.learning_goals?.[0] ??
+        'prepare_for_exams';
+
+    const initialChallenge: StudyChallenge =
+        savedAnswers?.study_challenges?.[0] ??
+        onboardingData?.study_challenges?.[0] ??
+        'understanding_concepts';
+
+    const [selectedExplanation, setSelectedExplanation] =
+        useState<ExplanationPreference>(initialExplanation);
+    const [selectedGoal, setSelectedGoal] = useState<LearningGoal>(initialGoal);
+    const [selectedChallenge, setSelectedChallenge] =
+        useState<StudyChallenge>(initialChallenge);
+    const [baseline, setBaseline] = useState({
+        explanation: initialExplanation,
+        goal: initialGoal,
+        challenge: initialChallenge,
+    });
 
     useEffect(() => {
-        if (prefs && !hasInitialized) {
-            setField(prefs.field_of_study || '');
-            setStyle(prefs.learning_style || '');
-            setTone(prefs.tone || 'supportive');
-            setAcademicGoal(prefs.academic_goal || 'conceptual');
-            setHasInitialized(true);
-        }
-    }, [prefs, hasInitialized]);
-
-    const handleSave = async () => {
-        setSaving(true);
-        try {
-            const res = await api.post('preferences', {
-                field_of_study: field.trim() || null,
-                learning_style: style || null,
-                tone: tone || null,
-                academic_goal: academicGoal || null,
+        if (savedAnswers) {
+            const nextExp = savedAnswers.explanation_preference ?? initialExplanation;
+            const nextGoal = savedAnswers.learning_goals?.[0] ?? initialGoal;
+            const nextChal = savedAnswers.study_challenges?.[0] ?? initialChallenge;
+            setSelectedExplanation(nextExp);
+            setSelectedGoal(nextGoal);
+            setSelectedChallenge(nextChal);
+            setBaseline({
+                explanation: nextExp,
+                goal: nextGoal,
+                challenge: nextChal,
             });
-            updateUser({ ai_preferences: res.data.ai_preferences });
-            haptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Success, true);
-            Alert.alert('Saved!', 'Your AI will now adapt to your preferences.', [
-                { text: 'Got it', onPress: () => (router.canGoBack() ? router.back() : router.replace('/(drawer)/(tabs)' as any)) },
-            ]);
-        } catch {
-            haptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Error, true);
-            Alert.alert('Preferences not saved', 'Please try again when you are back online.');
-        } finally {
-            setSaving(false);
+        }
+    }, [savedAnswers, initialExplanation, initialGoal, initialChallenge]);
+
+    const isDirty =
+        selectedExplanation !== baseline.explanation ||
+        selectedGoal !== baseline.goal ||
+        selectedChallenge !== baseline.challenge;
+
+    const goBack = () => {
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(drawer)/(tabs)/profile' as any);
         }
     };
 
-    const cardBg = C.card;
-    const cardBorder = C.border;
-    const innerBg = C.surfaceLow;
+    const performSave = async () => {
+        await setOnboardingData({
+            explanation_preference: selectedExplanation,
+            learning_style: selectedExplanation,
+            learning_goals: [selectedGoal],
+            study_challenges: [selectedChallenge],
+        });
+
+        const nextOnboardingAnswers = {
+            learning_goals: [selectedGoal],
+            explanation_preference: selectedExplanation,
+            study_challenges: [selectedChallenge],
+            daily_goal:
+                savedAnswers?.daily_goal ?? onboardingData?.daily_goal ?? '15',
+            reminder_choice:
+                savedAnswers?.reminder_choice ??
+                onboardingData?.reminder_choice ??
+                'evening',
+            reminder_enabled:
+                savedAnswers?.reminder_enabled ??
+                onboardingData?.reminder_enabled ??
+                true,
+            ...(savedAnswers?.reminder_time || onboardingData?.reminder_time
+                ? {
+                      reminder_time:
+                          savedAnswers?.reminder_time ??
+                          onboardingData?.reminder_time,
+                  }
+                : {}),
+        };
+
+        const nextAiPrefs = {
+            ...user?.ai_preferences,
+            learning_style: selectedExplanation,
+            onboarding_answers: nextOnboardingAnswers,
+        };
+
+        if (token) {
+            await api.post('me/onboarding', {
+                education_level: user?.ai_preferences?.education_level ?? '',
+                field_of_study: user?.ai_preferences?.field_of_study ?? '',
+                learning_style: selectedExplanation,
+                onboarding_data: nextOnboardingAnswers,
+            });
+        }
+
+        if (user) {
+            await updateUser({ ai_preferences: nextAiPrefs });
+        }
+    };
 
     return (
-        <View style={{ flex: 1, backgroundColor: C.background }}>
-            <ScreenHeader 
-                title="AI Personalization" 
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/(drawer)/settings' as any))}
-            />
+        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
+            <StatusBar style="dark" />
 
-            <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 160 }} showsVerticalScrollIndicator={false}>
-                {/* 1. Field of Study */}
-                <Animated.View
-                    key={`field-${animKey}`}
-                    entering={FadeInDown.delay(80).duration(400)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, borderWidth: 1 }}
-                    className="rounded-3xl p-5 shadow-sm mb-6"
+            {/* Top Header */}
+            <View
+                style={[
+                    styles.header,
+                    { paddingTop: Math.max(insets.top, 16) + 6 },
+                ]}
+            >
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    onPress={goBack}
+                    style={styles.backButton}
                 >
-                    <View className="flex-row items-center gap-3 mb-4">
-                        <View style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.15)' : '#E5F1FF' }} className="w-8 h-8 rounded-full flex-row items-center justify-center">
-                            <Text style={{ color: '#007AFF' }} className="font-bold text-xs">1</Text>
-                        </View>
-                        <Text style={{ color: C.text }} className="font-bold text-lg">Field of Study</Text>
-                    </View>
-                    <View style={{ backgroundColor: innerBg, borderColor: cardBorder }} className="rounded-2xl px-4 py-3 border">
-                        <TextInput
-                            value={field}
-                            onChangeText={setField}
-                            placeholder="E.g. Computer Science, Medicine..."
-                            placeholderTextColor={isDark ? '#8E8E93' : '#8E8E93'}
-                            style={{ color: C.text }}
-                            className="text-base"
-                        />
-                    </View>
-                </Animated.View>
+                    <ArrowLeft size={20} color="#101B54" strokeWidth={2.5} />
+                </TouchableOpacity>
+                <Text style={styles.headerTitle}>Learning style</Text>
+            </View>
 
-                {/* 2. Learning Style */}
-                <Animated.View
-                    key={`style-${animKey}`}
-                    entering={FadeInDown.delay(160).duration(400)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, borderWidth: 1 }}
-                    className="rounded-3xl p-5 shadow-sm mb-6"
-                >
-                    <View className="flex-row items-center gap-3 mb-4">
-                        <View style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.15)' : '#E5F1FF' }} className="w-8 h-8 rounded-full flex-row items-center justify-center">
-                            <Text style={{ color: '#007AFF' }} className="font-bold text-xs">2</Text>
-                        </View>
-                        <Text style={{ color: C.text }} className="font-bold text-lg">Learning Style</Text>
-                    </View>
-                    <View className="flex-row gap-3">
-                        {STYLES.map(item => {
-                            const isSelected = style === item.key;
-                            return (
-                                <Pressable
-                                    key={item.key}
-                                    onPress={() => { haptics.selectionAsync(); setStyle(item.key); }}
-                                    style={{
-                                        backgroundColor: isSelected ? (isDark ? 'rgba(0,122,255,0.15)' : '#E5F1FF') : innerBg,
-                                        borderColor: isSelected ? '#007AFF' : 'transparent',
-                                    }}
-                                    className="flex-1 p-4 rounded-2xl border"
-                                >
-                                    <View className="flex-row items-center gap-2 mb-2">
-                                        <Icon
-                                            name={item.icon}
-                                            size={17}
-                                            color={isSelected ? '#007AFF' : 'secondary'}
-                                        />
-                                        <Text style={{ color: isSelected ? '#007AFF' : C.text }} className="font-bold">{item.label}</Text>
-                                    </View>
-                                    <Text style={{ color: isSelected ? '#007AFF' : C.textSecondary }} className="text-xs">{item.desc}</Text>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-                </Animated.View>
+            <ScrollView
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    { paddingBottom: Math.max(insets.bottom + 110, 130) },
+                ]}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* 1. 2x2 Grid: How would you like me to explain things? */}
+                <Text style={styles.sectionHeader}>
+                    HOW WOULD YOU LIKE ME TO EXPLAIN THINGS?
+                </Text>
+                <View style={styles.gridList}>
+                    {explanationPreferences.map(({ id, label }) => {
+                        const isSelected = selectedExplanation === id;
+                        const StyleIcon = EXPLANATION_ICONS[id] ?? WandIcon;
+                        return (
+                            <Pressable
+                                key={id}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isSelected }}
+                                accessibilityLabel={label}
+                                onPress={() => {
+                                    void haptics.selectionAsync();
+                                    setSelectedExplanation(id);
+                                }}
+                                style={[
+                                    styles.gridCard,
+                                    isSelected && styles.cardSelected,
+                                ]}
+                            >
+                                {({ pressed }) => (
+                                    <Animated.View
+                                        style={[
+                                            styles.gridCardInner,
+                                            {
+                                                transform: [{ scale: pressed ? 0.98 : 1 }],
+                                                transitionProperty: 'transform',
+                                                transitionDuration: '120ms',
+                                                transitionTimingFunction: 'ease-out',
+                                            },
+                                        ]}
+                                    >
+                                        <View style={styles.gridTopRow}>
+                                            <Animated.View
+                                                style={[
+                                                    styles.optionIconWrap,
+                                                    isSelected &&
+                                                        styles.optionIconWrapSelected,
+                                                    {
+                                                        transform: [
+                                                            { scale: pressed ? 0.92 : 1 },
+                                                        ],
+                                                        transitionProperty: 'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction: 'ease-out',
+                                                    },
+                                                ]}
+                                            >
+                                                <StyleIcon width={32} height={32} />
+                                            </Animated.View>
 
-                {/* 3. AI Tone */}
-                <Animated.View
-                    key={`tone-${animKey}`}
-                    entering={FadeInDown.delay(240).duration(400)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, borderWidth: 1 }}
-                    className="rounded-3xl p-5 shadow-sm mb-6"
-                >
-                    <View className="flex-row items-center gap-3 mb-4">
-                        <View style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.15)' : '#E5F1FF' }} className="w-8 h-8 rounded-full flex-row items-center justify-center">
-                            <Text style={{ color: '#007AFF' }} className="font-bold text-xs">3</Text>
-                        </View>
-                        <Text style={{ color: C.text }} className="font-bold text-lg">Tutor Personality</Text>
-                    </View>
-                    <View className="flex-row flex-wrap gap-2">
-                        {TONES.map(item => {
-                            const isSelected = tone === item.key;
-                            return (
-                                <Pressable
-                                    key={item.key}
-                                    onPress={() => { haptics.selectionAsync(); setTone(item.key); }}
-                                    style={{
-                                        backgroundColor: isSelected ? '#007AFF' : innerBg,
-                                        borderColor: isSelected ? '#007AFF' : cardBorder,
-                                    }}
-                                    className="flex-row items-center gap-2 px-4 py-2.5 rounded-full border"
-                                >
-                                    <Icon
-                                        name={item.icon}
-                                        size={17}
-                                        color={isSelected ? '#FFFFFF' : 'secondary'}
-                                    />
-                                    <Text style={{ color: isSelected ? '#FFFFFF' : C.text }} className="font-bold">{item.label}</Text>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-                </Animated.View>
+                                            <View
+                                                style={[
+                                                    styles.radioCircle,
+                                                    isSelected &&
+                                                        styles.radioCircleSelected,
+                                                ]}
+                                            >
+                                                {isSelected ? (
+                                                    <Check
+                                                        size={14}
+                                                        color={DASHBOARD_THEME.ink}
+                                                        strokeWidth={3}
+                                                    />
+                                                ) : null}
+                                            </View>
+                                        </View>
 
-                {/* 4. Study Goal */}
-                <Animated.View
-                    key={`goal-${animKey}`}
-                    entering={FadeInDown.delay(320).duration(400)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, borderWidth: 1 }}
-                    className="rounded-3xl p-5 shadow-sm mb-6"
-                >
-                    <View className="flex-row items-center gap-3 mb-4">
-                        <View style={{ backgroundColor: isDark ? 'rgba(0,122,255,0.15)' : '#E5F1FF' }} className="w-8 h-8 rounded-full flex-row items-center justify-center">
-                            <Text style={{ color: '#007AFF' }} className="font-bold text-xs">4</Text>
-                        </View>
-                        <Text style={{ color: C.text }} className="font-bold text-lg">Default Output Goal</Text>
-                    </View>
-                    <View className="gap-2">
-                        {GOALS.map(item => {
-                            const isSelected = academicGoal === item.key;
-                            return (
-                                <Pressable
-                                    key={item.key}
-                                    onPress={() => { haptics.selectionAsync(); setAcademicGoal(item.key); }}
-                                    style={{
-                                        backgroundColor: isSelected ? (isDark ? 'rgba(0,122,255,0.15)' : '#E5F1FF') : innerBg,
-                                        borderColor: isSelected ? '#007AFF' : 'transparent',
-                                    }}
-                                    className="flex-row items-center p-4 rounded-2xl border shadow-sm"
-                                >
-                                    <View
+                                        <Text style={styles.gridTitle}>{label}</Text>
+                                    </Animated.View>
+                                )}
+                            </Pressable>
+                        );
+                    })}
+                </View>
+
+                {/* 2. Normal Full-Width Cards: What's keeping you in the dark? */}
+                <Text style={styles.sectionHeader}>
+                    WHAT&apos;S KEEPING YOU IN THE DARK?
+                </Text>
+                <View style={styles.cardList}>
+                    {learningGoals.map(({ id, label }) => {
+                        const isSelected = selectedGoal === id;
+                        const GoalIcon = GOAL_ICONS[id] ?? WandIcon;
+                        return (
+                            <Pressable
+                                key={id}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isSelected }}
+                                accessibilityLabel={label}
+                                onPress={() => {
+                                    void haptics.selectionAsync();
+                                    setSelectedGoal(id);
+                                }}
+                                style={[
+                                    styles.optionCard,
+                                    isSelected && styles.cardSelected,
+                                ]}
+                            >
+                                {({ pressed }) => (
+                                    <Animated.View
                                         style={{
-                                            width: 36,
-                                            height: 36,
-                                            borderRadius: 12,
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            backgroundColor: isSelected
-                                                ? (isDark ? 'rgba(0,122,255,0.2)' : 'rgba(0,122,255,0.12)')
-                                                : (isDark ? 'rgba(255,255,255,0.06)' : '#FFFFFF'),
-                                            marginRight: 12,
+                                            transform: [{ scale: pressed ? 0.985 : 1 }],
+                                            transitionProperty: 'transform',
+                                            transitionDuration: '120ms',
+                                            transitionTimingFunction: 'ease-out',
                                         }}
                                     >
-                                        <Icon
-                                            name={item.icon}
-                                            size={18}
-                                            color={isSelected ? 'primary' : 'secondary'}
-                                        />
-                                    </View>
-                                    <View className="flex-1">
-                                        <Text style={{ color: isSelected ? '#007AFF' : C.text }} className="font-bold text-base mb-0.5">{item.label}</Text>
-                                        <Text style={{ color: isSelected ? '#007AFF' : C.textSecondary }} className="text-xs">{item.desc}</Text>
-                                    </View>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-                </Animated.View>
+                                        <View style={styles.optionRow}>
+                                            <Animated.View
+                                                style={[
+                                                    styles.optionIconWrap,
+                                                    isSelected &&
+                                                        styles.optionIconWrapSelected,
+                                                    {
+                                                        transform: [
+                                                            { scale: pressed ? 0.92 : 1 },
+                                                        ],
+                                                        transitionProperty: 'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction: 'ease-out',
+                                                    },
+                                                ]}
+                                            >
+                                                <GoalIcon width={32} height={32} />
+                                            </Animated.View>
+
+                                            <View style={styles.optionCopyCol}>
+                                                <Text style={styles.optionTitle}>
+                                                    {label}
+                                                </Text>
+                                            </View>
+
+                                            <View
+                                                style={[
+                                                    styles.radioCircle,
+                                                    isSelected &&
+                                                        styles.radioCircleSelected,
+                                                ]}
+                                            >
+                                                {isSelected ? (
+                                                    <Check
+                                                        size={14}
+                                                        color={DASHBOARD_THEME.ink}
+                                                        strokeWidth={3}
+                                                    />
+                                                ) : null}
+                                            </View>
+                                        </View>
+                                    </Animated.View>
+                                )}
+                            </Pressable>
+                        );
+                    })}
+                </View>
+
+                {/* 3. 2x2 Grid: What's giving you the most trouble? */}
+                <Text style={styles.sectionHeader}>
+                    WHAT&apos;S GIVING YOU THE MOST TROUBLE?
+                </Text>
+                <View style={styles.gridList}>
+                    {studyChallenges.map(({ id, label }) => {
+                        const isSelected = selectedChallenge === id;
+                        const ChallengeIcon = CHALLENGE_ICONS[id] ?? WandIcon;
+                        return (
+                            <Pressable
+                                key={id}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isSelected }}
+                                accessibilityLabel={label}
+                                onPress={() => {
+                                    void haptics.selectionAsync();
+                                    setSelectedChallenge(id);
+                                }}
+                                style={[
+                                    styles.gridCard,
+                                    isSelected && styles.cardSelected,
+                                ]}
+                            >
+                                {({ pressed }) => (
+                                    <Animated.View
+                                        style={[
+                                            styles.gridCardInner,
+                                            {
+                                                transform: [{ scale: pressed ? 0.98 : 1 }],
+                                                transitionProperty: 'transform',
+                                                transitionDuration: '120ms',
+                                                transitionTimingFunction: 'ease-out',
+                                            },
+                                        ]}
+                                    >
+                                        <View style={styles.gridTopRow}>
+                                            <Animated.View
+                                                style={[
+                                                    styles.optionIconWrap,
+                                                    isSelected &&
+                                                        styles.optionIconWrapSelected,
+                                                    {
+                                                        transform: [
+                                                            { scale: pressed ? 0.92 : 1 },
+                                                        ],
+                                                        transitionProperty: 'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction: 'ease-out',
+                                                    },
+                                                ]}
+                                            >
+                                                <ChallengeIcon width={32} height={32} />
+                                            </Animated.View>
+
+                                            <View
+                                                style={[
+                                                    styles.radioCircle,
+                                                    isSelected &&
+                                                        styles.radioCircleSelected,
+                                                ]}
+                                            >
+                                                {isSelected ? (
+                                                    <Check
+                                                        size={14}
+                                                        color={DASHBOARD_THEME.ink}
+                                                        strokeWidth={3}
+                                                    />
+                                                ) : null}
+                                            </View>
+                                        </View>
+
+                                        <Text style={styles.gridTitle}>{label}</Text>
+                                    </Animated.View>
+                                )}
+                            </Pressable>
+                        );
+                    })}
+                </View>
             </ScrollView>
 
-            {/* Sticky Save Footer */}
-            <View
-                style={{
-                    backgroundColor: isDark ? 'rgba(28,28,30,0.95)' : 'rgba(255,255,255,0.95)',
-                    borderTopColor: cardBorder,
-                    paddingBottom: Math.max(insets.bottom, 24),
-                }}
-                className="absolute bottom-0 left-0 right-0 border-t px-6 pt-4"
-            >
-                <View style={{ width: '100%', alignItems: 'center' }}>
-                    <AnimatedButton
-                        title="Save Preferences"
-                        onPress={handleSave}
-                        loading={saving}
-                        disabled={saving}
-                        type="capsule"
-                        backgroundColor="#007AFF"
-                        shadowColor="#0066D6"
-                        fullWidth
-                    />
-                </View>
-            </View>
+            {/* Floating Dirty-State 3D Capsule + Full-Screen Faint Skeemy Loader */}
+            <FloatingSaveCapsule
+                visible={isDirty}
+                label="Save learning style"
+                loadingTitle="Dialing in your learning style..."
+                onSave={performSave}
+                onSuccess={goBack}
+            />
         </View>
     );
 }
+
+const styles = StyleSheet.create({
+    root: {
+        flex: 1,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingBottom: 16,
+        gap: 12,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        borderCurve: 'continuous',
+        backgroundColor: DASHBOARD_THEME.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    headerTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 23,
+        lineHeight: 28,
+        color: DASHBOARD_THEME.ink,
+        letterSpacing: -0.4,
+    },
+    scrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 4,
+    },
+    sectionHeader: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 12,
+        letterSpacing: 0.6,
+        color: DASHBOARD_THEME.textMuted,
+        marginBottom: 8,
+        marginLeft: 4,
+    },
+    gridList: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginBottom: 24,
+    },
+    gridCard: {
+        flexGrow: 1,
+        flexBasis: '46%',
+        minHeight: 132,
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.tile,
+        borderCurve: 'continuous',
+        padding: 16,
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    gridCardInner: {
+        flex: 1,
+        justifyContent: 'space-between',
+    },
+    gridTopRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        justifyContent: 'space-between',
+        marginBottom: 12,
+    },
+    gridTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 14.5,
+        lineHeight: 19,
+        color: DASHBOARD_THEME.ink,
+    },
+    cardList: {
+        gap: 12,
+        marginBottom: 24,
+    },
+    optionCard: {
+        backgroundColor: DASHBOARD_THEME.card,
+        borderRadius: DASHBOARD_THEME.radii.tile,
+        borderCurve: 'continuous',
+        padding: 16,
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.borderLight,
+        ...DASHBOARD_THEME.cardShadow,
+    },
+    cardSelected: {
+        borderColor: DASHBOARD_THEME.primary,
+        backgroundColor: DASHBOARD_THEME.card,
+    },
+    optionRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    optionIconWrap: {
+        width: 40,
+        height: 40,
+        backgroundColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    optionIconWrapSelected: {
+        backgroundColor: 'transparent',
+    },
+    optionCopyCol: {
+        flex: 1,
+        marginLeft: 12,
+        paddingRight: 12,
+    },
+    optionTitle: {
+        fontFamily: 'Allo-Bold',
+        fontSize: 15.5,
+        lineHeight: 20,
+        color: DASHBOARD_THEME.ink,
+    },
+    radioCircle: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderCurve: 'continuous',
+        borderWidth: 1.5,
+        borderColor: DASHBOARD_THEME.border,
+        backgroundColor: DASHBOARD_THEME.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    radioCircleSelected: {
+        backgroundColor: DASHBOARD_THEME.accentSoft,
+        borderColor: '#FFC21C',
+    },
+});
