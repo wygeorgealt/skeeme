@@ -30,9 +30,61 @@ let cachedNetInfo: NetInfoState | null = null;
 let serviceFailureNotified = false;
 let lastDismissedAt = 0;
 
+export const OFFLINE_ERROR_MESSAGE =
+    "You're offline. Connect to the internet and try again.";
+
 export function resetServiceFailureNotification() {
     serviceFailureNotified = false;
     lastDismissedAt = Date.now();
+}
+
+export function isCurrentlyOffline(): boolean {
+    if (
+        cachedNetInfo &&
+        (cachedNetInfo.isConnected === false ||
+            cachedNetInfo.isInternetReachable === false)
+    ) {
+        return true;
+    }
+    return useAuthStore.getState().connectionState === 'offline';
+}
+
+export async function checkIsOffline(): Promise<boolean> {
+    try {
+        const state = await NetInfo.fetch();
+        handleNetInfoChange(state);
+        return (
+            state.isConnected === false ||
+            state.isInternetReachable === false
+        );
+    } catch {
+        return isCurrentlyOffline();
+    }
+}
+
+export function isNetworkUnavailableError(err: unknown): boolean {
+    if (isCurrentlyOffline()) return true;
+    if (!err) return false;
+    if (typeof err === 'string') {
+        return /offline|network|internet|connect|unreachable|timeout|econn|enotfound/i.test(
+            err,
+        );
+    }
+    if (typeof err === 'object') {
+        const anyErr = err as { response?: unknown; message?: string; code?: string };
+        if (anyErr.response === undefined && (anyErr.message || anyErr.code)) {
+            if (
+                anyErr.code === 'ERR_NETWORK' ||
+                anyErr.code === 'ECONNABORTED' ||
+                /network|internet|offline|connect|timeout|econn/i.test(
+                    String(anyErr.message || ''),
+                )
+            ) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 function handleNetInfoChange(state: NetInfoState) {
@@ -182,21 +234,16 @@ api.interceptors.response.use(
             });
         }
 
-        // Centralise service failures so individual screens never need to render a
-        // raw Axios error or compete to show their own alert/modal.
+        // Silently transition to offline / serverDown mode instead of interrupting
+        // browsing with a global modal popup. Generation screens surface the red
+        // sad mascot inline when the user explicitly triggers an AI action.
         if (response?.status && response.status >= 500 && !(config as any)?.skipGlobalError) {
             useAuthStore.getState().setConnectionState('serverDown');
-            notifyServiceFailure('Skeeme is temporarily unavailable. Your saved content is still available offline; please try again later.');
+            useAuthStore.getState().setGlobalError(null);
         } else if (isNetworkError) {
-            const offline = cachedNetInfo?.isConnected === false || cachedNetInfo?.isInternetReachable === false;
             const store = useAuthStore.getState();
-            if (offline) {
-                store.setConnectionState('offline');
-                store.setGlobalError(null);
-            } else {
-                store.setConnectionState('serverDown');
-                notifyServiceFailure('Skeeme can’t reach the server right now. Please try again later.');
-            }
+            store.setConnectionState('offline');
+            store.setGlobalError(null);
         }
 
         // Sanitize raw errors before they reach local Alert.alert() catches

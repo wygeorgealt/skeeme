@@ -1,0 +1,74 @@
+appId: com.skeeme.app
+name: 04-profile-settings-and-paywall
+tags:
+  - profile
+  - paywalls
+---
+# Tests Profile tab navigation, Study History, Preferences, Daily Goals, Reminders, and Upgrade paywall
+- launchApp:
+    clearState: false
+
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: ".*http://.*:8081.*"
+
+- extendedWaitUntil:
+    visible: "Your Daily Glow"
+    timeout: 25000
+
+# 1. Navigate to Profile tab
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "Learning style"
+    timeout: 8000
+- assertVisible: "Daily goals"
+- assertVisible: "Reminders"
+- assertVisible: "Study history"
+
+# 2. Verify Study History opens cleanly (not redirected back to Home)
+- tapOn: "Study history"
+- extendedWaitUntil:
+    visible:
+      text: ".*History.*|.*Quizzes.*|.*Flashcards.*|.*Saved.*"
+    timeout: 8000
+- back
+
+# 3. Verify Daily Goals screen & animated mascot
+- extendedWaitUntil:
+    visible: "Daily goals"
+    timeout: 8000
+- tapOn: "Daily goals"
+- extendedWaitUntil:
+    visible:
+      text: ".*min.*"
+    timeout: 8000
+- back
+
+# 4. Verify Reminders screen
+- extendedWaitUntil:
+    visible: "Reminders"
+    timeout: 8000
+- tapOn: "Reminders"
+- extendedWaitUntil:
+    visible: "Morning"
+    timeout: 8000
+- back
+
+# 5. Trigger Upgrade Paywall from Profile banner (Free user)
+- extendedWaitUntil:
+    visible: "Learning style"
+    timeout: 8000
+- runFlow:
+    when:
+      visible:
+        text: ".*Upgrade.*|.*Unlock.*"
+    commands:
+      - tapOn:
+          text: ".*Upgrade.*|.*Unlock.*"
+      - extendedWaitUntil:
+          visible:
+            text: ".*50% OFF FIRST YEAR.*|.*Yearly.*|.*Restore purchases.*"
+          timeout: 12000

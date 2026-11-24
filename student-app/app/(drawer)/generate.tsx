@@ -28,7 +28,7 @@ import ValidationIcon from '@/assets/icons/streamline-stickies-duo/Validation-1-
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import RecycleIcon from '@/assets/icons/streamline-stickies-duo/Recycle--Streamline-Stickies.svg';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { QuizSetupView } from '@/components/quiz/QuizSetupView';
 import { MCQCard } from '@/components/quiz/MCQCard';
@@ -37,25 +37,19 @@ import { SkeemyGenerationState } from '@/components/ui/SkeemyGenerationState';
 import { Text } from '@/components/ui/Text';
 import type { Difficulty, FormatType, Question, QuizMode } from '@/components/quiz/QuizTypes';
 import { streamQuizGenerate } from '@/lib/aiStream';
-import { api } from '@/lib/api';
+import {
+    OFFLINE_ERROR_MESSAGE,
+    api,
+    checkIsOffline,
+    isCurrentlyOffline,
+    isNetworkUnavailableError,
+} from '@/lib/api';
 import { posthog } from '@/lib/posthog';
 import { markGenerationSuccess } from '@/lib/storeReview';
 import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
-
-const LOADING_STAGES_TOPIC = [
-    'Lighting up your quiz...',
-    'Crafting thoughtful questions...',
-    'Polishing answer explanations...',
-];
-
-const LOADING_STAGES_FILE = [
-    'Reading your study material...',
-    'Crafting thoughtful questions...',
-    'Polishing answer explanations...',
-];
 
 function parsePartialQuestionsJson(json: string): Question[] | null {
     try {
@@ -88,6 +82,8 @@ function parsePartialQuestionsJson(json: string): Question[] | null {
 }
 
 export default function GenerateQuizScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const reduceMotion = useReducedMotion();
     const queryClient = useQueryClient();
@@ -121,7 +117,6 @@ export default function GenerateQuizScreen() {
     // Loading / error / save state
     const [isLoading, setIsLoading] = useState(false);
     const [minLoaderDone, setMinLoaderDone] = useState(true);
-    const [loadingStage, setLoadingStage] = useState('Lighting up your quiz...');
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
@@ -173,8 +168,9 @@ export default function GenerateQuizScreen() {
                     setExtractionId(payload.extractionId);
                 }
                 if (params.autoStart === 'true') {
-                    setIsLoading(true);
-                    setLoadingStage('Lighting up your quiz...');
+                    if (!isCurrentlyOffline()) {
+                        setIsLoading(true);
+                    }
                     setPendingAutoQuiz({
                         topic: resolvedTopic,
                         content: payload.content || null,
@@ -547,6 +543,20 @@ export default function GenerateQuizScreen() {
                 extractionId: override.extractionId ?? null,
             };
         }
+
+        // If offline, skip the thumbs-up loading mascot completely and show
+        // the red sad mascot immediately with a clear network error message.
+        if (await checkIsOffline()) {
+            setIsLoading(false);
+            setMinLoaderDone(true);
+            setGenerationError(OFFLINE_ERROR_MESSAGE);
+            void haptics.notificationAsync(
+                ExpoHaptics.NotificationFeedbackType.Error,
+                true,
+            );
+            return;
+        }
+
         setIsLoading(true);
         if (minLoaderTimerRef.current) {
             clearTimeout(minLoaderTimerRef.current);
@@ -561,7 +571,6 @@ export default function GenerateQuizScreen() {
                 minLoaderTimerRef.current = null;
             }, 5200);
         }
-        setLoadingStage('Lighting up your quiz...');
         setQuestions([]);
         setSelectedAnswers({});
         setTheoryResults({});
@@ -576,13 +585,6 @@ export default function GenerateQuizScreen() {
         if (timerEnabled) {
             setTimeLeft((parseInt(timerMinutes, 10) || 10) * 60);
         }
-
-        const stages = mode === 'file' ? LOADING_STAGES_FILE : LOADING_STAGES_TOPIC;
-        let stageIdx = 0;
-        const stageInterval = setInterval(() => {
-            stageIdx = Math.min(stageIdx + 1, stages.length - 1);
-            setLoadingStage(stages[stageIdx]);
-        }, 4000);
 
         try {
             const types =
@@ -600,9 +602,6 @@ export default function GenerateQuizScreen() {
                     content: effectiveContent,
                 },
                 {
-                    onStatus: (message) => {
-                        setLoadingStage(message);
-                    },
                     onToken: (token) => {
                         accumulatedJson += token;
                         const partial = parsePartialQuestionsJson(accumulatedJson);
@@ -614,26 +613,30 @@ export default function GenerateQuizScreen() {
                         }
                     },
                     onComplete: (fullText) => {
-                        clearInterval(stageInterval);
                         finishGeneration(fullText || accumulatedJson);
                     },
                     onError: (error, isDailyLimitReached) => {
-                        clearInterval(stageInterval);
                         setIsLoading(false);
                         setMinLoaderDone(true);
                         if (!isDailyLimitReached) {
                             setGenerationError(
-                                error ||
-                                    'Could not generate your quiz right now. Please try again.',
+                                isNetworkUnavailableError(error)
+                                    ? OFFLINE_ERROR_MESSAGE
+                                    : error ||
+                                          'Could not generate your quiz right now. Please try again.',
                             );
                         }
                     },
                 },
             );
-        } catch {
-            clearInterval(stageInterval);
+        } catch (err) {
             setIsLoading(false);
-            setGenerationError('Failed to start generation. Please check your connection.');
+            setMinLoaderDone(true);
+            setGenerationError(
+                isNetworkUnavailableError(err)
+                    ? OFFLINE_ERROR_MESSAGE
+                    : 'Failed to start generation. Please check your connection.',
+            );
         }
     };
 
@@ -690,7 +693,7 @@ export default function GenerateQuizScreen() {
         return (
             <SkeemyGenerationState
                 phase="loading"
-                loadingTitle={loadingStage || 'Lighting up your quiz...'}
+                loadingTitle="Lighting up your quiz..."
             />
         );
     }
@@ -707,8 +710,8 @@ export default function GenerateQuizScreen() {
                 : 10;
 
         return (
-            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-                <StatusBar style="dark" />
+            <View style={[styles.root, { backgroundColor: T.surface }]}>
+                <StatusBar style={T.statusBarStyle} />
 
                 <View style={[styles.setupHeader, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
                     <TouchableOpacity
@@ -718,7 +721,7 @@ export default function GenerateQuizScreen() {
                         onPress={handleDiscardOrBack}
                         style={styles.backButton}
                     >
-                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
                     <Text style={styles.setupHeaderTitle}>Create quiz</Text>
                 </View>
@@ -763,8 +766,8 @@ export default function GenerateQuizScreen() {
               : 'Take a fresh pass while the answers are warm.';
 
         return (
-            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-                <StatusBar style="dark" />
+            <View style={[styles.root, { backgroundColor: T.surface }]}>
+                <StatusBar style={T.statusBarStyle} />
 
                 <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
                     <TouchableOpacity
@@ -774,7 +777,7 @@ export default function GenerateQuizScreen() {
                         onPress={handleResetOrDone}
                         style={styles.backButton}
                     >
-                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
                 </View>
 
@@ -855,7 +858,7 @@ export default function GenerateQuizScreen() {
                                     ]}
                                 >
                                     <RecycleIcon width={20} height={20} />
-                                    <Text style={styles.capsuleLabel}>Retake</Text>
+                                    <Text style={styles.secondaryCapsuleLabel}>Retake</Text>
                                 </View>
                             </View>
                         </Pressable>
@@ -898,8 +901,8 @@ export default function GenerateQuizScreen() {
     const ctaTitle = isLastQuestion ? 'Finish' : 'Next';
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Clean Top Bar: Circular Back + Compact Progress Track + Counter/Timer Pill */}
             <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -910,7 +913,7 @@ export default function GenerateQuizScreen() {
                     onPress={handleDiscardOrBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
 
                 <View style={styles.progressCenterWrap}>
@@ -996,233 +999,240 @@ export default function GenerateQuizScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    setupHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        gap: 14,
-    },
-    setupHeaderTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 22,
-        lineHeight: 27,
-        letterSpacing: -0.4,
-        color: DASHBOARD_THEME.ink,
-    },
-    headerBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    progressCenterWrap: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    progressTrack: {
-        width: 112,
-        height: 5,
-        borderRadius: 2.5,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-    },
-    progressFill: {
-        height: '100%',
-        borderRadius: 2.5,
-        backgroundColor: DASHBOARD_THEME.primary,
-    },
-    counterPill: {
-        minHeight: 34,
-        paddingHorizontal: 12,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    counterText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12.5,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 8,
-    },
-    floatingPositioner: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 40,
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        elevation: 6,
-    },
-    capsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 24,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    secondaryCapsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 22,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    checkBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    resultScroll: {
-        flexGrow: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 20,
-        paddingTop: 6,
-    },
-    heroStageWrap: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 4,
-    },
-    scoreBlock: {
-        alignItems: 'center',
-        marginTop: 6,
-        paddingHorizontal: 12,
-    },
-    resultScore: {
-        fontFamily: 'Allo-Black',
-        fontSize: 66,
-        lineHeight: 72,
-        letterSpacing: -2.4,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    resultSubcopy: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        marginTop: 6,
-    },
-    statsBentoRow: {
-        flexDirection: 'row',
-        alignItems: 'stretch',
-        gap: 10,
-        marginTop: 22,
-        width: '100%',
-    },
-    statBentoCard: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        paddingVertical: 14,
-        paddingHorizontal: 10,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 4,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    statBentoValue: {
-        fontFamily: 'Allo-Black',
-        fontSize: 22,
-        lineHeight: 26,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-        marginTop: 2,
-    },
-    statBentoLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    resultBottomDock: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        zIndex: 40,
-    },
-    resultDockRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    dockBtnFlexSecondary: {
-        flex: 1,
-    },
-    dockBtnFlexPrimary: {
-        flex: 1.15,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        setupHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            gap: 14,
+        },
+        setupHeaderTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 22,
+            lineHeight: 27,
+            letterSpacing: -0.4,
+            color: T.ink,
+        },
+        headerBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        progressCenterWrap: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        progressTrack: {
+            width: 112,
+            height: 5,
+            borderRadius: 2.5,
+            backgroundColor: T.borderLight,
+            overflow: 'hidden',
+        },
+        progressFill: {
+            height: '100%',
+            borderRadius: 2.5,
+            backgroundColor: T.primary,
+        },
+        counterPill: {
+            minHeight: 34,
+            paddingHorizontal: 12,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        counterText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12.5,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        scroll: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 8,
+        },
+        floatingPositioner: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 40,
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.18,
+            shadowRadius: 12,
+            elevation: 6,
+        },
+        capsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 24,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        secondaryCapsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 22,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        checkBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.goldCtaText,
+        },
+        secondaryCapsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        resultScroll: {
+            flexGrow: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+            paddingTop: 6,
+        },
+        heroStageWrap: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: 4,
+        },
+        scoreBlock: {
+            alignItems: 'center',
+            marginTop: 6,
+            paddingHorizontal: 12,
+        },
+        resultScore: {
+            fontFamily: 'Allo-Black',
+            fontSize: 66,
+            lineHeight: 72,
+            letterSpacing: -2.4,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        resultSubcopy: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            lineHeight: 20,
+            color: T.textSecondary,
+            textAlign: 'center',
+            marginTop: 6,
+        },
+        statsBentoRow: {
+            flexDirection: 'row',
+            alignItems: 'stretch',
+            gap: 10,
+            marginTop: 22,
+            width: '100%',
+        },
+        statBentoCard: {
+            flex: 1,
+            backgroundColor: T.card,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            paddingVertical: 14,
+            paddingHorizontal: 10,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            ...T.cardShadow,
+        },
+        statBentoValue: {
+            fontFamily: 'Allo-Black',
+            fontSize: 22,
+            lineHeight: 26,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+            marginTop: 2,
+        },
+        statBentoLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.textSecondary,
+        },
+        resultBottomDock: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            zIndex: 40,
+        },
+        resultDockRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+        },
+        dockBtnFlexSecondary: {
+            flex: 1,
+        },
+        dockBtnFlexPrimary: {
+            flex: 1.15,
+        },
+    });

@@ -1,5 +1,6 @@
 import React from 'react';
-import { TouchableOpacity, StyleSheet, useColorScheme, ViewStyle, TextStyle } from 'react-native';
+import { TouchableOpacity, StyleSheet, ViewStyle, TextStyle } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors, FontSize, Spacing, Radius } from '@/constants/theme';
 import { LoadingSpinner } from '../LoadingSpinner';
 import { Text } from '@/components/ui/Text';

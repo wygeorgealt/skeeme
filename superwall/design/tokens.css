@@ -1,0 +1,117 @@
+/*
+ * Skeeme Paywall Design System Tokens
+ * Matches student-app/components/dashboard/dashboardTokens.ts:
+ *   Light: crisp alabaster #F7F9FC, #FFFFFF cards, #101B54 ink, #0755B5 cobalt, #FFD500 gold CTA
+ *   Dark (:root.dark stamped by SDK): pure OLED #000000, #121214 cards, #1C1C1E elevated, #3B8CFF cobalt
+ */
+:root {
+  --color-bg: #f7f9fc;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f5fa;
+  --color-fg: #101b54;
+  --color-fg-secondary: #52607a;
+  --color-fg-tertiary: #65748e;
+  --color-border: #e6ecf5;
+  --color-border-strong: #d5dfec;
+  --color-wash: rgba(16, 27, 84, 0.04);
+
+  --color-cobalt: #0755b5;
+  --color-cobalt-depth: #04397e;
+  --color-cobalt-soft: #eef4ff;
+
+  --color-accent: #ffd500;
+  --color-accent-hover: #f5cc00;
+  --color-accent-ink: #101b54;
+  --color-accent-subtle: #fff4cf;
+  --color-accent-border: #ffe28a;
+  --color-accent-badge-ink: #101b54;
+
+  --color-glow: radial-gradient(
+    circle,
+    rgba(255, 213, 0, 0.24) 0%,
+    rgba(7, 85, 181, 0.09) 52%,
+    rgba(247, 249, 252, 0) 74%
+  );
+  --color-card-shadow: 0 2px 10px rgba(16, 27, 84, 0.05);
+  --color-cta-lip: #0755b5;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+
+  --text-xs: 0.78125rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: clamp(1.375rem, 5.2vw, 1.625rem);
+  --text-2xl: clamp(1.625rem, 6.4vw, 2rem);
+
+  --leading-tight: 1.12;
+  --leading-snug: 1.25;
+  --leading-normal: 1.45;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-heavy: 800;
+
+  --tracking-tight: -0.028em;
+  --tracking-snug: -0.016em;
+  --tracking-normal: -0.005em;
+  --tracking-caps: 0.06em;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-full: 999px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-press: 80ms;
+  --duration-ui: 180ms;
+  --duration-enter: 340ms;
+
+  color-scheme: light;
+}
+
+:root.dark {
+  --color-bg: #000000;
+  --color-surface: #121214;
+  --color-surface-subtle: #1c1c1e;
+  --color-fg: #ffffff;
+  --color-fg-secondary: #a1a1aa;
+  --color-fg-tertiary: #8a8a94;
+  --color-border: #222225;
+  --color-border-strong: #2c2c2e;
+  --color-wash: rgba(255, 255, 255, 0.06);
+
+  --color-cobalt: #3b8cff;
+  --color-cobalt-depth: #0a66d6;
+  --color-cobalt-soft: rgba(59, 140, 255, 0.16);
+
+  --color-accent: #ffd500;
+  --color-accent-hover: #f5cc00;
+  --color-accent-ink: #101b54;
+  --color-accent-subtle: #241d06;
+  --color-accent-border: #5c480f;
+  --color-accent-badge-ink: #ffe47a;
+
+  --color-glow: radial-gradient(
+    circle,
+    rgba(255, 213, 0, 0.2) 0%,
+    rgba(59, 140, 255, 0.12) 52%,
+    rgba(0, 0, 0, 0) 74%
+  );
+  --color-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  --color-cta-lip: #0a66d6;
+
+  color-scheme: dark;
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MaskoView, type MaskoHandle } from '@masko/player-react-native';
 import { Image, type ImageSourcePropType, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -44,7 +44,6 @@ export function AnimatedMascot({
   const playerRef = useRef<MaskoHandle>(null);
   const playbackEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentAnimation = useRef(animation);
-  const currentPlaybackKey = useRef(playbackKey);
   const hasStartedPlayback = useRef(false);
   const hasCompletedPlayback = useRef(false);
   const posterSource = MASCOT_POSTERS[animation];
@@ -83,9 +82,18 @@ export function AnimatedMascot({
     };
   }, [animation]);
 
-  useEffect(() => {
-    if (currentPlaybackKey.current === playbackKey) return;
-    currentPlaybackKey.current = playbackKey;
+  // Reset the native MaskoNativeView synchronously on unmount so React Native Fabric
+  // never recycles a paused or mid-clip player (e.g. Reminders -> Daily goals) into the
+  // next screen on its final frame.
+  useLayoutEffect(() => {
+    return () => {
+      playerRef.current?.reset();
+    };
+  }, []);
+
+  // Always start from frame 0 on mount and whenever clip or playbackKey changes so a
+  // Fabric-recycled native view that kept the same clip URL still plays from the beginning.
+  useLayoutEffect(() => {
     hasStartedPlayback.current = false;
     hasCompletedPlayback.current = false;
     if (playbackEndTimer.current !== null) {
@@ -93,10 +101,10 @@ export function AnimatedMascot({
       playbackEndTimer.current = null;
     }
 
-    if (reduceMotion) return;
+    if (!clip || reduceMotion) return;
     playerRef.current?.reset();
     playerRef.current?.play();
-  }, [playbackKey, reduceMotion]);
+  }, [clip, playbackKey, reduceMotion]);
 
   const handlePlaybackStart = useCallback(() => {
     setHasRenderedFrame(true);
@@ -164,10 +172,18 @@ export function AnimatedMascot({
           onPose={handlePlaybackStart}
           onClip={handleClip}
           onError={({ code, detail }) => {
-            console.error(
-              `[AnimatedMascot] Playback failed (${code})`,
-              detail,
-            );
+            if (code === 'missing_end') {
+              // Simulator software HEVC decode can lag wall-clock under heavy CPU load
+              // (e.g. Metro rebuild or Maestro UI polling). Restart loop quietly if still active.
+              if (!hasCompletedPlayback.current) {
+                playerRef.current?.reset();
+                playerRef.current?.play();
+              }
+              return;
+            }
+            if (__DEV__) {
+              console.warn(`[AnimatedMascot] Playback failed (${code})`, detail);
+            }
             onPlaybackError?.();
           }}
           style={[styles.animation, { width: size, height: size }]}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Modal,
     Pressable,
@@ -23,8 +23,13 @@ import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { loadMascotClip } from '@/components/mascotClip';
 import type { MascotAnimation } from '@/components/mascotClipUrls';
 import { Text } from '@/components/ui/Text';
+import {
+    OFFLINE_ERROR_MESSAGE,
+    checkIsOffline,
+    isNetworkUnavailableError,
+} from '@/lib/api';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME } from './dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from './dashboardTokens';
 
 const LIGHTS_UP_DURATION_MS = 5200;
 const LIGHTS_UP_STOP_MS = 5140;
@@ -52,6 +57,8 @@ export function FloatingSaveCapsule({
     onSave,
     onSuccess,
 }: FloatingSaveCapsuleProps) {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const { height: screenHeight } = useWindowDimensions();
     const reduceMotion = useReducedMotion();
@@ -103,23 +110,43 @@ export function FloatingSaveCapsule({
         const runId = activeRunRef.current + 1;
         activeRunRef.current = runId;
 
+        const openOverlay = () => {
+            if (!overlayVisible) {
+                setOverlayVisible(true);
+                sheetTranslateY.value = reduceMotion ? 0 : screenHeight;
+                sheetOpacity.value = 0;
+
+                sheetOpacity.value = withTiming(1, { duration: 240 });
+                sheetTranslateY.value = reduceMotion
+                    ? 0
+                    : withTiming(0, {
+                          duration: 360,
+                          easing: Easing.out(Easing.cubic),
+                      });
+            }
+        };
+
+        // If offline, skip the thumbs-up loading mascot completely and go straight
+        // to the red sad mascot with a clear network error message.
+        if (await checkIsOffline()) {
+            if (activeRunRef.current !== runId) return;
+            void haptics.notificationAsync(
+                ExpoHaptics.NotificationFeedbackType.Error,
+                true,
+            );
+            setPlaybackKey((k) => k + 1);
+            setErrorText(OFFLINE_ERROR_MESSAGE);
+            setPhase('error');
+            openOverlay();
+            return;
+        }
+
+        if (activeRunRef.current !== runId) return;
+
         setPhase('loading');
         setErrorText('');
         setPlaybackKey((k) => k + 1);
-
-        if (!overlayVisible) {
-            setOverlayVisible(true);
-            sheetTranslateY.value = reduceMotion ? 0 : screenHeight;
-            sheetOpacity.value = 0;
-
-            sheetOpacity.value = withTiming(1, { duration: 240 });
-            sheetTranslateY.value = reduceMotion
-                ? 0
-                : withTiming(0, {
-                      duration: 360,
-                      easing: Easing.out(Easing.cubic),
-                  });
-        }
+        openOverlay();
 
         const waitDuration = reduceMotion ? 1200 : LIGHTS_UP_DURATION_MS;
         const timerPromise = new Promise<void>((resolve) => {
@@ -152,10 +179,11 @@ export function FloatingSaveCapsule({
                 ExpoHaptics.NotificationFeedbackType.Error,
                 true,
             );
-            const message =
-                err instanceof Error && err.message
-                    ? err.message
-                    : 'Could not save your changes right now. Please try again.';
+            const message = isNetworkUnavailableError(err)
+                ? OFFLINE_ERROR_MESSAGE
+                : err instanceof Error && err.message
+                  ? err.message
+                  : 'Could not save your changes right now. Please try again.';
             setErrorText(message);
             setPhase('error');
         }
@@ -240,7 +268,7 @@ export function FloatingSaveCapsule({
                         >
                             <BlurView
                                 intensity={45}
-                                tint="light"
+                                tint={T.blurTint}
                                 style={StyleSheet.absoluteFill}
                             />
                             <View style={styles.faintTintOverlay} />
@@ -282,7 +310,7 @@ export function FloatingSaveCapsule({
                                             <View style={styles.errorIconCircle}>
                                                 <AlertTriangle
                                                     size={36}
-                                                    color="#101B54"
+                                                    color={T.accentInk}
                                                     strokeWidth={2.4}
                                                 />
                                             </View>
@@ -333,141 +361,142 @@ export function FloatingSaveCapsule({
     );
 }
 
-const styles = StyleSheet.create({
-    floatingPositioner: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 40,
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        elevation: 6,
-    },
-    capsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 26,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    checkBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    modalRoot: {
-        flex: 1,
-    },
-    fullScreenPage: {
-        width: '100%',
-        overflow: 'hidden',
-    },
-    faintTintOverlay: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        backgroundColor: 'rgba(247, 249, 252, 0.86)',
-    },
-    loaderContent: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 28,
-    },
-    centerStage: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        maxWidth: 320,
-    },
-    loadingTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 20,
-        lineHeight: 26,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        marginTop: 16,
-        letterSpacing: -0.3,
-    },
-    errorIconCircle: {
-        width: 76,
-        height: 76,
-        borderRadius: 38,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 2,
-        borderColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 8,
-    },
-    errorSubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        marginTop: 6,
-    },
-    errorActions: {
-        marginTop: 24,
-        width: 220,
-        gap: 10,
-    },
-    retryButton: {
-        height: 48,
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accent,
-        borderWidth: 2,
-        borderColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    retryButtonText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        color: DASHBOARD_THEME.ink,
-    },
-    cancelButton: {
-        minHeight: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    cancelButtonText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        floatingPositioner: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 40,
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.18,
+            shadowRadius: 12,
+            elevation: 6,
+        },
+        capsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 26,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        checkBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.goldCtaText,
+            fontVariant: ['tabular-nums'],
+        },
+        modalRoot: {
+            flex: 1,
+        },
+        fullScreenPage: {
+            width: '100%',
+            overflow: 'hidden',
+        },
+        faintTintOverlay: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: T.isDark ? 'rgba(0, 0, 0, 0.88)' : 'rgba(247, 249, 252, 0.86)',
+        },
+        loaderContent: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 28,
+        },
+        centerStage: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            maxWidth: 320,
+        },
+        loadingTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 20,
+            lineHeight: 26,
+            color: T.ink,
+            textAlign: 'center',
+            marginTop: 16,
+            letterSpacing: -0.3,
+        },
+        errorIconCircle: {
+            width: 76,
+            height: 76,
+            borderRadius: 38,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSubtle,
+            borderWidth: 2,
+            borderColor: T.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 8,
+        },
+        errorSubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14,
+            lineHeight: 20,
+            color: T.textSecondary,
+            textAlign: 'center',
+            marginTop: 6,
+        },
+        errorActions: {
+            marginTop: 24,
+            width: 220,
+            gap: 10,
+        },
+        retryButton: {
+            height: 48,
+            borderRadius: 24,
+            borderCurve: 'continuous',
+            backgroundColor: T.accent,
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        retryButtonText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            color: T.goldCtaText,
+        },
+        cancelButton: {
+            minHeight: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        cancelButtonText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14,
+            color: T.textSecondary,
+        },
+    });

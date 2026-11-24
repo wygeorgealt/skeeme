@@ -1,10 +1,11 @@
-import { useCallback, useState, type ComponentType } from 'react';
+import { useCallback, useMemo, useState, type ComponentType } from 'react';
 import { Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ArrowRight, ChevronRight, Crown } from 'lucide-react-native';
+import { ArrowRight, ChevronRight, Crown, Lock } from 'lucide-react-native';
 import FaceIdIcon from '@/assets/icons/streamline-stickies-duo/Face-Id-1--Streamline-Stickies.svg';
 import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
 import TimeIcon from '@/assets/icons/streamline-stickies-duo/Time--Streamline-Stickies.svg';
@@ -18,7 +19,10 @@ import { getStoredNotes } from '@/lib/notesService';
 import { getStoredSummaries } from '@/lib/summaryService';
 import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { useTabBarScroll } from '@/components/ui/TabBarScrollContext';
 import type { ExplanationPreference } from '@/types';
 
@@ -67,6 +71,8 @@ function getGlowRankTitle(streak: number): string {
 export default function ProfileScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const user = useAuthStore((s) => s.user);
     const isGuest = useAuthStore((s) => s.isGuest);
     const token = useAuthStore((s) => s.token);
@@ -209,12 +215,19 @@ export default function ProfileScreen() {
             router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
             return;
         }
-        router.push((isPro ? '/billing' : '/paywall') as any);
+        router.push(
+            isPro
+                ? ('/billing' as any)
+                : ({
+                      pathname: '/paywall' as any,
+                      params: { feature: 'profile_banner' },
+                  } as any),
+        );
     };
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             <ScrollView
                 contentContainerStyle={[
@@ -246,7 +259,7 @@ export default function ProfileScreen() {
                                 style={[styles.planPill, styles.planPillPro]}
                             >
                                 <View style={styles.planPillInner}>
-                                    <Crown size={14} color="#92400E" strokeWidth={2.4} />
+                                    <Crown size={14} color={T.isDark ? '#FFE47A' : '#92400E'} strokeWidth={2.4} />
                                     <Text style={[styles.planPillText, styles.planPillTextPro]}>
                                         Pro Member
                                     </Text>
@@ -274,65 +287,110 @@ export default function ProfileScreen() {
 
                 {/* A. Study Setup 2x2 Grid with Live Active Settings */}
                 <Text style={styles.sectionHeader}>STUDY SETUP</Text>
-                <View style={styles.actionGrid}>
-                    {profileActions.map(({ label, value, icon: ActionIcon, route }) => (
+                <View style={styles.actionGridWrapper}>
+                    <View
+                        pointerEvents={isGuest ? 'none' : 'auto'}
+                        style={styles.actionGrid}
+                    >
+                        {profileActions.map(({ label, value, icon: ActionIcon, route }) => (
+                            <Pressable
+                                key={label}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${label}: ${value}`}
+                                onPress={() => {
+                                    void haptics.selectionAsync();
+                                    router.push(route);
+                                }}
+                                style={styles.actionCard}
+                            >
+                                {({ pressed }) => (
+                                    <Animated.View
+                                        style={[
+                                            styles.actionCardInner,
+                                            {
+                                                transform: [{ scale: pressed ? 0.98 : 1 }],
+                                                transitionProperty: 'transform',
+                                                transitionDuration: '120ms',
+                                                transitionTimingFunction: 'ease-out',
+                                            },
+                                        ]}
+                                    >
+                                        <View style={styles.actionTopRow}>
+                                            <Animated.View
+                                                style={[
+                                                    styles.actionIconWrap,
+                                                    {
+                                                        transform: [{ scale: pressed ? 0.92 : 1 }],
+                                                        transitionProperty: 'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction: 'ease-out',
+                                                    },
+                                                ]}
+                                            >
+                                                <ActionIcon width={40} height={40} />
+                                            </Animated.View>
+                                            <View style={styles.actionChevronCircle}>
+                                                <ChevronRight
+                                                    size={16}
+                                                    color={T.primary}
+                                                    strokeWidth={2.5}
+                                                />
+                                            </View>
+                                        </View>
+
+                                        <View style={styles.actionCopyGroup}>
+                                            <Text style={styles.actionTitle}>{label}</Text>
+                                            <View style={styles.valuePill}>
+                                                <Text numberOfLines={1} style={styles.actionValue}>
+                                                    {value}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </Animated.View>
+                                )}
+                            </Pressable>
+                        ))}
+                    </View>
+
+                    {isGuest ? (
                         <Pressable
-                            key={label}
                             accessibilityRole="button"
-                            accessibilityLabel={`${label}: ${value}`}
+                            accessibilityLabel="Study setup locked. Create a free account to unlock"
                             onPress={() => {
                                 void haptics.selectionAsync();
-                                router.push(route);
+                                router.push('/(onboarding)/save-study-plan?reason=profile' as any);
                             }}
-                            style={styles.actionCard}
+                            style={styles.gridLockOverlay}
                         >
                             {({ pressed }) => (
-                                <Animated.View
-                                    style={[
-                                        styles.actionCardInner,
-                                        {
-                                            transform: [{ scale: pressed ? 0.98 : 1 }],
-                                            transitionProperty: 'transform',
-                                            transitionDuration: '120ms',
-                                            transitionTimingFunction: 'ease-out',
-                                        },
-                                    ]}
-                                >
-                                    <View style={styles.actionTopRow}>
-                                        <Animated.View
-                                            style={[
-                                                styles.actionIconWrap,
-                                                {
-                                                    transform: [{ scale: pressed ? 0.92 : 1 }],
-                                                    transitionProperty: 'transform',
-                                                    transitionDuration: '120ms',
-                                                    transitionTimingFunction: 'ease-out',
-                                                },
-                                            ]}
-                                        >
-                                            <ActionIcon width={40} height={40} />
-                                        </Animated.View>
-                                        <View style={styles.actionChevronCircle}>
-                                            <ChevronRight
-                                                size={16}
-                                                color={DASHBOARD_THEME.primary}
-                                                strokeWidth={2.5}
-                                            />
-                                        </View>
-                                    </View>
-
-                                    <View style={styles.actionCopyGroup}>
-                                        <Text style={styles.actionTitle}>{label}</Text>
-                                        <View style={styles.valuePill}>
-                                            <Text numberOfLines={1} style={styles.actionValue}>
-                                                {value}
-                                            </Text>
-                                        </View>
-                                    </View>
-                                </Animated.View>
+                                <>
+                                    <BlurView
+                                        intensity={22}
+                                        tint={T.blurTint}
+                                        style={StyleSheet.absoluteFill}
+                                    />
+                                    <View style={styles.gridLockScrim} />
+                                    <Animated.View
+                                        style={[
+                                            styles.gridLockMedallion,
+                                            {
+                                                transform: [{ scale: pressed ? 0.94 : 1 }],
+                                                transitionProperty: 'transform',
+                                                transitionDuration: '120ms',
+                                                transitionTimingFunction: 'ease-out',
+                                            },
+                                        ]}
+                                    >
+                                        <Lock
+                                            size={34}
+                                            color={T.accentInk}
+                                            strokeWidth={2.4}
+                                        />
+                                    </Animated.View>
+                                </>
                             )}
                         </Pressable>
-                    ))}
+                    ) : null}
                 </View>
 
                 {/* C. Save Progress Strip (Guests) or Pro Upgrade Strip (Free Users) */}
@@ -367,7 +425,7 @@ export default function ProfileScreen() {
                                     </View>
                                     <View style={styles.upgradeCtaPill}>
                                         <Text style={styles.upgradeCtaText}>Save</Text>
-                                        <ArrowRight size={13} color={DASHBOARD_THEME.ink} strokeWidth={2.7} />
+                                        <ArrowRight size={13} color={T.goldCtaText} strokeWidth={2.7} />
                                     </View>
                                 </View>
                             </Animated.View>
@@ -391,7 +449,7 @@ export default function ProfileScreen() {
                             >
                                 <View style={styles.upgradeBannerRow}>
                                     <View style={styles.upgradeIconCircle}>
-                                        <Crown size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.3} />
+                                        <Crown size={20} color={T.accentInk} strokeWidth={2.3} />
                                     </View>
                                     <View style={styles.upgradeTextCol}>
                                         <Text style={styles.upgradeTitle}>Unlock full brightness</Text>
@@ -401,7 +459,7 @@ export default function ProfileScreen() {
                                     </View>
                                     <View style={styles.upgradeCtaPill}>
                                         <Text style={styles.upgradeCtaText}>Pro</Text>
-                                        <ArrowRight size={13} color={DASHBOARD_THEME.ink} strokeWidth={2.7} />
+                                        <ArrowRight size={13} color={T.goldCtaText} strokeWidth={2.7} />
                                     </View>
                                 </View>
                             </Animated.View>
@@ -413,240 +471,281 @@ export default function ProfileScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-    },
-    profileCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        paddingTop: 24,
-        paddingBottom: 16,
-        paddingHorizontal: 20,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 24,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    profileTopSection: {
-        alignItems: 'center',
-    },
-    avatarCircle: {
-        width: 56,
-        height: 56,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 8,
-    },
-    nameText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 21,
-        lineHeight: 26,
-        color: DASHBOARD_THEME.ink,
-        letterSpacing: -0.3,
-    },
-    rankText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13,
-        lineHeight: 18,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 2,
-    },
-    planPill: {
-        marginTop: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-    },
-    planPillInner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    planPillPro: {
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.accentSoft,
-    },
-    planPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.primary,
-    },
-    planPillTextPro: {
-        color: '#92400E',
-    },
-    rhythmDivider: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        marginTop: 16,
-        marginBottom: 16,
-    },
-    rhythmRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-    },
-    rhythmCol: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    rhythmValue: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    rhythmLabel: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12,
-        lineHeight: 16,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 2,
-    },
-    rhythmVerticalRule: {
-        width: StyleSheet.hairlineWidth,
-        height: 28,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-    },
-    sectionHeader: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 8,
-        marginLeft: 4,
-    },
-    actionGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 12,
-        marginBottom: 16,
-    },
-    actionCard: {
-        flexGrow: 1,
-        flexBasis: '46%',
-        minHeight: 144,
-        padding: 16,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    actionCardInner: {
-        flex: 1,
-        justifyContent: 'space-between',
-    },
-    actionTopRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        marginBottom: 12,
-    },
-    actionIconWrap: {
-        width: 44,
-        height: 44,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    actionChevronCircle: {
-        width: 24,
-        height: 24,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    actionCopyGroup: {
-        gap: 6,
-    },
-    actionTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    valuePill: {
-        alignSelf: 'flex-start',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: DASHBOARD_THEME.radii.chip,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-    },
-    actionValue: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        lineHeight: 15,
-        color: DASHBOARD_THEME.primary,
-        fontVariant: ['tabular-nums'],
-    },
-    upgradeBanner: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.accentSoft,
-        marginBottom: 16,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    upgradeBannerRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    upgradeIconCircle: {
-        width: 36,
-        height: 36,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    upgradeTextCol: {
-        flex: 1,
-        paddingRight: 8,
-    },
-    upgradeTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.ink,
-    },
-    upgradeSubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12,
-        lineHeight: 16,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 2,
-    },
-    upgradeCtaPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 14,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-    },
-    upgradeCtaText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12.5,
-        lineHeight: 16,
-        color: DASHBOARD_THEME.ink,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+        },
+        profileCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            paddingTop: 24,
+            paddingBottom: 16,
+            paddingHorizontal: 20,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginBottom: 24,
+            ...T.cardShadow,
+        },
+        profileTopSection: {
+            alignItems: 'center',
+        },
+        avatarCircle: {
+            width: 56,
+            height: 56,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 8,
+        },
+        nameText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 21,
+            lineHeight: 26,
+            color: T.ink,
+            letterSpacing: -0.3,
+        },
+        rankText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            lineHeight: 18,
+            color: T.textSecondary,
+            marginTop: 2,
+        },
+        planPill: {
+            marginTop: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+        },
+        planPillInner: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+        },
+        planPillPro: {
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+        },
+        planPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.primary,
+        },
+        planPillTextPro: {
+            color: T.isDark ? '#FFE47A' : '#92400E',
+        },
+        rhythmDivider: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginTop: 16,
+            marginBottom: 16,
+        },
+        rhythmRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        rhythmCol: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        rhythmValue: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        rhythmLabel: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12,
+            lineHeight: 16,
+            color: T.textSecondary,
+            marginTop: 2,
+        },
+        rhythmVerticalRule: {
+            width: StyleSheet.hairlineWidth,
+            height: 28,
+            backgroundColor: T.borderLight,
+        },
+        sectionHeader: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+            marginBottom: 8,
+            marginLeft: 4,
+        },
+        actionGridWrapper: {
+            position: 'relative',
+            marginBottom: 16,
+        },
+        actionGrid: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 12,
+        },
+        gridLockOverlay: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            overflow: 'hidden',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        gridLockScrim: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: T.lockScrim,
+        },
+        gridLockMedallion: {
+            width: 78,
+            height: 78,
+            borderRadius: 39,
+            backgroundColor: T.accentSubtle,
+            borderWidth: 2,
+            borderColor: T.accentBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 8 },
+            shadowOpacity: T.isDark ? 0.42 : 0.14,
+            shadowRadius: 16,
+            elevation: 6,
+        },
+        actionCard: {
+            flexGrow: 1,
+            flexBasis: '46%',
+            minHeight: 144,
+            padding: 16,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        actionCardInner: {
+            flex: 1,
+            justifyContent: 'space-between',
+        },
+        actionTopRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+        },
+        actionIconWrap: {
+            width: 44,
+            height: 44,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        actionChevronCircle: {
+            width: 24,
+            height: 24,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        actionCopyGroup: {
+            gap: 6,
+        },
+        actionTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        valuePill: {
+            alignSelf: 'flex-start',
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: T.radii.chip,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+        },
+        actionValue: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            lineHeight: 15,
+            color: T.primary,
+            fontVariant: ['tabular-nums'],
+        },
+        upgradeBanner: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+            marginBottom: 16,
+            ...T.cardShadow,
+        },
+        upgradeBannerRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+        },
+        upgradeIconCircle: {
+            width: 36,
+            height: 36,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+        },
+        upgradeTextCol: {
+            flex: 1,
+            paddingRight: 8,
+        },
+        upgradeTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            lineHeight: 19,
+            color: T.ink,
+        },
+        upgradeSubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12,
+            lineHeight: 16,
+            color: T.textSecondary,
+            marginTop: 2,
+        },
+        upgradeCtaPill: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: 14,
+            borderCurve: 'continuous',
+            backgroundColor: T.goldCtaBg,
+        },
+        upgradeCtaText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12.5,
+            lineHeight: 16,
+            color: T.goldCtaText,
+        },
+    });

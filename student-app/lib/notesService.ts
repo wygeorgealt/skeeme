@@ -2,12 +2,15 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { appStorage } from '@/lib/storage';
 import { api } from '@/lib/api';
+import { useAuthStore } from '@/store/authStore';
 
-export const FREE_NOTE_WORD_LIMIT = 500;
+export const FREE_NOTE_WORD_LIMIT = 200;
 export const FREE_NOTE_MAX_DOCS = 1;
 export const AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
 const NOTES_STORAGE_KEY = 'skeeme_study_notes_v1';
+const NOTES_DELETED_STORAGE_KEY = 'skeeme_study_notes_deleted_v1';
+const MAX_CLOUD_SYNC_NOTES = 50;
 
 export interface NoteImage {
     id: string;
@@ -42,27 +45,165 @@ export function countWords(text: string): number {
 }
 
 export function clampToWordLimit(text: string, maxWords: number): string {
-    const trimmed = text.trim();
-    if (!trimmed) return text;
-    const words = trimmed.split(/\s+/);
-    if (words.length <= maxWords) return text;
-    return words.slice(0, maxWords).join(' ');
+    if (countWords(text) <= maxWords) return text;
+    let count = 0;
+    let endIdx = text.length;
+    const regex = /\S+/g;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+        count += 1;
+        if (count === maxWords) {
+            endIdx = match.index + match[0].length;
+            break;
+        }
+    }
+    return text.slice(0, endIdx);
 }
 
 export function createNoteId(): string {
     return `note_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function parseUserAiPreferences(): Record<string, any> {
+    const raw = useAuthStore.getState().user?.ai_preferences;
+    if (!raw) return {};
+    if (typeof raw === 'string') {
+        try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch {
+            return {};
+        }
+    }
+    return typeof raw === 'object' ? (raw as Record<string, any>) : {};
+}
+
+function sanitizeNote(candidate: any): StudyNote | null {
+    if (!candidate || typeof candidate !== 'object' || typeof candidate.id !== 'string') {
+        return null;
+    }
+    return {
+        id: candidate.id,
+        title: typeof candidate.title === 'string' ? candidate.title : '',
+        body: typeof candidate.body === 'string' ? candidate.body : '',
+        images: Array.isArray(candidate.images) ? candidate.images : [],
+        documents: Array.isArray(candidate.documents) ? candidate.documents : [],
+        createdAt:
+            typeof candidate.createdAt === 'string'
+                ? candidate.createdAt
+                : new Date().toISOString(),
+        updatedAt:
+            typeof candidate.updatedAt === 'string'
+                ? candidate.updatedAt
+                : new Date().toISOString(),
+    };
+}
+
+async function getLocalDeletedIds(): Promise<string[]> {
+    try {
+        const raw = await appStorage.getItem(NOTES_DELETED_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed)
+            ? parsed.filter((id): id is string => typeof id === 'string')
+            : [];
+    } catch {
+        return [];
+    }
+}
+
+async function syncNotesToCloud(
+    notes: StudyNote[],
+    deletedIds: string[],
+): Promise<void> {
+    const { token, user, updateUser } = useAuthStore.getState();
+    if (!token || !user) return;
+
+    const cloudNotes = notes.slice(0, MAX_CLOUD_SYNC_NOTES);
+    const cloudDeletedIds = deletedIds.slice(0, 100);
+    const currentPrefs = parseUserAiPreferences();
+    const nextPrefs = {
+        ...currentPrefs,
+        study_notes: cloudNotes,
+        study_notes_deleted_ids: cloudDeletedIds,
+    };
+
+    try {
+        await updateUser({ ai_preferences: nextPrefs as any });
+        await api.post(
+            'preferences',
+            {
+                ai_preferences: {
+                    study_notes: cloudNotes,
+                    study_notes_deleted_ids: cloudDeletedIds,
+                },
+            },
+            { skipGlobalError: true } as any,
+        );
+    } catch {
+        // Keep local notes intact when offline; next save/read will sync
+    }
+}
+
 export async function getStoredNotes(): Promise<StudyNote[]> {
     try {
         const raw = await appStorage.getItem(NOTES_STORAGE_KEY);
-        if (!raw) return [];
-        const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed)) return [];
-        return parsed.sort(
-            (a: StudyNote, b: StudyNote) =>
+        const localParsed = raw ? JSON.parse(raw) : [];
+        const localNotes: StudyNote[] = Array.isArray(localParsed)
+            ? (localParsed.map(sanitizeNote).filter(Boolean) as StudyNote[])
+            : [];
+
+        const prefs = parseUserAiPreferences();
+        const remoteNotes: StudyNote[] = Array.isArray(prefs.study_notes)
+            ? (prefs.study_notes.map(sanitizeNote).filter(Boolean) as StudyNote[])
+            : [];
+        const localDeleted = await getLocalDeletedIds();
+        const remoteDeleted: string[] = Array.isArray(prefs.study_notes_deleted_ids)
+            ? prefs.study_notes_deleted_ids.filter(
+                  (id: unknown): id is string => typeof id === 'string',
+              )
+            : [];
+        const deletedSet = new Set<string>([...localDeleted, ...remoteDeleted]);
+
+        const mergedById = new Map<string, StudyNote>();
+        for (const note of [...remoteNotes, ...localNotes]) {
+            if (deletedSet.has(note.id)) continue;
+            const existing = mergedById.get(note.id);
+            if (!existing) {
+                mergedById.set(note.id, note);
+            } else {
+                const existingTime = new Date(existing.updatedAt).getTime() || 0;
+                const incomingTime = new Date(note.updatedAt).getTime() || 0;
+                if (incomingTime >= existingTime) {
+                    mergedById.set(note.id, note);
+                }
+            }
+        }
+
+        const merged = Array.from(mergedById.values()).sort(
+            (a, b) =>
                 new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
         );
+
+        const localIdsSig = localNotes.map((n) => `${n.id}:${n.updatedAt}`).join('|');
+        const mergedIdsSig = merged.map((n) => `${n.id}:${n.updatedAt}`).join('|');
+        const remoteIdsSig = remoteNotes
+            .filter((n) => !deletedSet.has(n.id))
+            .sort(
+                (a, b) =>
+                    new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+            )
+            .map((n) => `${n.id}:${n.updatedAt}`)
+            .join('|');
+
+        if (mergedIdsSig !== localIdsSig) {
+            await appStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(merged));
+        }
+        if (merged.length > 0 && mergedIdsSig !== remoteIdsSig) {
+            void syncNotesToCloud(merged, Array.from(deletedSet));
+        }
+
+        return merged;
     } catch {
         return [];
     }
@@ -74,7 +215,10 @@ export async function getNoteById(id: string): Promise<StudyNote | null> {
 }
 
 export async function saveNote(note: StudyNote): Promise<StudyNote> {
-    const notes = await getStoredNotes();
+    const [notes, deletedIds] = await Promise.all([
+        getStoredNotes(),
+        getLocalDeletedIds(),
+    ]);
     const now = new Date().toISOString();
     const updatedNote: StudyNote = {
         ...note,
@@ -82,14 +226,27 @@ export async function saveNote(note: StudyNote): Promise<StudyNote> {
         createdAt: note.createdAt || now,
     };
     const next = [updatedNote, ...notes.filter((n) => n.id !== note.id)];
-    await appStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next));
+    const nextDeleted = deletedIds.filter((id) => id !== note.id);
+    await Promise.all([
+        appStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next)),
+        appStorage.setItem(NOTES_DELETED_STORAGE_KEY, JSON.stringify(nextDeleted)),
+    ]);
+    void syncNotesToCloud(next, nextDeleted);
     return updatedNote;
 }
 
 export async function deleteNote(id: string): Promise<void> {
-    const notes = await getStoredNotes();
+    const [notes, deletedIds] = await Promise.all([
+        getStoredNotes(),
+        getLocalDeletedIds(),
+    ]);
     const next = notes.filter((n) => n.id !== id);
-    await appStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next));
+    const nextDeleted = Array.from(new Set([id, ...deletedIds])).slice(0, 100);
+    await Promise.all([
+        appStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next)),
+        appStorage.setItem(NOTES_DELETED_STORAGE_KEY, JSON.stringify(nextDeleted)),
+    ]);
+    void syncNotesToCloud(next, nextDeleted);
 }
 
 export async function persistAttachmentLocally(

@@ -1,6 +1,6 @@
 # Skeeme Core Project Memory
 
-Last compiled: 2026-11-22
+Last compiled: 2026-11-24
 
 This is the project handoff document for future agents and contributors. It records
 the main architecture, durable product/engineering decisions, completed work known
@@ -40,6 +40,7 @@ the mobile UI look like the website.
 | Path | Role | Notes |
 |---|---|---|
 | [`student-app/`](./student-app/) | Student mobile app | Expo / React Native; primary client. Start with [`student-app/README.md`](./student-app/README.md). |
+| [`superwall/`](./superwall/) | Code-first Superwall paywalls | React mini-app surfaces (`paywalls/pro` fullscreen & `paywalls/feature-gate` drawer) pushed via `superwall` CLI to iOS app `47457`. |
 | [`skeeme-go/`](./skeeme-go/) | Primary API backend | Go service, deployed at `https://skeeme.brimble.app`; start with [`skeeme-go/README.md`](./skeeme-go/README.md). |
 | [`ai-service/`](./ai-service/) | Separate Node/Express AI service | Contains scan, quiz, and flashcard routes. Its current production role relative to the Go API must be verified before changing routing. |
 | [`web/`](./web/) | Public website | Static Firebase Hosting site with a Firebase Functions contact endpoint. |
@@ -47,6 +48,7 @@ the mobile UI look like the website.
 | [`_dump/`](./_dump/) | Legacy Laravel application snapshot | The Go service retains Laravel Sanctum token compatibility. Do not assume the dump is the production backend. |
 | [`Skeeme Admin.xcworkspace`](./Skeeme%20Admin.xcworkspace/) | Xcode workspace | Purpose and current build/release status have not been fully reviewed. |
 | [`PRODUCT.md`](./PRODUCT.md) | Product/marketing constraints | Website-focused product facts and messaging limits. |
+| [`STORYLINE.md`](./STORYLINE.md) | App storyline & mascot narrative | Brief narrative of Skeemy, the Capture → Spark → Daily Glow loop, and first-time user arc. |
 | [`DESIGN.md`](./DESIGN.md) | Website design system | "Annotated Study Guide"; mobile may keep native platform styling. |
 
 The root [README.md](./README.md) is a short product overview. This file is the
@@ -661,6 +663,164 @@ Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
 
+### 2026-11-24 — Sync Notes to cloud (`ai_preferences.study_notes`) and redesign Quiz Report (`history/[id].tsx`)
+
+- **Cloud Notes Sync (`student-app/lib/notesService.ts`):**
+  - Previously, Notes were stored only in local `FileSystem.documentDirectory` (`skeeme_study_notes_v1.json`), so simulator resets (`clearState: true`) or re-logins on a clean install lost Notes while Quizzes and Flashcards restored from Postgres.
+  - Added bidirectional cloud sync via `POST /api/v2/student/preferences` (`ai_preferences.study_notes` & `ai_preferences.study_notes_deleted_ids`): `saveNote()` and `deleteNote()` persist locally in 0ms and sync to the user's Postgres `ai_preferences` column in the background, and `getStoredNotes()` merges remote `study_notes` from `user.ai_preferences` with local notes by `id` and `updatedAt`.
+- **Quiz Report Redesign (`student-app/app/(drawer)/(tabs)/history/[id].tsx`):**
+  - Rebuilt the legacy Quiz Report screen into an interactive **Wattage Diagnostic** matching Skeeme's design system (`useDashboardTheme`, `Allo-Bold` / `Allo-Medium`, Streamline Stickies Duo icons, Light & OLED Dark Mode):
+    - **Wattage Diagnostic Hero Card:** Tier badge (`FULL WATTAGE · A+`, `BRIGHT SPARK · B+`, `WARMING UP · C`, `FILAMENT RECHARGE`), duration chip, editorial tabular score + animated Skeemy (`celebrates` / `encourages` / `error`), proportional dual-tone mastery bar, and an interactive **Question Circuit Strip** where tapping any numbered node (`1..N`) jumps and highlights that question card.
+    - **Interactive Bento Telemetry & Filter Bar:** Tap-to-filter `Correct` and `Missed` bento tiles, segmented `All / Missed / Correct` filter pills, and a 1-tap `Explain all / Collapse` toggle.
+    - **Editorial Question Breakdown Cards:** Colored left status spine, explicit `YOUR PICK` vs `CORRECT` option tags, and warm gold/cobalt **"Skeemy's Breakdown"** AI explanation callout.
+    - **Floating Scroll-Blurred Dual 3D Capsule Dock:** Progressive 3-tier `BlurView` + `LinearGradient` backdrop with floating **`Retake Quiz`** and **`Flashcards`** 3D capsules pre-filled with the quiz topic.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `lib/notesService.ts` and `app/(drawer)/(tabs)/history/[id].tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-24 — Replace pre-splash lightbulb mascot with Skeemy rounded-squircle app logo
+
+- Regenerated `student-app/assets/images/splash-icon.png` (512×512) and all 6 native iOS `student-app/ios/Skeeme/Images.xcassets/SplashScreenLogo.imageset/` PNGs (`1x`/`2x`/`3x` light & dark) using our rounded-squircle Skeemy app logo (`Skeemy.icon` Display P3 yellow + face crest) instead of `encourages-poster.png`.
+- Validation: verified rendered PNG assets visually (`splash-icon.png` and `SplashScreenLogo.imageset/image@3x.png`); `git diff --check` passed cleanly. Requires a native iOS rebuild (`npx expo run:ios`) for the native launch storyboard to display the updated `Assets.car` image.
+
+### 2026-11-24 — Fix Home shrunk Skeemy layout floor, simulator `missing_end` mascot recovery, and RevenueCat verbose log spam
+
+- Fixed Home `DailyBrightnessSection` (`student-app/components/dashboard/DailyBrightnessSection.tsx`) shrinking Skeemy to `100px` when `useWindowDimensions()` transiently reports a keyboard-reduced window height during onboarding/route transitions: floored viewport dimensions with `Dimensions.get('screen')` and raised the minimum mascot size floor from `100` to `185`.
+- Handled transient Masko `missing_end` errors (caused by software HEVC decode lagging wall-clock on the x86_64 iOS Simulator under Metro/Maestro CPU load) in `student-app/components/AnimatedMascot.tsx` and `student-app/components/StudyGlowMascot.tsx` by quietly restarting playback in place instead of throwing a RedBox `console.error` or hiding the mascot behind the static poster on exponential backoff.
+- Lowered `__DEV__` RevenueCat log verbosity in `student-app/lib/revenuecat.ts` from `LOG_LEVEL.VERBOSE` to `LOG_LEVEL.WARN` to eliminate 80+ lines of `DEBUG [RevenueCat]` and `Purchases-LogHandlerEvent` noise on reloads.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors across all 4 modified files; `git diff --check` passed cleanly.
+
+### 2026-11-23 — Add Maestro E2E simulator test suite (`student-app/.maestro/`)
+
+- Created `student-app/.maestro/` automated simulator test flows matching real screen labels and accessibility targets for `com.skeeme.app`:
+  - `student-app/.maestro/config.yaml`: Maestro suite configuration and ordered flow execution.
+  - `student-app/.maestro/01-guest-onboarding-and-walkthrough.yaml`: Fresh-install onboarding (`clearState: true`) through all 6 steps + guided Home `+` spotlight → first note → first Spark (`Summary`) → Summary viewer → Save Study Plan handoff.
+  - `student-app/.maestro/02-notes-spark-and-free-limits.yaml`: Note creation, quiet word-count metadata row, 3D Save capsule, top-right `Spark` Liquid Glass menu (`Summary`, `Quiz`, `Flashcards`), and bottom `Image | Doc` pill / Free feature-gate paywall trigger.
+  - `student-app/.maestro/03-daily-glow-full-loop.yaml`: Summary & Flashcard generation flows + Home `Your Daily Glow` (`1/3 → 3/3`) verification.
+  - `student-app/.maestro/04-profile-settings-and-paywall.yaml`: Profile tab, `Study history`, `Daily goals`, `Reminders`, and Pro upgrade paywall verification.
+  - Added `student-app/.maestro/README.md` and `test:e2e*` npm scripts in `student-app/package.json`.
+- Validation: validated `student-app/package.json` JSON syntax and `.maestro/*.yaml` structure; `git diff --check` passed cleanly.
+
+### 2026-11-23 — Fix 3/3 Full Daily Glow Skeemy looping (`Celebrates` stays on loop without replaying earlier stages)
+
+- Diagnosed both causes of Skeemy replaying `Idle → Encourages → Celebrates` and dropping back out of happy dancing mode at `3 / 3`:
+  1. Masko graph rule: `Celebrates → Encourages` in `student-app/components/studyGlowDelivery.json` had `"conditions": [{ "op": ">=", "input": "node::loopCount", "value": 1 }]`, auto-exiting `Celebrates` after 1 loop. Changed the bundled edge condition to `behavior::celebrate == false` and added `patchCelebratesLoop()` in `student-app/lib/studyGlowRuntime.ts` so remote deliveries (Android fallback) are normalized identically.
+  2. Player transitions: updated `student-app/components/StudyGlowMascot.tsx` and `student-app/lib/skeemyController.ts` so `mode === 'celebrates'` keeps looping if already on `Celebrates`, smoothly transitions from `Encourages` on live `2/3 → 3/3` progression without calling `reset()`, and cuts straight to `Celebrates` via `player.preview.showPose(celebratesId)` when opening/focusing already at `3 / 3`.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `StudyGlowMascot.tsx`, `studyGlowRuntime.ts`, and `skeemyController.ts`; `studyGlowDelivery.json` parsed cleanly; `git diff --check` passed cleanly.
+
+### 2026-11-23 — Float Summary viewer bottom action capsules with scroll-reactive progressive blur
+
+- Updated `student-app/app/(drawer)/summary.tsx` to replace the flat semi-opaque `bottomDock` bar and top hairline border behind the **Quiz Me** and **Flashcards** (and guest CTA) capsules:
+  - Removed `bottomDock` box background and `borderTopWidth`, set `pointerEvents="box-none"`, and deepened floating capsule shadows on the solid `capsulePrimaryBase` / `capsuleSecondaryBase` views.
+  - Added a `pointerEvents="none"` progressive 3-tier `BlurView` backdrop (`100%`, `76%`, `54%` height) paired with a Reanimated scroll-driven `LinearGradient` veil (`dockFadeAnimatedStyle` via `viewerScrollY` on the viewer `ScrollView`) so blur intensity deepens cleanly when scrolling (`isViewerScrolled` hysteresis) while avoiding non-1.0 parent alpha on `UIVisualEffectView`.
+  - Increased viewer `ScrollView` `paddingBottom` (`+124`) so the last takeaway/mindmap card clears the floating buttons cleanly.
+- Validation: `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json | grep "summary\.tsx"` confirmed 0 new TypeScript errors (only the 3 pre-existing RN 0.88 `TextInput` ref errors); `git diff --check student-app/app/(drawer)/summary.tsx` passed cleanly.
+
+### 2026-11-23 — Replace legacy "S" app icon and pre-splash screen with Skeemy iOS 26 Liquid Glass icon (`Skeemy.icon`)
+
+- Copied user's Icon Composer bundle into `student-app/assets/images/Skeemy.icon` and wired it for iOS 26 Liquid Glass:
+  - Added `"icon": "./assets/images/Skeemy.icon"` under `expo.ios` in `student-app/app.json`, copied to `student-app/ios/Skeeme/Skeemy.icon`, registered as `folder.iconcomposer.icon` in `student-app/ios/Skeeme.xcodeproj/project.pbxproj`, set `ASSETCATALOG_COMPILER_APPICON_NAME = Skeemy` on Debug & Release, and removed legacy `AppIcon.appiconset`.
+  - Generated matching Display P3 golden-yellow 1024×1024 `student-app/assets/images/icon.png`, 48×48 `favicon.png`, and safe-zone transparent `adaptive-icon.png` (with Android `adaptiveIcon.backgroundColor: "#FBE930"`).
+- Replaced the old "S" pre-splash screen with Skeemy (`encourages-poster.png`) across `student-app/assets/images/splash-icon.png` and all 6 native iOS `student-app/ios/Skeeme/Images.xcassets/SplashScreenLogo.imageset/` PNGs (1x/2x/3x light & dark), and aligned splash backgrounds to `#F7F9FC` light / `#000000` pure OLED dark in both `student-app/app.json` and `SplashScreenBackground.colorset/Contents.json`.
+- Validation: `plutil -lint student-app/ios/Skeeme.xcodeproj/project.pbxproj` passed (`OK`); JSON validation passed on `app.json` and `SplashScreenBackground.colorset/Contents.json`; `git diff --check` passed cleanly. Requires a native iOS rebuild (`cd student-app && npx expo run:ios`) to see the new icon & pre-splash on simulator/device.
+
+### 2026-11-23 — Publish Superwall paywalls v3 (Yearly 50% OFF FIRST YEAR card redesign)
+
+- Redesigned `superwall/components/PlanSelector.tsx`, `superwall/design/base.css`, and message catalogs in `superwall/paywalls/pro/` & `superwall/paywalls/feature-gate/`:
+  - Switched the plan selector to full-width stacked Yearly + Monthly cards so the introductory Yearly offer communicates clearly without cramping or competing with yearly-vs-monthly savings percentages.
+  - When Yearly has an introductory discount (`classifyIntroOffer()` → `intro_discount`), renders **`50% OFF FIRST YEAR`** (computed dynamically from store prices; no `Save 58%` badge), **`$17.49`** as the bold current price with **`$34.99`** crossed out above it, the localized monthly equivalent (**`$1.46/month`**) in a warm Skeeme gold pill, and **`Then $34.99/year`** underneath for renewal transparency.
+  - Kept the Monthly card clean and compact with no subtext (`Monthly` + `$6.99 / month`), and cleaned up 3 CSS token lint warnings (`var(--radius-lg)`, `var(--text-sm)`).
+- Validation: `cd superwall && npm run typecheck` passed with 0 errors; `superwall publish superwall` built with 0 warnings and promoted v3 live for both `296451` (`pro`) and `296450` (`feature-gate`); `git diff --check` passed cleanly.
+
+### 2026-11-23 — Publish Superwall paywalls v2 (fix bottom peeking, paid yearly intro CTA, remove `SKEEME PRO` pill & plan subtexts)
+
+- Updated `superwall/components/PlanSelector.tsx`, `superwall/design/base.css`, `superwall/paywalls/pro/`, and `superwall/paywalls/feature-gate/`:
+  - Added `classifyIntroOffer()` so paid introductory discounts (`rawTrialPeriodPrice > 0` or `trialPeriodDays > 60`, e.g. Yearly's discounted first year) render `"Claim discount · {price}"` / `"Claim discount"` instead of `"Start 365-day free"`, while genuine `$0` free trials (e.g. Monthly 7-day trial) still render `"Start 7-day free"`.
+  - Set `--sw-page-inset-bottom: 0px` and opaque bottom fade on `.actions` / `.sheet-actions` so plan cards never peek underneath `"Restore purchases · Terms · Privacy"`, and tightened hero/benefit spacing so the full paywall fits cleanly above the fold.
+  - Removed the `"SKEEME PRO"` pill badge from both paywalls (`pro` and `feature-gate`) and removed the subtext lines from both Monthly and Yearly plan cards.
+- Validation: `cd superwall && npm run typecheck` passed with 0 errors; `superwall publish superwall` pushed and promoted v2 live for both `296451` (`pro`) and `296450` (`feature-gate`); `git diff --check` passed cleanly.
+
+### 2026-11-23 — Upgrade `expo-superwall` to `1.9.0` (`SuperwallKit 4.19.1`)
+
+- Upgraded `expo-superwall` from `^1.1.4` (`SuperwallKit 4.15.3`) to `^1.9.0` (`SuperwallKit 4.19.1` via SPM) in `student-app/package.json` (including `allowScripts`), `student-app/package-lock.json`, and iOS Pods (`student-app/ios/Podfile.lock` / workspace).
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `lib/monetization.tsx`, `app/paywall.tsx`, and `components/PlanLimitModal.tsx`; `cd student-app/ios && pod install` completed cleanly (176 pods installed, `SuperwallKit 4.19.1` linked via SPM). Requires a native iOS rebuild (`npx expo run:ios`) to run the new SDK on device/simulator.
+
+### 2026-11-23 — Build code-first Superwall paywalls (`Skeeme Upgrade` & `Skeeme Feature Gate`) and wire feature-by-feature paywall UX
+
+- Scaffolded `superwall/` connected to Skeeme iOS (`47457`) with Skeeme's design system (`#F7F9FC` alabaster, `#FFFFFF` cards, `#101B54` ink, `#0755B5` cobalt, `#FFD500` gold CTA, plus OLED `#000000` dark mode via `:root.dark`), animated encouraging Skeemy (`SkeemyMascot.tsx` with HEVC-alpha `.mov` + 360px Retina PNG fallback), and shared Yearly + Monthly `PlanSelector.tsx` (`com.skeeme.app.pro_yearly`, `com.skeeme.app.pro_monthly`):
+  - `superwall/paywalls/pro/` (**Skeeme Upgrade**): fullscreen main paywall with animated Skeemy hero, 4 accurate Pro benefit rows, Yearly/Monthly selector with dynamic savings badge, sticky gold/cobalt CTA, Restore, Terms & Privacy.
+  - `superwall/paywalls/feature-gate/` (**Skeeme Feature Gate**): 76%-height rounded `drawer` sheet that reads placement `params` (`feature`, `count`, `resetIn`) to render tailored warm copy for `notes_image`, `notes_doc`, `quiz_length`, `flashcard_length`, `daily_quiz`, `daily_flashcard`, and `daily_summary`, plus a `plans` detail route.
+- Wired feature-by-feature Superwall placements, attribution, and post-upgrade continuity in `student-app/`:
+  - Added `student-app/store/upgradeFlowStore.ts` (`pendingAction` → `completedAction` promotion on purchase/restore + `formatTimeUntilMidnightUtc()`).
+  - Updated `student-app/lib/monetization.tsx` & `student-app/app/paywall.tsx` to forward `placement` + `params` (`feature`, `count`, `resetIn`) to Superwall `registerPlacement`, capture PostHog attribution, fall back from `feature_gate_trigger` to `upgrade_trigger` on stale-cache `PlacementNotFound`, and throttle the exit discount offer (`upgrade_discount_trigger`) to at most once every 7 days on full-paywall exits only.
+  - Updated `student-app/components/PlanLimitModal.tsx` (routes Free users straight into Superwall `feature_gate_trigger`, Guests to `save-study-plan`, and modernizes fallback UI), `student-app/components/CooldownModal.tsx` (calm breather copy; removed inaccurate `"15/min"` Pro CTA), and `student-app/app/(drawer)/summary.tsx` (suppressed duplicate red error on `daily_limit_reached`).
+  - Wired `student-app/app/(drawer)/notes/[id].tsx` (`notes_image` & `notes_doc` drawer + post-upgrade auto-picker resume + non-blocking paste/extract trim hint), `student-app/components/quiz/QuizSetupView.tsx` & `student-app/components/flashcards/FlashcardEditor.tsx` (`quiz_length` / `flashcard_length` drawer + post-upgrade count auto-select), and `profile.tsx` / `settings.tsx` attribution params.
+- Validation: `cd superwall && npx superwall build` built both snapshots with 0 warnings; `cd superwall && npm run typecheck` passed with 0 errors; `cd superwall && npx superwall push` pushed sealed versions and `superwall promote superwall --no-interactive` promoted both live (`pro` `296451` v1 & `feature-gate` `296450` v1 on Skeeme iOS `47457`); created campaign `120428` (`feature_gate_trigger`, placement `158465`, audience `207682` `"Users without Pro"` with `no_active_entitlements`, variant `713330` → `296450` 100%) and updated `upgrade_trigger` (`116116`, variant `713335` → `296451` 100%) and `onboarding_trigger` (`116117`, variant `713337` → `296451` 100%); `tsc --noEmit` on `student-app/` confirmed 0 new errors across all modified files; `git diff --check` passed cleanly.
+
+### 2026-11-23 — Add `STORYLINE.md` documenting Skeeme's app narrative
+
+- Created `STORYLINE.md` at the repository root summarizing the app's narrative arc: Skeemy's living filament stages (`0 / 3` → `3 / 3` Full Glow), the core `Capture → Spark → Daily Glow` workflow, the first-time guest walkthrough arc, and brand voice principles aligned with `PRODUCT.md`.
+- Validation: `git diff --check` passed cleanly (documentation-only change).
+
+### 2026-11-23 — Redesign Note editor chrome (Option 2 "Spark" popover + unified bottom dock) & enforce 200-word Free limit
+
+- Updated `student-app/app/(drawer)/notes/[id].tsx`:
+  - Removed the inline `Summary · Quiz · Flashcards` strip between Title and Body so the note reads cleanly as paper.
+  - Replaced the top-right word-count pill with a **`Spark`** pill (`WandIcon` + `"Spark"`) next to Share PDF; tapping it dismisses the keyboard and opens a top-right `<Modal>` Liquid Glass popover matching `CreateBottomSheet` (`T.radii.popover` glass card, `minHeight: 56` rows with 30px icons and press scale, hairline separators, no trailing arrows, tap-outside dismiss).
+  - Moved word count and save timestamp into a quiet metadata row under the Title (`N words` for Pro and during the guest walkthrough; `N / 200 words` with amber warning + tappable `Upgrade` chip when a Free user hits the cap).
+  - Merged `Image` and `Doc` into a single unified Liquid Glass pill (`attachDockGlass` with hairline divider, no transparent-view shadow warning) over a subtle `LinearGradient` bottom fade so scrolling text never clashes beneath the floating dock; preserved the appearing 3D `Save` capsule and guest walkthrough spotlight.
+- Updated `student-app/lib/notesService.ts` & `student-app/app/(drawer)/notes/[id].tsx`:
+  - Reduced `FREE_NOTE_WORD_LIMIT` from `500` to `200`, upgraded `clampToWordLimit()` to preserve paragraph newlines, and enforced the hard 200-word cap for Free users after the walkthrough (`enforceFreeWordLimit = !isPro && !isGuestWalkthroughActive`) across typing, pasting, and document extraction (no word limit during the first walkthrough note; returning to a longer walkthrough note preserves existing text while blocking typing more and allowing edits down).
+- Validation: `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` confirmed 0 errors in `notesService.ts` and 0 new errors in `notes/[id].tsx` (only pre-existing RN 0.88 `TextInput` ref errors); `git diff --check` passed cleanly.
+
+### 2026-11-23 — Fix Study history redirect & shadow warning, Daily goals mascot Fabric recycle, and Pro-only Recent Summaries
+
+- Fixed Study history bouncing back to Home in `student-app/app/(drawer)/(tabs)/_layout.tsx`: removed `options={{ href: null }}` from `library`, `history`, and `chat` `<Tabs.Screen>` declarations (Expo Router SDK 58 maps `href: null` to `hidden: true` and redirects away from hidden tabs to the first visible tab; the custom `tabBar` already renders only `primaryTabs` `index` and `profile`).
+- Fixed Fabric `RCTViewComponentView` shadow efficiency warning in `student-app/app/(drawer)/(tabs)/_layout.tsx`: replaced the transparent `pillShadow` wrapper (which applied shadow props with no solid `backgroundColor`) with a plain layout wrapper `pillWrap` around `<Glass>`.
+- Fixed `AnimatedMascot` starting frozen on the final winking thumbs-up frame on Daily goals after saving Reminders in `student-app/components/AnimatedMascot.tsx`: added synchronous `useLayoutEffect` unmount `playerRef.current?.reset()` and unconditional mount/`clip`/`playbackKey` `reset()` + `play()` so React Native Fabric never recycles a paused `MaskoNativeView` mid-clip onto the next screen.
+- Updated `student-app/app/(drawer)/summary.tsx`: renamed `"SAVED SUMMARIES"` to `"RECENT SUMMARIES"` and gated the section on `isPro` (`!isGuest && (plan_name === 'pro' || plan_name === 'max' || is_premium === true)`) so Free and Guest users do not see it.
+- Validation: `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` confirmed 0 errors in `(tabs)/_layout.tsx` and `AnimatedMascot.tsx`, and 0 new errors in `summary.tsx` (only pre-existing RN 0.88 `TextInput` ref errors); `git diff --check` passed cleanly.
+
+### 2026-11-23 — Add Home Screen Quick Actions (`expo-quick-actions`)
+
+- Installed `expo-quick-actions` (alongside `expo-widgets` and `@expo/ui` in `student-app/package.json`; kept only `"expo-quick-actions"` enabled in `student-app/app.json` for now per user request).
+- Added `student-app/lib/quickActions.ts` (`useQuickActionHandler`) and wired it in `student-app/app/_layout.tsx` to register 4 iOS/Android app-icon long-press actions with SF Symbols and Expo Router cold-start/warm-resume navigation:
+  - **New Note** (`symbol:square.and.pencil` → `/(drawer)/notes/new`)
+  - **Flashcards** (`symbol:rectangle.stack` → `/(drawer)/flashcards/create`)
+  - **Quiz** (`symbol:checkmark.circle` → `/(drawer)/generate`)
+  - **Summary** (`symbol:doc.text` → `/(drawer)/summary`)
+  (clean single-line labels with no subtitles)
+- Validation: `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` confirmed 0 errors in `lib/quickActions.ts` and `app/_layout.tsx`; `git diff --check` passed cleanly. Note: requires a native rebuild (`npx expo run:ios` / EAS build) for iOS/Android to surface the new quick-action menu items.
+
+### 2026-11-23 — Replace interrupting global network modal with silent offline mode + inline red-mascot generation errors
+
+- Disabled the interrupting global network error sheet (`GlobalErrorModalWrapper`) in `student-app/app/_layout.tsx` and updated `student-app/lib/api.ts` so network/server outages silently switch `connectionState` to `'offline'` / `'serverDown'` (with `globalError: null`) instead of popping a blocking modal over Home or saved content.
+- Exported `OFFLINE_ERROR_MESSAGE`, `isCurrentlyOffline()`, `checkIsOffline()`, and `isNetworkUnavailableError()` from `student-app/lib/api.ts`.
+- Wired pre-flight offline detection across all AI generation triggers so tapping **Generate** / **Let's go** or transforming a note while offline skips the glowing thumbs-up loading mascot completely and immediately shows the red sad mascot (`error`) with `"You're offline. Connect to the internet and try again."` and **Try again**:
+  - `student-app/components/dashboard/FloatingSaveCapsule.tsx` (covers Summary creator, Flashcards creator, and settings save capsules).
+  - `student-app/app/(drawer)/generate.tsx` (covers Quiz creator & note-to-quiz auto-start).
+  - `student-app/app/(drawer)/summary.tsx` (covers note-to-summary auto-start).
+  - `student-app/app/(drawer)/notes/[id].tsx` & `student-app/app/(drawer)/flashcards/[id].tsx` (covers note-to-flashcards offline launch via `'offline'` deck placeholder that creates the deck and streams on **Try again** once back online).
+- Validation: `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` confirmed 0 new TypeScript errors across `lib/api.ts`, `app/_layout.tsx`, `FloatingSaveCapsule.tsx`, `generate.tsx`, `flashcards/[id].tsx`, `summary.tsx`, and `notes/[id].tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-22 — Implement full Dark Mode palette and instant Light / Dark / System switching
+
+- Built Skeeme's reactive Dark Mode design token engine in `student-app/components/dashboard/dashboardTokens.ts`:
+  - Added `LIGHT_DASHBOARD_THEME`, `DARK_DASHBOARD_THEME` (pure OLED black & neutral charcoal surface hierarchy `#000000` / `#121214` / `#1C1C1E` with neutral borders `#222225`/`#2C2C2E`, crisp `#FFFFFF` ink, lifted cobalt `#3B8CFF`, Skeeme gold `#FFD500`, high-contrast `goldCtaBg`/`goldCtaText`, dark-safe `accentSubtle`/`accentBorder`/`accentInk`, `successBg`, `destructiveBg`, and neutral dark glass/scrim tokens), `getDashboardTheme()`, and `useDashboardTheme()`.
+  - Harmonized legacy `Palette.dark` in `student-app/constants/theme.ts` and root splash/stack surface in `student-app/app/_layout.tsx` (`#000000` / `#F7F9FC`) to true black & neutral charcoal (no dark-blue surface tint).
+- Hardened instant Light / Dark / System switching:
+  - Updated `student-app/store/authStore.ts` (`setTheme`) to call `Appearance.setColorScheme(...)` synchronously before persisting to storage so native controls, Liquid Glass, keyboards, and `StatusBar` switch on the same frame.
+  - Upgraded `student-app/hooks/use-color-scheme.ts` to combine `useRNColorScheme()` with `Appearance.addChangeListener` + live `Appearance.getColorScheme()` sync when switching into `system` mode.
+  - Replaced raw `react-native` `useColorScheme` imports with `@/hooks/use-color-scheme` across `app/billing.tsx`, `app/+not-found.tsx`, `components/PlanLimitModal.tsx`, `components/CooldownModal.tsx`, `components/quiz/TheoryCard.tsx`, `components/ui/FollowUpChatModal.tsx`, `components/ui/IosCard.tsx`, `components/ui/IosPillButton.tsx`, `components/ui/PasswordField.tsx`, `components/liquid-glass/GlassSurface.tsx`, and the onboarding screens/components (`start.tsx`, `study-challenges.tsx`, `explanation-preferences.tsx`, `personalized-plan.tsx`, `OnboardingCard.tsx`, `OnboardingFooter.tsx`, `OnboardingProgress.tsx`, `OnboardingQuestion.tsx`).
+- Migrated all active app screens and chrome to `useDashboardTheme()` + memoized `createStyles(T)` with reactive `<StatusBar style={T.statusBarStyle} />` and `BlurView`/`Glass` tints:
+  - **Shell & Home:** `components/ui/Glass.tsx`, `app/(drawer)/(tabs)/_layout.tsx`, `app/(drawer)/(tabs)/index.tsx` (adapts StatusBar to `light` on night sky while keeping `HomeWeatherBackground.tsx` driven strictly by local time of day, independent of Light/Dark mode), `app/(drawer)/(tabs)/create.tsx`, `components/dashboard/DailyBrightnessSection.tsx`, `components/dashboard/LearningPlanOverview.tsx`, `components/dashboard/CreateBottomSheet.tsx`.
+  - **Profile, Settings & Sub-screens:** `app/(drawer)/settings.tsx`, `app/(drawer)/(tabs)/profile.tsx` (including dark frosted big-lock overlay on guest Study Setup), `app/(drawer)/preferences.tsx`, `app/(drawer)/daily-goals.tsx`, `app/(drawer)/reminders.tsx`, `app/(drawer)/(tabs)/history/index.tsx`, `app/(drawer)/(tabs)/library.tsx`, `app/(drawer)/support.tsx`.
+  - **Notes, Flashcards, Quizzes, Summary & Shared Modals:** `components/ui/SkeemyGenerationState.tsx`, `components/dashboard/FloatingSaveCapsule.tsx`, `components/GlobalErrorModal.tsx`, `app/(drawer)/notes/[id].tsx`, `app/(drawer)/notes/index.tsx`, `app/(drawer)/flashcards/[id].tsx`, `app/(drawer)/flashcards/create.tsx`, `app/(drawer)/(tabs)/history/saved/flashcards/[id].tsx` (dark warm-navy `#1A2034` flipped back card + contrast-split secondary/gold capsule labels), `components/flashcards/FlashcardEditor.tsx`, `app/(drawer)/generate.tsx`, `app/(drawer)/(tabs)/history/saved/quiz/[id].tsx`, `app/(drawer)/summary.tsx`, `components/quiz/MCQCard.tsx`, `components/quiz/QuizSetupView.tsx` (also preserved Reanimated 4 style separation on animated cards/wheels).
+  - **Email Auth Screens:** `components/auth/AuthPrimitives.tsx`, `app/login.tsx`, `app/signup.tsx`, `app/forgot-password.tsx`, `app/otp.tsx`, `app/new-password.tsx`.
+- Turned off `DEV_RESET_WALKTHROUGH_ON_RELOAD` (`false`) in `student-app/store/guestWalkthroughStore.ts` so app reloads preserve the current session and land directly on the Home dashboard without resetting the guest walkthrough or rotating `guest_device_id`.
+- Validation:
+  - `grep -rn 'StatusBar style="dark"' student-app/app student-app/components` returned 0 matches.
+  - `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` confirmed 0 new TypeScript errors across all modified files (including `guestWalkthroughStore.ts`; only pre-existing RN 0.88 `ScrollView`/`TextInput` ref typing mismatches remain).
+  - `git diff --check` passed cleanly.
+
 ### 2026-11-22 — Auto-start AI generation directly from notes (skip intermediate creator forms)
 
 - Updated `student-app/app/(drawer)/notes/[id].tsx`:
@@ -681,9 +841,15 @@ action. Do not include unrelated personal information or secrets.
 - Set default note-generated counts to **5 questions** (`generate.tsx`) and **5 flashcards** (`notes/[id].tsx`, `flashcards/[id].tsx`).
 - Updated Daily Glow mascot & task-order behavior:
   - `student-app/lib/dailyBrightnessModel.ts` & `dailyBrightnessModel.test.mjs`: mapped `dashboardMascotMode` to `0–1` → `idle`, `2` → `encourages`, `3` → `celebrates`, and added `orderedDailyBrightnessCategories` so completed tasks always shift to the first (leftmost) bar/slot in completion order.
-  - `student-app/lib/skeemyController.ts`, `DailyBrightnessSection.tsx`, and `save-study-plan.tsx`: synced Home mascot state on screen focus and cleared `save-study-plan`'s `reading` pose on blur/unmount so `1 / 3` never gets stuck on the reading/phone mascot.
+  - `student-app/components/StudyGlowMascot.tsx`, `DailyBrightnessSection.tsx`, and `save-study-plan.tsx`: added instance-isolated `mode` prop to `StudyGlowMascot` so each mounted `MaskoView` controls its own player ref directly (fixing the shared `skeemyController` singleton bug where `save-study-plan.tsx`'s `autoRead` timer hijacked the Home dashboard's underlying `MaskoView` into the yellow phone `Reading` pose and left it disconnected on unmount). Home now drives `mode={dashboardMascotMode(count)}` directly (`0–1` → `idle`, `2` → `encourages`, `3` → `celebrates`), while `save-study-plan.tsx` drives `mode="reading"` in isolation.
   - `skeeme-go/internal/handlers/daily_brightness.go` & `daily_brightness_test.go`: ordered `completed_categories` by `completed_at ASC` so multi-task completion order persists server-side.
-- Validation: `node --test student-app/lib/dailyBrightnessModel.test.mjs` (6/6 passed), `cd skeeme-go && go test -v ./internal/handlers -run "TestLocalDayWindow|TestDailyBrightness|TestRecordDailyActivity|TestTodayReturns|TestDailyActivityCategories"` (7/7 passed), `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` (0 errors across all touched files), and `git diff --check` passed cleanly.
+- Removed multi-stage loading text cycling (`Connecting...` / `Generating...` / `Crafting thoughtful questions...` / `Starting ...`) across `generate.tsx`, `flashcards/[id].tsx`, and `notes/[id].tsx` so only one steady headline shows while Skeemy completes his thumbs-up animation before transitioning straight into the streamed quiz, flashcards, or summary.
+- Fixed bottom tab bar crash (`Cannot read property 'emit' of undefined`) when tapping Profile/Home in `student-app/app/(drawer)/(tabs)/_layout.tsx`: updated the custom `<Tabs tabBar>` callback to use Expo Router SDK 58's `BottomTabBarProps` (`emitter.emit(...)` and `navigateToTab(route.key)`) instead of the removed React Navigation v7 `navigation.emit(...)` / `navigation.navigate(...)` props.
+- Fixed Fabric native-view recycling causing Home's mascot to stay in `save-study-plan.tsx`'s `Reading` (yellow phone) pose after tapping **Save & Sign Up** → **Back**: `MaskoNativeView` skips `load(delivery)` when a recycled view receives the identical `studyGlowDelivery.json`. Updated `student-app/components/StudyGlowMascot.tsx` to reset its `MaskoPlayer` on unmount (`useLayoutEffect` cleanup), unconditionally reset when `mode === 'idle'` and `currentPoseRef !== 'idle'` (including `null` on recycled mount), guard against non-idle pose drift in `onPose`, and re-sync on Home focus via `syncToken` from `student-app/components/dashboard/DailyBrightnessSection.tsx`.
+- Dimmed and disabled the **Image** glass pill (`opacity: 0.32`, `disabled`, `interactive={false}`) during active guest walkthrough steps in `student-app/app/(drawer)/notes/[id].tsx` to match the Back and Share buttons.
+- Replaced the numeric card-count headline (`5`) on the flashcard completion screen with `"Well done!"` (adjusted to `38px` `Allo-Black` typography) in both `student-app/app/(drawer)/flashcards/[id].tsx` and `student-app/app/(drawer)/(tabs)/history/saved/flashcards/[id].tsx`.
+- Locked the entire 2×2 **STUDY SETUP** grid (`Learning style`, `Daily goals`, `Reminders`, `Study history`) for guest users in `student-app/app/(drawer)/(tabs)/profile.tsx` behind a single frosted `BlurView` overlay with one large centered gold lock medallion (tapping anywhere on the overlay routes to `/(onboarding)/save-study-plan?reason=profile`), while keeping the guest's name, glow stats, and **Save your progress** banner visible.
+- Validation: `node --test student-app/lib/dailyBrightnessModel.test.mjs` (6/6 passed), `cd skeeme-go && go test -v ./internal/handlers -run "TestLocalDayWindow|TestDailyBrightness|TestRecordDailyActivity|TestTodayReturns|TestDailyActivityCategories"` (7/7 passed), `./student-app/node_modules/.bin/tsc --noEmit --project student-app/tsconfig.json` (0 errors in `(tabs)/_layout.tsx`, `(tabs)/profile.tsx`, `StudyGlowMascot.tsx`, `DailyBrightnessSection.tsx`, `generate.tsx`, `flashcards/[id].tsx`, and `history/saved/flashcards/[id].tsx`; 0 new errors in `notes/[id].tsx`), and `git diff --check` passed cleanly.
 
 ### 2026-11-22 — Polish guest coach-mark callout width and add blurred spotlight lock
 

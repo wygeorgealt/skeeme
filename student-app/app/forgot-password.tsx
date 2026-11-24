@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
     KeyboardAvoidingView,
     Platform,
@@ -18,11 +18,16 @@ import {
     AuthHeader,
     AuthHero,
 } from '@/components/auth/AuthPrimitives';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 
 export default function ForgotPasswordScreen() {
+    const T = useDashboardTheme();
+    const s = useMemo(() => createStyles(T), [T]);
     const [animKey, setAnimKey] = useState(0);
 
     useFocusEffect(
@@ -76,7 +81,7 @@ export default function ForgotPasswordScreen() {
 
     return (
         <View style={s.root}>
-            <StatusBar style="dark" />
+            <StatusBar style={T.statusBarStyle} />
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={s.flex1}
@@ -151,29 +156,30 @@ export default function ForgotPasswordScreen() {
     );
 }
 
-const s = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.surface,
-    },
-    flex1: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 22,
-        paddingTop: 18,
-    },
-    bannerWrap: {
-        marginTop: 16,
-    },
-    errorText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.destructive,
-        textAlign: 'center',
-    },
-    ctaWrap: {
-        marginTop: 26,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+            backgroundColor: T.surface,
+        },
+        flex1: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 22,
+            paddingTop: 18,
+        },
+        bannerWrap: {
+            marginTop: 16,
+        },
+        errorText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.destructive,
+            textAlign: 'center',
+        },
+        ctaWrap: {
+            marginTop: 26,
+        },
+    });

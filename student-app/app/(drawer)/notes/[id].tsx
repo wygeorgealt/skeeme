@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -15,6 +15,7 @@ import {
     View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
     Easing,
     Extrapolation,
@@ -31,7 +32,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
@@ -43,21 +44,26 @@ import CloudDataTransferIcon from '@/assets/icons/streamline-stickies-duo/Cloud-
 import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { GuestCoachMark } from '@/components/onboarding/GuestCoachMark';
 import { Glass } from '@/components/ui/Glass';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
+import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 import { haptics } from '@/lib/haptics';
 import { createDeckFromTopic } from '@/lib/flashcardsService';
+import { checkIsOffline } from '@/lib/api';
 import {
     AUTOSAVE_INTERVAL_MS,
+    clampToWordLimit,
     countWords,
     createNoteId,
     extractDocumentTextForNote,
     FREE_NOTE_MAX_DOCS,
+    FREE_NOTE_WORD_LIMIT,
     getNoteById,
     persistAttachmentLocally,
     saveNote,
@@ -97,11 +103,13 @@ function FloatingTransformCircle({
     icon: CircleIcon,
     delayMs,
     onPress,
+    styles,
 }: {
     label: string;
     icon: ComponentType<{ width?: number; height?: number }>;
     delayMs: number;
     onPress: () => void;
+    styles: ReturnType<typeof createStyles>;
 }) {
     const reduceMotion = useReducedMotion();
     const bob = useSharedValue(0);
@@ -185,6 +193,8 @@ function buildNotePdfHtml(note: {
 }
 
 export default function NoteEditorScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const reduceMotion = useReducedMotion();
@@ -221,9 +231,13 @@ export default function NoteEditorScreen() {
     const [startingTransform, setStartingTransform] = useState<
         'summary' | 'quiz' | 'flashcards' | null
     >(null);
+    const [sparkMenuOpen, setSparkMenuOpen] = useState(false);
+    const [trimNotice, setTrimNotice] = useState(false);
 
     const titleInputRef = useRef<RNTextInput>(null);
     const savedMorphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const trimNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastLimitHapticAtRef = useRef(0);
 
     // Load existing note if editing
     useEffect(() => {
@@ -343,6 +357,9 @@ export default function NoteEditorScreen() {
             if (savedMorphTimerRef.current) {
                 clearTimeout(savedMorphTimerRef.current);
             }
+            if (trimNoticeTimerRef.current) {
+                clearTimeout(trimNoticeTimerRef.current);
+            }
         };
     }, []);
 
@@ -418,16 +435,100 @@ export default function NoteEditorScreen() {
         advanceWalkthrough,
     ]);
 
-    const openPaywall = useCallback(() => {
-        void haptics.selectionAsync();
-        if (isGuest) {
-            router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
-            return;
+    const openPaywall = useCallback(
+        (feature: 'notes_word_limit' | 'notes_image' | 'notes_doc') => {
+            void haptics.selectionAsync();
+            if (isGuest) {
+                router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
+                return;
+            }
+            if (feature === 'notes_image' || feature === 'notes_doc') {
+                Keyboard.dismiss();
+                useUpgradeFlowStore.getState().setPendingAction({ type: feature });
+                router.push({
+                    pathname: '/paywall' as any,
+                    params: {
+                        placement: 'feature_gate_trigger',
+                        feature,
+                    },
+                });
+                return;
+            }
+            router.push({
+                pathname: '/paywall' as any,
+                params: { feature },
+            });
+        },
+        [router, isGuest],
+    );
+
+    const showBriefTrimNotice = useCallback(() => {
+        setTrimNotice(true);
+        if (trimNoticeTimerRef.current) {
+            clearTimeout(trimNoticeTimerRef.current);
         }
-        router.push('/paywall' as any);
-    }, [router, isGuest]);
+        trimNoticeTimerRef.current = setTimeout(() => {
+            setTrimNotice(false);
+            trimNoticeTimerRef.current = null;
+        }, 4500);
+    }, []);
+
+    const isGuestWalkthroughActive =
+        isGuest &&
+        (walkthroughStep === 'write_note' ||
+            walkthroughStep === 'save_note' ||
+            walkthroughStep === 'pick_transform' ||
+            walkthroughStep === 'trial_active');
+    const enforceFreeWordLimit = !isPro && !isGuestWalkthroughActive;
+    const isFreeWordLimitReached =
+        enforceFreeWordLimit && wordCount >= FREE_NOTE_WORD_LIMIT;
+
+    const triggerLimitHaptic = useCallback(() => {
+        const now = Date.now();
+        if (now - lastLimitHapticAtRef.current > 600) {
+            lastLimitHapticAtRef.current = now;
+            void haptics.notificationAsync(
+                ExpoHaptics.NotificationFeedbackType.Warning,
+                true,
+            );
+        }
+    }, []);
 
     const handleBodyChange = (nextText: string) => {
+        if (enforceFreeWordLimit) {
+            const currentWords = countWords(body);
+            const nextWords = countWords(nextText);
+
+            if (nextWords > FREE_NOTE_WORD_LIMIT) {
+                // Allow deleting/shortening if the note was already above the limit
+                if (nextText.length < body.length) {
+                    setBody(nextText);
+                    setIsDirty(true);
+                    return;
+                }
+                triggerLimitHaptic();
+                if (currentWords < FREE_NOTE_WORD_LIMIT) {
+                    const clamped = clampToWordLimit(nextText, FREE_NOTE_WORD_LIMIT);
+                    setBody(clamped);
+                    setIsDirty(true);
+                    if (nextWords - currentWords > 2) {
+                        showBriefTrimNotice();
+                    }
+                }
+                return;
+            }
+
+            // Once at 200 words, block trailing space/newline so the user cannot start word 201
+            if (
+                currentWords >= FREE_NOTE_WORD_LIMIT &&
+                nextText.length > body.length &&
+                /\s$/.test(nextText)
+            ) {
+                triggerLimitHaptic();
+                return;
+            }
+        }
+
         setBody(nextText);
         setIsDirty(true);
     };
@@ -461,6 +562,27 @@ export default function NoteEditorScreen() {
                 if (target === 'flashcards') {
                     // Skip the Create Flashcards form completely — create deck & stream immediately from note content.
                     const cardCount = 5;
+                    if (await checkIsOffline()) {
+                        if (combinedContent) {
+                            useGuestWalkthroughStore
+                                .getState()
+                                .setFlashcardNoteContent('offline', combinedContent);
+                        }
+                        const offlineParams: Record<string, string> = {
+                            id: 'offline',
+                            autoStart: 'true',
+                            topic: cleanTitle,
+                            card_count: String(cardCount),
+                        };
+                        if (firstExtractedDoc?.extractionId) {
+                            offlineParams.extraction_id = firstExtractedDoc.extractionId;
+                        }
+                        router.push({
+                            pathname: '/(drawer)/flashcards/[id]' as any,
+                            params: offlineParams,
+                        });
+                        return;
+                    }
                     const deck = await createDeckFromTopic(cleanTitle, cardCount);
                     if (!deck?.id) {
                         throw new Error('Could not create a flashcard deck from your note.');
@@ -526,9 +648,9 @@ export default function NoteEditorScreen() {
         ],
     );
 
-    const handleAddImage = async () => {
+    const handleAddImage = useCallback(async () => {
         if (!isPro) {
-            openPaywall();
+            openPaywall('notes_image');
             return;
         }
         void haptics.selectionAsync();
@@ -555,14 +677,20 @@ export default function NoteEditorScreen() {
         } catch {
             Alert.alert('Image error', 'Could not open your photo library.');
         }
-    };
+    }, [isPro, openPaywall]);
 
     const handleExtractDocument = useCallback(
         async (doc: NoteDocument) => {
             setIsExtractingDocId(doc.id);
             try {
                 const { text, extractionId } = await extractDocumentTextForNote(doc);
-                const combinedBody = body.trim() ? `${body.trim()}\n\n${text}` : text;
+                const rawCombinedBody = body.trim() ? `${body.trim()}\n\n${text}` : text;
+                const didTrim =
+                    enforceFreeWordLimit &&
+                    countWords(rawCombinedBody) > FREE_NOTE_WORD_LIMIT;
+                const combinedBody = enforceFreeWordLimit
+                    ? clampToWordLimit(rawCombinedBody, FREE_NOTE_WORD_LIMIT)
+                    : rawCombinedBody;
 
                 if (extractionId) {
                     setDocuments((prev) =>
@@ -574,6 +702,9 @@ export default function NoteEditorScreen() {
                 }
                 setBody(combinedBody);
                 setIsDirty(true);
+                if (didTrim) {
+                    showBriefTrimNotice();
+                }
                 void haptics.notificationAsync(
                     ExpoHaptics.NotificationFeedbackType.Success,
                     true,
@@ -587,12 +718,12 @@ export default function NoteEditorScreen() {
                 setIsExtractingDocId(null);
             }
         },
-        [body, title],
+        [body, title, enforceFreeWordLimit, showBriefTrimNotice],
     );
 
-    const handleAddDocument = async () => {
+    const handleAddDocument = useCallback(async () => {
         if (!isPro && documents.length >= FREE_NOTE_MAX_DOCS) {
-            openPaywall();
+            openPaywall('notes_doc');
             return;
         }
         void haptics.selectionAsync();
@@ -639,7 +770,28 @@ export default function NoteEditorScreen() {
         } catch {
             Alert.alert('Upload error', 'Could not open document picker.');
         }
-    };
+    }, [isPro, documents.length, openPaywall, handleExtractDocument]);
+
+    // After upgrading from Notes Image or 2nd Doc gate, immediately open the requested picker.
+    useFocusEffect(
+        useCallback(() => {
+            if (!isPro) return;
+            const completed = useUpgradeFlowStore
+                .getState()
+                .consumeCompletedAction(
+                    (a) => a.type === 'notes_image' || a.type === 'notes_doc',
+                );
+            if (!completed) return;
+            const timer = setTimeout(() => {
+                if (completed.type === 'notes_image') {
+                    void handleAddImage();
+                } else if (completed.type === 'notes_doc') {
+                    void handleAddDocument();
+                }
+            }, 220);
+            return () => clearTimeout(timer);
+        }, [isPro, handleAddImage, handleAddDocument]),
+    );
 
     const handleSharePdf = async () => {
         if (!hasContent || isExportingPdf) return;
@@ -669,12 +821,6 @@ export default function NoteEditorScreen() {
     };
 
     const docsLocked = !isPro && documents.length >= FREE_NOTE_MAX_DOCS;
-    const isGuestWalkthroughActive =
-        isGuest &&
-        (walkthroughStep === 'write_note' ||
-            walkthroughStep === 'save_note' ||
-            walkthroughStep === 'pick_transform' ||
-            walkthroughStep === 'trial_active');
     const showSaveCoachMark =
         isGuest &&
         walkthroughStep === 'save_note' &&
@@ -686,70 +832,33 @@ export default function NoteEditorScreen() {
         hasTransformableContent &&
         (walkthroughStep === 'pick_transform' || walkthroughStep === 'trial_active');
 
-    const renderTransformButtons = () => (
-        <View style={styles.transformTray}>
-            <View style={styles.transformBtnWrap}>
-                <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Turn note into Summary"
-                    onPress={() => void handleTransformNote('summary')}
-                    style={({ pressed }) => [
-                        styles.transformTile,
-                        pressed && styles.transformTilePressed,
-                    ]}
-                >
-                    <LibraryResearchIcon width={26} height={26} />
-                    <Text numberOfLines={1} style={styles.transformBtnLabel}>
-                        Summary
-                    </Text>
-                </Pressable>
-            </View>
+    const handleToggleSparkMenu = () => {
+        if (!hasTransformableContent || isGuestWalkthroughActive) return;
+        void haptics.selectionAsync();
+        Keyboard.dismiss();
+        setSparkMenuOpen((prev) => !prev);
+    };
 
-            <View style={styles.transformBtnWrap}>
-                <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Turn note into Quiz"
-                    onPress={() => void handleTransformNote('quiz')}
-                    style={({ pressed }) => [
-                        styles.transformTile,
-                        pressed && styles.transformTilePressed,
-                    ]}
-                >
-                    <EducationDegreeIcon width={26} height={26} />
-                    <Text numberOfLines={1} style={styles.transformBtnLabel}>
-                        Quiz
-                    </Text>
-                </Pressable>
-            </View>
+    const handleSelectSpark = (target: 'summary' | 'quiz' | 'flashcards') => {
+        setSparkMenuOpen(false);
+        void handleTransformNote(target);
+    };
 
-            <View style={styles.transformBtnWrap}>
-                <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Turn note into Flashcards"
-                    onPress={() => void handleTransformNote('flashcards')}
-                    style={({ pressed }) => [
-                        styles.transformTile,
-                        pressed && styles.transformTilePressed,
-                    ]}
-                >
-                    <DrawerInboxIcon width={26} height={26} />
-                    <Text numberOfLines={1} style={styles.transformBtnLabel}>
-                        Flashcards
-                    </Text>
-                </Pressable>
-            </View>
-        </View>
-    );
+    const topBarTopPadding = Math.max(insets.top, 16) + 6;
+    const sparkPopoverTop = topBarTopPadding + 48;
+    const bottomFadeColors: readonly [string, string, string] = T.isDark
+        ? ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.78)', '#000000']
+        : ['rgba(247, 249, 252, 0)', 'rgba(247, 249, 252, 0.84)', '#F7F9FC'];
 
     return (
         <KeyboardAvoidingView
-            style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}
+            style={[styles.root, { backgroundColor: T.surface }]}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-            <StatusBar style="dark" />
+            <StatusBar style={T.statusBarStyle} />
 
-            {/* Top Chrome: Back + Word Counter + Share PDF */}
-            <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
+            {/* Top Chrome: Back + Spark + Share PDF */}
+            <View style={[styles.topBar, { paddingTop: topBarTopPadding }]}>
                 <TouchableOpacity
                     activeOpacity={0.78}
                     accessibilityRole="button"
@@ -761,16 +870,35 @@ export default function NoteEditorScreen() {
                         isGuestWalkthroughActive && { opacity: 0.32 },
                     ]}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
 
                 <View style={styles.topRightGroup}>
-                    <View
-                        accessibilityLabel={`${wordCount} words`}
-                        style={styles.wordPill}
-                    >
-                        <Text style={styles.wordPillText}>{wordCount}w</Text>
-                    </View>
+                    {!isGuestWalkthroughActive ? (
+                        <TouchableOpacity
+                            activeOpacity={0.78}
+                            accessibilityRole="button"
+                            accessibilityLabel="Spark study tools from this note"
+                            accessibilityState={{
+                                expanded: sparkMenuOpen,
+                                disabled: !hasTransformableContent,
+                            }}
+                            disabled={!hasTransformableContent}
+                            onPress={handleToggleSparkMenu}
+                            style={[
+                                styles.sparkPillBtn,
+                                sparkMenuOpen && styles.sparkPillBtnActive,
+                                !hasTransformableContent && styles.sparkPillBtnDisabled,
+                            ]}
+                        >
+                            {startingTransform ? (
+                                <ActivityIndicator size="small" color={T.primary} />
+                            ) : (
+                                <WandIcon width={18} height={18} />
+                            )}
+                            <Text style={styles.sparkPillText}>Spark</Text>
+                        </TouchableOpacity>
+                    ) : null}
 
                     {hasContent ? (
                         <TouchableOpacity
@@ -787,12 +915,12 @@ export default function NoteEditorScreen() {
                             {isExportingPdf ? (
                                 <ActivityIndicator
                                     size="small"
-                                    color={DASHBOARD_THEME.primary}
+                                    color={T.primary}
                                 />
                             ) : (
                                 <Share
                                     size={17}
-                                    color={DASHBOARD_THEME.primary}
+                                    color={T.primary}
                                     strokeWidth={2.4}
                                 />
                             )}
@@ -829,7 +957,7 @@ export default function NoteEditorScreen() {
                 <TextInput
                     ref={titleInputRef}
                     placeholder="Untitled note"
-                    placeholderTextColor={DASHBOARD_THEME.textMuted}
+                    placeholderTextColor={T.textMuted}
                     value={title}
                     onChangeText={(next) => {
                         setTitle(next);
@@ -841,21 +969,43 @@ export default function NoteEditorScreen() {
                     style={styles.titleInput}
                 />
 
-                {lastSavedLabel ? (
-                    <Text style={styles.autosaveLabel}>{lastSavedLabel}</Text>
-                ) : null}
+                {/* Quiet Metadata Row (word count / free limit + saved timestamp) */}
+                <View style={styles.metaRow}>
+                    <Text
+                        style={[
+                            styles.metaText,
+                            isFreeWordLimitReached && styles.metaTextWarning,
+                        ]}
+                    >
+                        {enforceFreeWordLimit
+                            ? `${wordCount} / ${FREE_NOTE_WORD_LIMIT} words`
+                            : `${wordCount} ${wordCount === 1 ? 'word' : 'words'}`}
+                        {lastSavedLabel ? `  ·  ${lastSavedLabel}` : ''}
+                    </Text>
+                    {isFreeWordLimitReached ? (
+                        <TouchableOpacity
+                            activeOpacity={0.75}
+                            accessibilityRole="button"
+                            accessibilityLabel="Upgrade to Pro for unlimited note words"
+                            onPress={() => openPaywall('notes_word_limit')}
+                            style={styles.metaUpgradeChip}
+                        >
+                            <Text style={styles.metaUpgradeText}>Upgrade</Text>
+                        </TouchableOpacity>
+                    ) : null}
+                </View>
 
-                {/* Non-walkthrough quick transform strip right under Title */}
-                {hasTransformableContent && !isGuestWalkthroughActive ? (
-                    <View style={styles.transformSectionInline}>
-                        {renderTransformButtons()}
-                    </View>
+                {trimNotice && enforceFreeWordLimit ? (
+                    <Text style={styles.trimNoticeText}>
+                        Trimmed to {FREE_NOTE_WORD_LIMIT} words on Free — your first{' '}
+                        {FREE_NOTE_WORD_LIMIT} are safe here.
+                    </Text>
                 ) : null}
 
                 {/* Body */}
                 <TextInput
                     placeholder="Start organizing your ideas..."
-                    placeholderTextColor={DASHBOARD_THEME.textMuted}
+                    placeholderTextColor={T.textMuted}
                     value={body}
                     onChangeText={handleBodyChange}
                     multiline
@@ -919,7 +1069,7 @@ export default function NoteEditorScreen() {
                                     {extracting ? (
                                         <ActivityIndicator
                                             size="small"
-                                            color={DASHBOARD_THEME.primary}
+                                            color={T.primary}
                                         />
                                     ) : null}
 
@@ -938,7 +1088,7 @@ export default function NoteEditorScreen() {
                                     >
                                         <X
                                             size={16}
-                                            color={DASHBOARD_THEME.textMuted}
+                                            color={T.textMuted}
                                             strokeWidth={2.4}
                                         />
                                     </TouchableOpacity>
@@ -965,32 +1115,27 @@ export default function NoteEditorScreen() {
                             { paddingBottom: Math.max(insets.bottom, 24) },
                         ]}
                     >
-                        {startingTransform ? (
-                            <View style={styles.startingPill}>
-                                <ActivityIndicator size="small" color={DASHBOARD_THEME.accent} />
-                                <Text style={styles.startingPillText}>
-                                    Starting {startingTransform}...
-                                </Text>
-                            </View>
-                        ) : null}
                         <View style={styles.floatingCirclesRow}>
                             <FloatingTransformCircle
                                 label="Summary"
                                 icon={LibraryResearchIcon}
                                 delayMs={0}
                                 onPress={() => void handleTransformNote('summary')}
+                                styles={styles}
                             />
                             <FloatingTransformCircle
                                 label="Quiz"
                                 icon={EducationDegreeIcon}
                                 delayMs={180}
                                 onPress={() => void handleTransformNote('quiz')}
+                                styles={styles}
                             />
                             <FloatingTransformCircle
                                 label="Flashcards"
                                 icon={DrawerInboxIcon}
                                 delayMs={360}
                                 onPress={() => void handleTransformNote('flashcards')}
+                                styles={styles}
                             />
                         </View>
 
@@ -1003,142 +1148,247 @@ export default function NoteEditorScreen() {
                     </View>
                 </View>
             ) : (
-                /* Floating iOS 26 Liquid Glass Pills + Appearing 3D Save Capsule */
-                <View
-                    pointerEvents="box-none"
-                    style={[
-                        styles.bottomBar,
-                        { paddingBottom: Math.max(insets.bottom, 12) + 8 },
-                    ]}
-                >
-                    {showSaveCoachMark ? (
-                        <View
-                            pointerEvents="none"
-                            style={[
-                                styles.saveCoachMarkWrap,
-                                { bottom: Math.max(insets.bottom, 12) + 64 },
-                            ]}
-                        >
-                            <GuestCoachMark
-                                message="Tap Save when you're ready"
-                                direction="down"
-                                align="right"
-                                arrowOffset={38}
-                            />
-                        </View>
-                    ) : null}
-                <View pointerEvents="box-none" style={styles.attachGroup}>
-                    {/* Image Floating Glass Pill (Pro-locked on Free) */}
-                    <Glass
-                        glassEffectStyle="regular"
-                        interactive
-                        fallbackColor="rgba(255,255,255,0.92)"
-                        style={styles.attachGlassPill}
+                /* Soft Bottom Fade + Unified Liquid Glass Attach Pill + Appearing 3D Save Capsule */
+                <>
+                    <LinearGradient
+                        pointerEvents="none"
+                        colors={bottomFadeColors}
+                        locations={[0, 0.55, 1]}
+                        style={[
+                            styles.bottomFade,
+                            { height: Math.max(insets.bottom, 12) + 86 },
+                        ]}
+                    />
+                    <View
+                        pointerEvents="box-none"
+                        style={[
+                            styles.bottomBar,
+                            { paddingBottom: Math.max(insets.bottom, 12) + 8 },
+                        ]}
                     >
-                        <TouchableOpacity
-                            activeOpacity={0.78}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                                isPro ? 'Attach image' : 'Attach image, Pro plan required'
-                            }
-                            onPress={handleAddImage}
-                            style={styles.attachBtn}
-                        >
-                            <PictureIcon width={20} height={20} />
-                            <Text style={styles.attachBtnText}>Image</Text>
-                            {!isPro ? (
-                                <View style={styles.lockBadge}>
-                                    <Lock
-                                        size={10}
-                                        color={DASHBOARD_THEME.ink}
-                                        strokeWidth={2.7}
-                                    />
-                                </View>
-                            ) : null}
-                        </TouchableOpacity>
-                    </Glass>
+                        {showSaveCoachMark ? (
+                            <View
+                                pointerEvents="none"
+                                style={[
+                                    styles.saveCoachMarkWrap,
+                                    { bottom: Math.max(insets.bottom, 12) + 64 },
+                                ]}
+                            >
+                                <GuestCoachMark
+                                    message="Tap Save when you're ready"
+                                    direction="down"
+                                    align="right"
+                                    arrowOffset={38}
+                                />
+                            </View>
+                        ) : null}
 
-                    {/* Document Floating Glass Pill (1 doc on Free, unlimited on Pro) */}
-                    <Glass
-                        glassEffectStyle="regular"
-                        interactive
-                        fallbackColor="rgba(255,255,255,0.92)"
-                        style={styles.attachGlassPill}
-                    >
-                        <TouchableOpacity
-                            activeOpacity={0.78}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                                docsLocked
-                                    ? 'Attach document, Pro plan required for multiple documents'
-                                    : 'Attach document'
-                            }
-                            onPress={handleAddDocument}
-                            style={styles.attachBtn}
+                        {/* Single Unified Liquid Glass Attach Pill (Image | Doc) */}
+                        <Glass
+                            glassEffectStyle="regular"
+                            interactive={!isGuestWalkthroughActive}
+                            fallbackColor={T.glassFallback}
+                            style={styles.attachDockGlass}
                         >
-                            <CloudDataTransferIcon width={20} height={20} />
-                            <Text style={styles.attachBtnText}>Doc</Text>
-                            {docsLocked ? (
-                                <View style={styles.lockBadge}>
-                                    <Lock
-                                        size={10}
-                                        color={DASHBOARD_THEME.ink}
-                                        strokeWidth={2.7}
-                                    />
-                                </View>
-                            ) : null}
-                        </TouchableOpacity>
-                    </Glass>
-                </View>
-
-                {/* Appearing 3D Gold/Cobalt Save Capsule (morphs into Check before disappearing) */}
-                <Animated.View
-                    pointerEvents={saveCapsuleVisible ? 'auto' : 'none'}
-                    style={capsuleAnimatedStyle}
-                >
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={saveMorphState === 'saved' ? 'Saved' : 'Save note'}
-                        disabled={!saveCapsuleVisible || saveMorphState === 'saved'}
-                        onPressIn={() => setSavePressed(true)}
-                        onPressOut={() => setSavePressed(false)}
-                        onPress={() => {
-                            void haptics.selectionAsync();
-                            void handleManualSave();
-                        }}
-                    >
-                        <Animated.View style={capsuleWidthStyle}>
-                            <View style={styles.capsuleBase}>
-                                <View
+                            <View style={styles.attachDockRow}>
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={
+                                        isPro
+                                            ? 'Attach image'
+                                            : 'Attach image, Pro plan required'
+                                    }
+                                    disabled={isGuestWalkthroughActive}
+                                    onPress={handleAddImage}
                                     style={[
-                                        styles.capsuleFace,
-                                        saveMorphState === 'saved' && styles.capsuleFaceMorphed,
-                                        savePressed &&
-                                            saveMorphState !== 'saved' &&
-                                            styles.capsuleFacePressed,
+                                        styles.attachDockBtn,
+                                        isGuestWalkthroughActive && { opacity: 0.32 },
                                     ]}
                                 >
-                                    <Animated.View style={checkBadgeMorphStyle}>
-                                        <View style={styles.checkBadge}>
-                                            <Check
-                                                size={15}
-                                                color="#FFD500"
-                                                strokeWidth={3.2}
+                                    <PictureIcon width={19} height={19} />
+                                    <Text style={styles.attachBtnText}>Image</Text>
+                                    {!isPro ? (
+                                        <View style={styles.lockBadge}>
+                                            <Lock
+                                                size={10}
+                                                color={T.accentInk}
+                                                strokeWidth={2.7}
                                             />
                                         </View>
-                                    </Animated.View>
-                                    {saveMorphState !== 'saved' ? (
-                                        <Text numberOfLines={1} style={styles.capsuleLabel}>
-                                            Save
-                                        </Text>
                                     ) : null}
-                                </View>
+                                </TouchableOpacity>
+
+                                <View style={styles.attachDockDivider} />
+
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={
+                                        docsLocked
+                                            ? 'Attach document, Pro plan required for multiple documents'
+                                            : 'Attach document'
+                                    }
+                                    onPress={handleAddDocument}
+                                    style={styles.attachDockBtn}
+                                >
+                                    <CloudDataTransferIcon width={19} height={19} />
+                                    <Text style={styles.attachBtnText}>Doc</Text>
+                                    {docsLocked ? (
+                                        <View style={styles.lockBadge}>
+                                            <Lock
+                                                size={10}
+                                                color={T.accentInk}
+                                                strokeWidth={2.7}
+                                            />
+                                        </View>
+                                    ) : null}
+                                </TouchableOpacity>
                             </View>
+                        </Glass>
+
+                        {/* Appearing 3D Gold/Cobalt Save Capsule (morphs into Check before disappearing) */}
+                        <Animated.View
+                            pointerEvents={saveCapsuleVisible ? 'auto' : 'none'}
+                            style={capsuleAnimatedStyle}
+                        >
+                            <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                    saveMorphState === 'saved' ? 'Saved' : 'Save note'
+                                }
+                                disabled={!saveCapsuleVisible || saveMorphState === 'saved'}
+                                onPressIn={() => setSavePressed(true)}
+                                onPressOut={() => setSavePressed(false)}
+                                onPress={() => {
+                                    void haptics.selectionAsync();
+                                    void handleManualSave();
+                                }}
+                            >
+                                <Animated.View style={capsuleWidthStyle}>
+                                    <View style={styles.capsuleBase}>
+                                        <View
+                                            style={[
+                                                styles.capsuleFace,
+                                                saveMorphState === 'saved' &&
+                                                    styles.capsuleFaceMorphed,
+                                                savePressed &&
+                                                    saveMorphState !== 'saved' &&
+                                                    styles.capsuleFacePressed,
+                                            ]}
+                                        >
+                                            <Animated.View style={checkBadgeMorphStyle}>
+                                                <View style={styles.checkBadge}>
+                                                    <Check
+                                                        size={15}
+                                                        color="#FFD500"
+                                                        strokeWidth={3.2}
+                                                    />
+                                                </View>
+                                            </Animated.View>
+                                            {saveMorphState !== 'saved' ? (
+                                                <Text
+                                                    numberOfLines={1}
+                                                    style={styles.capsuleLabel}
+                                                >
+                                                    Save
+                                                </Text>
+                                            ) : null}
+                                        </View>
+                                    </View>
+                                </Animated.View>
+                            </Pressable>
                         </Animated.View>
-                    </Pressable>
-                </Animated.View>
-                </View>
+                    </View>
+                </>
             )}
+
+            {/* Top-Right Anchored Spark Menu (matches Home CreateBottomSheet Glass design) */}
+            <Modal
+                visible={sparkMenuOpen}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                onRequestClose={() => setSparkMenuOpen(false)}
+            >
+                <View style={styles.sparkModalOverlay}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Close Spark menu"
+                        onPress={() => setSparkMenuOpen(false)}
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <Glass
+                        glassEffectStyle="regular"
+                        interactive
+                        fallbackColor={T.glassFallback}
+                        style={[styles.sparkMenuCard, { top: sparkPopoverTop }]}
+                    >
+                        {(
+                            [
+                                {
+                                    key: 'summary',
+                                    label: 'Summary',
+                                    icon: LibraryResearchIcon,
+                                },
+                                {
+                                    key: 'quiz',
+                                    label: 'Quiz',
+                                    icon: EducationDegreeIcon,
+                                },
+                                {
+                                    key: 'flashcards',
+                                    label: 'Flashcards',
+                                    icon: DrawerInboxIcon,
+                                },
+                            ] as const
+                        ).map(({ key, label, icon: ActionIcon }, index) => (
+                            <View key={key}>
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Spark ${label}`}
+                                    onPress={() => handleSelectSpark(key)}
+                                    style={styles.sparkMenuItem}
+                                >
+                                    {({ pressed }) => (
+                                        <View
+                                            style={[
+                                                styles.sparkMenuItemContent,
+                                                pressed && styles.sparkMenuItemPressed,
+                                            ]}
+                                        >
+                                            <Animated.View
+                                                style={[
+                                                    styles.sparkMenuIcon,
+                                                    {
+                                                        transform: [
+                                                            { scale: pressed ? 0.92 : 1 },
+                                                        ],
+                                                        transitionProperty: 'transform',
+                                                        transitionDuration: '120ms',
+                                                        transitionTimingFunction: 'ease-out',
+                                                    },
+                                                ]}
+                                            >
+                                                <ActionIcon width={30} height={30} />
+                                            </Animated.View>
+                                            <Text
+                                                numberOfLines={1}
+                                                style={styles.sparkMenuLabel}
+                                            >
+                                                {label}
+                                            </Text>
+                                        </View>
+                                    )}
+                                </Pressable>
+                                {index < 2 ? (
+                                    <View style={styles.sparkMenuSeparator} />
+                                ) : null}
+                            </View>
+                        ))}
+                    </Glass>
+                </View>
+            </Modal>
 
             {/* Fullscreen Image Preview Modal */}
             <Modal
@@ -1164,421 +1414,477 @@ export default function NoteEditorScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    topBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingBottom: 12,
-        gap: 10,
-    },
-    topRightGroup: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    wordPill: {
-        height: 36,
-        paddingHorizontal: 11,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    wordPillWarning: {
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderColor: '#FFC21C',
-    },
-    wordPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    iconActionBtn: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 22,
-        paddingTop: 10,
-        gap: 14,
-    },
-    titleInput: {
-        fontFamily: 'Allo-Black',
-        fontSize: 27,
-        lineHeight: 33,
-        letterSpacing: -0.6,
-        color: DASHBOARD_THEME.ink,
-        padding: 0,
-    },
-    autosaveLabel: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12,
-        color: DASHBOARD_THEME.textMuted,
-        marginTop: -6,
-        fontVariant: ['tabular-nums'],
-    },
-    bodyInput: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 16,
-        lineHeight: 24,
-        color: DASHBOARD_THEME.ink,
-        minHeight: 360,
-        padding: 0,
-    },
-    imagesRow: {
-        gap: 10,
-        paddingVertical: 4,
-    },
-    imageThumbWrap: {
-        position: 'relative',
-    },
-    imageThumb: {
-        width: 112,
-        height: 112,
-        borderRadius: 18,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-    },
-    thumbRemoveBtn: {
-        position: 'absolute',
-        top: 6,
-        right: 6,
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        backgroundColor: 'rgba(16, 27, 84, 0.72)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    docsList: {
-        gap: 10,
-    },
-    docCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    docTextCol: {
-        flex: 1,
-    },
-    docName: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14,
-        color: DASHBOARD_THEME.ink,
-    },
-    docSize: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 11.5,
-        color: DASHBOARD_THEME.textMuted,
-        fontVariant: ['tabular-nums'],
-        marginTop: 1,
-    },
-    extractPill: {
-        paddingHorizontal: 11,
-        paddingVertical: 6,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.border,
-        minWidth: 66,
-        alignItems: 'center',
-    },
-    extractPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.primary,
-    },
-    docRemoveBtn: {
-        width: 30,
-        height: 30,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    bottomBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        backgroundColor: 'transparent',
-        gap: 12,
-    },
-    attachGroup: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-    },
-    attachGlassPill: {
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.1,
-        shadowRadius: 12,
-        elevation: 4,
-    },
-    attachBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 7,
-        height: 46,
-        paddingHorizontal: 15,
-    },
-    attachBtnText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.ink,
-    },
-    lockBadge: {
-        width: 18,
-        height: 18,
-        borderRadius: 9,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderWidth: 1,
-        borderColor: '#FFC21C',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 5 },
-        shadowOpacity: 0.16,
-        shadowRadius: 8,
-        elevation: 5,
-    },
-    capsuleFace: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        height: 46,
-        paddingHorizontal: 16,
-        borderRadius: 23,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-        overflow: 'hidden',
-    },
-    capsuleFaceMorphed: {
-        paddingHorizontal: 0,
-        gap: 0,
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    checkBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        color: DASHBOARD_THEME.ink,
-    },
-    previewOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(16, 27, 84, 0.92)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-    },
-    previewFullImage: {
-        width: '100%',
-        height: '80%',
-    },
-    writeCoachWrap: {
-        marginBottom: 16,
-        alignItems: 'center',
-    },
-    saveCoachMarkWrap: {
-        position: 'absolute',
-        right: 20,
-        zIndex: 35,
-    },
-    transformSectionInline: {
-        marginTop: 8,
-        marginBottom: 18,
-    },
-    transformSpotlightOverlay: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        zIndex: 40,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    transformSpotlightScrim: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        backgroundColor: 'rgba(16, 27, 84, 0.52)',
-    },
-    transformSpotlightCenter: {
-        width: '100%',
-        paddingHorizontal: 24,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    floatingCirclesRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 24,
-        marginBottom: 18,
-    },
-    floatingCircleCol: {
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    floatingCirclePressed: {
-        transform: [{ scale: 0.92 }],
-    },
-    floatingCircleFace: {
-        width: 78,
-        height: 78,
-        borderRadius: 39,
-        backgroundColor: '#FFFFFF',
-        borderWidth: 2.5,
-        borderColor: DASHBOARD_THEME.accent,
-        alignItems: 'center',
-        justifyContent: 'center',
-        shadowColor: DASHBOARD_THEME.accent,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.38,
-        shadowRadius: 16,
-        elevation: 10,
-    },
-    floatingCircleLabel: {
-        marginTop: 9,
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: '#FFFFFF',
-        textAlign: 'center',
-        textShadowColor: 'rgba(16, 27, 84, 0.55)',
-        textShadowOffset: { width: 0, height: 1 },
-        textShadowRadius: 4,
-    },
-    transformCoachBelowWrap: {
-        alignItems: 'center',
-    },
-    startingPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginBottom: 18,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        borderRadius: 999,
-        backgroundColor: DASHBOARD_THEME.ink,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.accent,
-    },
-    startingPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13,
-        color: '#FFFFFF',
-    },
-    transformTray: {
-        width: '100%',
-        flexDirection: 'row',
-        gap: 6,
-        padding: 6,
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        shadowColor: DASHBOARD_THEME.ink,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.12,
-        shadowRadius: 16,
-        elevation: 8,
-    },
-    transformBtnWrap: {
-        flex: 1,
-        minWidth: 0,
-    },
-    transformTile: {
-        width: '100%',
-        paddingVertical: 12,
-        paddingHorizontal: 6,
-        borderRadius: 18,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-    },
-    transformTilePressed: {
-        backgroundColor: '#EAF2FD',
-        transform: [{ scale: 0.97 }],
-    },
-    transformBtnLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13,
-        color: DASHBOARD_THEME.ink,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        topBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 20,
+            paddingBottom: 12,
+            gap: 10,
+        },
+        topRightGroup: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        sparkPillBtn: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            height: 40,
+            paddingHorizontal: 14,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        sparkPillBtnActive: {
+            backgroundColor: T.accentSubtle,
+            borderColor: T.accentBorder,
+        },
+        sparkPillBtnDisabled: {
+            opacity: 0.45,
+        },
+        sparkPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.ink,
+        },
+        iconActionBtn: {
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        scroll: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 22,
+            paddingTop: 10,
+            gap: 14,
+        },
+        titleInput: {
+            fontFamily: 'Allo-Black',
+            fontSize: 27,
+            lineHeight: 33,
+            letterSpacing: -0.6,
+            color: T.ink,
+            padding: 0,
+        },
+        metaRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginTop: -6,
+            marginBottom: 2,
+        },
+        metaText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12.5,
+            color: T.textMuted,
+            fontVariant: ['tabular-nums'],
+        },
+        metaTextWarning: {
+            fontFamily: 'Allo-Bold',
+            color: T.isDark ? T.accent : '#B45309',
+        },
+        metaUpgradeChip: {
+            paddingHorizontal: 9,
+            paddingVertical: 3,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+        },
+        metaUpgradeText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            color: T.accentInk,
+        },
+        trimNoticeText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12,
+            lineHeight: 17,
+            color: T.isDark ? T.accent : '#B45309',
+            marginTop: -6,
+        },
+        bodyInput: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 16,
+            lineHeight: 24,
+            color: T.ink,
+            minHeight: 360,
+            padding: 0,
+        },
+        imagesRow: {
+            gap: 10,
+            paddingVertical: 4,
+        },
+        imageThumbWrap: {
+            position: 'relative',
+        },
+        imageThumb: {
+            width: 112,
+            height: 112,
+            borderRadius: 18,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        thumbRemoveBtn: {
+            position: 'absolute',
+            top: 6,
+            right: 6,
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: 'rgba(16, 27, 84, 0.72)',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        docsList: {
+            gap: 10,
+        },
+        docCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        docTextCol: {
+            flex: 1,
+        },
+        docName: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14,
+            color: T.ink,
+        },
+        docSize: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 11.5,
+            color: T.textMuted,
+            fontVariant: ['tabular-nums'],
+            marginTop: 1,
+        },
+        extractPill: {
+            paddingHorizontal: 11,
+            paddingVertical: 6,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.border,
+            minWidth: 66,
+            alignItems: 'center',
+        },
+        extractPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.primary,
+        },
+        docRemoveBtn: {
+            width: 30,
+            height: 30,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        bottomFade: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+        },
+        bottomBar: {
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            backgroundColor: 'transparent',
+            gap: 12,
+        },
+        attachDockGlass: {
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            overflow: 'hidden',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: T.glassBorder,
+        },
+        attachDockRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            height: 46,
+            paddingHorizontal: 4,
+        },
+        attachDockBtn: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            height: 46,
+            paddingHorizontal: 13,
+        },
+        attachDockDivider: {
+            width: StyleSheet.hairlineWidth,
+            height: 20,
+            backgroundColor: T.border,
+        },
+        attachBtnText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.ink,
+        },
+        lockBadge: {
+            width: 18,
+            height: 18,
+            borderRadius: 9,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSoft,
+            borderWidth: 1,
+            borderColor: T.isDark ? T.accentBorder : '#FFC21C',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 24,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 5 },
+            shadowOpacity: T.isDark ? 0.36 : 0.16,
+            shadowRadius: 8,
+            elevation: 5,
+        },
+        capsuleFace: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            height: 46,
+            paddingHorizontal: 16,
+            borderRadius: 23,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+            overflow: 'hidden',
+        },
+        capsuleFaceMorphed: {
+            paddingHorizontal: 0,
+            gap: 0,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        checkBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            color: T.goldCtaText,
+        },
+        previewOverlay: {
+            flex: 1,
+            backgroundColor: T.isDark ? 'rgba(0, 0, 0, 0.94)' : 'rgba(16, 27, 84, 0.92)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+        },
+        previewFullImage: {
+            width: '100%',
+            height: '80%',
+        },
+        writeCoachWrap: {
+            marginBottom: 16,
+            alignItems: 'center',
+        },
+        saveCoachMarkWrap: {
+            position: 'absolute',
+            right: 20,
+            zIndex: 35,
+        },
+        sparkModalOverlay: {
+            flex: 1,
+            backgroundColor: T.isDark ? 'rgba(0,0,0,0.58)' : 'rgba(16,27,84,0.18)',
+        },
+        sparkMenuCard: {
+            position: 'absolute',
+            right: 20,
+            width: 224,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: T.radii.popover,
+            borderCurve: 'continuous',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: T.glassBorderScrolled,
+            overflow: 'hidden',
+        },
+        sparkMenuItem: {
+            width: '100%',
+        },
+        sparkMenuItemContent: {
+            width: '100%',
+            minHeight: 56,
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 8,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+        },
+        sparkMenuItemPressed: {
+            backgroundColor: T.rowHighlight,
+        },
+        sparkMenuIcon: {
+            width: 36,
+            height: 36,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        sparkMenuLabel: {
+            flexShrink: 1,
+            marginLeft: 12,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            lineHeight: 19,
+            color: T.ink,
+            textAlign: 'left',
+        },
+        sparkMenuSeparator: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginHorizontal: 8,
+            marginVertical: 4,
+        },
+        transformSpotlightOverlay: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            zIndex: 40,
+            justifyContent: 'center',
+            alignItems: 'center',
+        },
+        transformSpotlightScrim: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: T.isDark ? 'rgba(0, 0, 0, 0.68)' : 'rgba(16, 27, 84, 0.52)',
+        },
+        transformSpotlightCenter: {
+            width: '100%',
+            paddingHorizontal: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        floatingCirclesRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 24,
+            marginBottom: 18,
+        },
+        floatingCircleCol: {
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        floatingCirclePressed: {
+            transform: [{ scale: 0.92 }],
+        },
+        floatingCircleFace: {
+            width: 78,
+            height: 78,
+            borderRadius: 39,
+            backgroundColor: T.cardElevated,
+            borderWidth: 2.5,
+            borderColor: T.accent,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: T.accent,
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.38,
+            shadowRadius: 16,
+            elevation: 10,
+        },
+        floatingCircleLabel: {
+            marginTop: 9,
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: '#FFFFFF',
+            textAlign: 'center',
+            textShadowColor: 'rgba(16, 27, 84, 0.55)',
+            textShadowOffset: { width: 0, height: 1 },
+            textShadowRadius: 4,
+        },
+        transformCoachBelowWrap: {
+            alignItems: 'center',
+        },
+        startingPill: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 18,
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: T.isDark ? T.cardElevated : T.ink,
+            borderWidth: 1.5,
+            borderColor: T.accent,
+        },
+        startingPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
+            color: '#FFFFFF',
+        },
+    });

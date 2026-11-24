@@ -70,7 +70,7 @@ export const initializeRevenueCat = async (userId?: string) => {
       }
 
       await Purchases.configure({ apiKey, appUserID: userId });
-      if (__DEV__) { await Purchases.setLogLevel(LOG_LEVEL.VERBOSE); }
+      if (__DEV__) { await Purchases.setLogLevel(LOG_LEVEL.WARN); }
       _rcInitialized = true;
     } catch (e: any) {
       if (__DEV__) {

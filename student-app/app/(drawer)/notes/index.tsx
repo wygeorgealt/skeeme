@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
     Alert,
     Image,
@@ -16,7 +16,7 @@ import { ArrowLeft, Plus, Search, X } from 'lucide-react-native';
 import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
 import CloudDataTransferIcon from '@/assets/icons/streamline-stickies-duo/Cloud-Data-Transfer--Streamline-Stickies.svg';
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
 import { haptics } from '@/lib/haptics';
@@ -31,6 +31,8 @@ import {
 const SKEEMY_NOTES_EMPTY = require('@/assets/mascot/skeemy-notes-empty.png');
 
 export default function NotesListScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const [notes, setNotes] = useState<StudyNote[]>([]);
@@ -91,8 +93,8 @@ export default function NotesListScreen() {
     });
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Top Header */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -103,7 +105,7 @@ export default function NotesListScreen() {
                     onPress={handleGoBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Notes</Text>
             </View>
@@ -114,12 +116,12 @@ export default function NotesListScreen() {
                     <View style={styles.searchBar}>
                         <Search
                             size={17}
-                            color={DASHBOARD_THEME.textMuted}
+                            color={T.textMuted}
                             strokeWidth={2.2}
                         />
                         <TextInput
                             placeholder="Search ideas, notes, docs..."
-                            placeholderTextColor={DASHBOARD_THEME.textMuted}
+                            placeholderTextColor={T.textMuted}
                             value={searchQuery}
                             onChangeText={setSearchQuery}
                             style={styles.searchInput}
@@ -134,7 +136,7 @@ export default function NotesListScreen() {
                             >
                                 <X
                                     size={15}
-                                    color={DASHBOARD_THEME.textMuted}
+                                    color={T.textMuted}
                                     strokeWidth={2.4}
                                 />
                             </TouchableOpacity>
@@ -189,7 +191,7 @@ export default function NotesListScreen() {
                                     >
                                         <Plus
                                             size={17}
-                                            color={DASHBOARD_THEME.ink}
+                                            color={T.goldCtaText}
                                             strokeWidth={2.8}
                                         />
                                         <Text style={styles.capsuleLabel}>New note</Text>
@@ -331,249 +333,250 @@ export default function NotesListScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 22,
-        lineHeight: 27,
-        letterSpacing: -0.4,
-        color: DASHBOARD_THEME.ink,
-    },
-    floatingFabWrap: {
-        position: 'absolute',
-        right: 20,
-        zIndex: 30,
-    },
-    fabFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        height: 50,
-        paddingHorizontal: 20,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    searchWrap: {
-        paddingHorizontal: 20,
-        marginBottom: 14,
-    },
-    searchBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        height: 48,
-        paddingHorizontal: 16,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    searchInput: {
-        flex: 1,
-        paddingTop: 0,
-        paddingBottom: 0,
-        marginTop: -3,
-        fontFamily: 'Allo-Medium',
-        fontSize: 15,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    clearSearchBtn: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 4,
-    },
-    scrollContentEmpty: {
-        flexGrow: 1,
-        justifyContent: 'center',
-    },
-    emptyState: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 24,
-        gap: 10,
-        marginBottom: 40,
-    },
-    emptyMascot: {
-        width: 200,
-        height: 200,
-    },
-    emptyTitle: {
-        fontFamily: 'Allo-Black',
-        fontSize: 22,
-        lineHeight: 27,
-        letterSpacing: -0.4,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        marginTop: 6,
-    },
-    emptyBody: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        lineHeight: 21,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        maxWidth: 290,
-    },
-    emptyCtaWrap: {
-        marginTop: 14,
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.16,
-        shadowRadius: 10,
-        elevation: 5,
-    },
-    capsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        height: 50,
-        paddingHorizontal: 26,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        color: DASHBOARD_THEME.ink,
-    },
-    bentoGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 12,
-    },
-    gridCell: {
-        width: '48%',
-        flexGrow: 1,
-    },
-    noteCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-        minHeight: 150,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    cardThumb: {
-        width: '100%',
-        height: 92,
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-    },
-    cardBody: {
-        padding: 14,
-        gap: 8,
-        flex: 1,
-        justifyContent: 'space-between',
-    },
-    cardTopRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        gap: 6,
-    },
-    cardTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    cardDeleteBtn: {
-        width: 24,
-        height: 24,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    cardSnippet: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12.5,
-        lineHeight: 18,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    docBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: DASHBOARD_THEME.radii.chip,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-    },
-    docBadgeText: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 11,
-        color: DASHBOARD_THEME.ink,
-    },
-    cardFooter: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingTop: 6,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: DASHBOARD_THEME.borderLight,
-    },
-    cardMeta: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 11,
-        color: DASHBOARD_THEME.textMuted,
-        fontVariant: ['tabular-nums'],
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        headerTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 22,
+            lineHeight: 27,
+            letterSpacing: -0.4,
+            color: T.ink,
+        },
+        floatingFabWrap: {
+            position: 'absolute',
+            right: 20,
+            zIndex: 30,
+        },
+        fabFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            height: 50,
+            paddingHorizontal: 20,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        searchWrap: {
+            paddingHorizontal: 20,
+            marginBottom: 14,
+        },
+        searchBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            height: 48,
+            paddingHorizontal: 16,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        searchInput: {
+            flex: 1,
+            paddingTop: 0,
+            paddingBottom: 0,
+            marginTop: -3,
+            fontFamily: 'Allo-Medium',
+            fontSize: 15,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        clearSearchBtn: {
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            backgroundColor: T.surfaceSubtle,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        scroll: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 4,
+        },
+        scrollContentEmpty: {
+            flexGrow: 1,
+            justifyContent: 'center',
+        },
+        emptyState: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 24,
+            gap: 10,
+            marginBottom: 40,
+        },
+        emptyMascot: {
+            width: 200,
+            height: 200,
+        },
+        emptyTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 22,
+            lineHeight: 27,
+            letterSpacing: -0.4,
+            color: T.ink,
+            textAlign: 'center',
+            marginTop: 6,
+        },
+        emptyBody: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            lineHeight: 21,
+            color: T.textSecondary,
+            textAlign: 'center',
+            maxWidth: 290,
+        },
+        emptyCtaWrap: {
+            marginTop: 14,
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.16,
+            shadowRadius: 10,
+            elevation: 5,
+        },
+        capsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            height: 50,
+            paddingHorizontal: 26,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            color: T.goldCtaText,
+        },
+        bentoGrid: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 12,
+        },
+        gridCell: {
+            width: '48%',
+            flexGrow: 1,
+        },
+        noteCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            minHeight: 150,
+            ...T.cardShadow,
+        },
+        cardThumb: {
+            width: '100%',
+            height: 92,
+            backgroundColor: T.surfaceSubtle,
+        },
+        cardBody: {
+            padding: 14,
+            gap: 8,
+            flex: 1,
+            justifyContent: 'space-between',
+        },
+        cardTopRow: {
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 6,
+        },
+        cardTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        cardDeleteBtn: {
+            width: 24,
+            height: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        cardSnippet: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12.5,
+            lineHeight: 18,
+            color: T.textSecondary,
+        },
+        docBadge: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: T.radii.chip,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        docBadgeText: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 11,
+            color: T.ink,
+        },
+        cardFooter: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingTop: 6,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: T.borderLight,
+        },
+        cardMeta: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 11,
+            color: T.textMuted,
+            fontVariant: ['tabular-nums'],
+        },
+    });

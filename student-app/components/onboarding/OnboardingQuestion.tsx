@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Text as RNText, View, useColorScheme } from 'react-native';
+import { Text as RNText, View } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useReducedMotion } from 'react-native-reanimated';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import type { MascotAnimation } from '@/components/mascotClipUrls';

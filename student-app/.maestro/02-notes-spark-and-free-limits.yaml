@@ -1,0 +1,75 @@
+appId: com.skeeme.app
+name: 02-notes-spark-and-free-limits
+tags:
+  - notes
+  - spark
+  - paywalls
+---
+# Requires an active session on Home (run after signing in or completing onboarding)
+- launchApp:
+    clearState: false
+
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: ".*http://.*:8081.*"
+
+- extendedWaitUntil:
+    visible: "Your Daily Glow"
+    timeout: 25000
+
+# 1. Open Create sheet -> New notes
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible: "New notes"
+    timeout: 6000
+- tapOn: "New notes"
+
+# 2. Create a new note if landing on Notes list
+- runFlow:
+    when:
+      visible: "New note"
+    commands:
+      - tapOn: "New note"
+
+# 3. Enter Title & Body, verify quiet word-count metadata row
+- extendedWaitUntil:
+    visible: "Untitled note"
+    timeout: 8000
+- tapOn: "Untitled note"
+- inputText: "Photosynthesis & Light Reactions"
+- tapOn: "Start organizing your ideas..."
+- inputText: "Chloroplasts capture light energy in thylakoid membranes to split water, release oxygen, and produce ATP and NADPH for the Calvin cycle."
+- assertVisible:
+    text: ".*words.*"
+
+# 4. Save note via floating 3D Save capsule
+- extendedWaitUntil:
+    visible: "Save note"
+    timeout: 6000
+- tapOn: "Save note"
+
+# 5. Open top-right Spark Liquid Glass menu and verify all 3 study tools
+- extendedWaitUntil:
+    visible: "Spark study tools from this note"
+    timeout: 6000
+- tapOn: "Spark study tools from this note"
+- assertVisible: "Summary"
+- assertVisible: "Quiz"
+- assertVisible: "Flashcards"
+- tapOn: "Close Spark menu"
+
+# 6. Verify unified bottom Liquid Glass Image | Doc pill (and Free image gate)
+- assertVisible: "Image"
+- assertVisible: "Doc"
+- runFlow:
+    when:
+      visible: "Attach image, Pro plan required"
+    commands:
+      - tapOn: "Attach image, Pro plan required"
+      - extendedWaitUntil:
+          visible:
+            text: ".*Pro.*|.*Plans.*|.*Claim.*|.*Start.*"
+          timeout: 10000

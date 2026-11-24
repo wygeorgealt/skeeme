@@ -5,7 +5,10 @@ import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Text } from '@/components/ui/Text';
 import { Search, BookOpen, Layers, CheckCircle2, FileText, ArrowRight } from 'lucide-react-native';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { useTabBarScroll } from '@/components/ui/TabBarScrollContext';
 import { useAuthStore } from '@/store/authStore';
 import { api } from '@/lib/api';
@@ -63,6 +66,8 @@ function formatRelativeDate(epochMs: number): string {
 }
 
 export default function LibraryScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const token = useAuthStore((s) => s.token);
@@ -251,19 +256,37 @@ export default function LibraryScreen() {
     const getTypeIcon = (type: LibraryItem['type']) => {
         switch (type) {
             case 'notes':
-                return <FileText size={18} color={DASHBOARD_THEME.primary} strokeWidth={2.2} />;
+                return <FileText size={18} color={T.primary} strokeWidth={2.2} />;
             case 'summaries':
-                return <BookOpen size={18} color="#15803D" strokeWidth={2.2} />;
+                return (
+                    <BookOpen
+                        size={18}
+                        color={T.isDark ? '#4ADE80' : '#15803D'}
+                        strokeWidth={2.2}
+                    />
+                );
             case 'flashcards':
-                return <Layers size={18} color="#A21CAF" strokeWidth={2.2} />;
+                return (
+                    <Layers
+                        size={18}
+                        color={T.isDark ? '#E879F9' : '#A21CAF'}
+                        strokeWidth={2.2}
+                    />
+                );
             case 'quizzes':
-                return <CheckCircle2 size={18} color="#B45309" strokeWidth={2.2} />;
+                return (
+                    <CheckCircle2
+                        size={18}
+                        color={T.isDark ? '#FBBF24' : '#B45309'}
+                        strokeWidth={2.2}
+                    />
+                );
         }
     };
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 8 }]}>
                 <Text style={styles.headerTitle}>Library</Text>
@@ -273,11 +296,11 @@ export default function LibraryScreen() {
 
                 {/* Search Bar */}
                 <View style={styles.searchBar}>
-                    <Search size={18} color={DASHBOARD_THEME.textSecondary} />
+                    <Search size={18} color={T.textSecondary} />
                     <TextInput
                         style={styles.searchInput}
                         placeholder="Search your library..."
-                        placeholderTextColor={DASHBOARD_THEME.textMuted}
+                        placeholderTextColor={T.textMuted}
                         value={searchQuery}
                         onChangeText={setSearchQuery}
                     />
@@ -328,7 +351,7 @@ export default function LibraryScreen() {
                     <RefreshControl
                         refreshing={refreshing}
                         onRefresh={onRefresh}
-                        tintColor={DASHBOARD_THEME.primary}
+                        tintColor={T.primary}
                     />
                 }
             >
@@ -362,7 +385,7 @@ export default function LibraryScreen() {
 
                             <View style={styles.cardFooter}>
                                 <Text style={styles.openText}>Open</Text>
-                                <ArrowRight size={14} color={DASHBOARD_THEME.primary} strokeWidth={2.5} />
+                                <ArrowRight size={14} color={T.primary} strokeWidth={2.5} />
                             </View>
                         </TouchableOpacity>
                     ))
@@ -372,153 +395,154 @@ export default function LibraryScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        backgroundColor: '#FFFFFF',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        borderBottomWidth: 1,
-        borderBottomColor: DASHBOARD_THEME.borderLight,
-    },
-    headerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 26,
-        color: DASHBOARD_THEME.text,
-        letterSpacing: -0.4,
-    },
-    headerSubtitle: {
-        fontFamily: 'Allo-Regular',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 4,
-        marginBottom: 16,
-    },
-    searchBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#F8FAFC',
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        height: 42,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 14,
-        gap: 8,
-    },
-    searchInput: {
-        flex: 1,
-        fontFamily: 'Allo-Regular',
-        fontSize: 14,
-        color: DASHBOARD_THEME.text,
-        paddingVertical: 0,
-    },
-    filterList: {
-        gap: 8,
-    },
-    filterPill: {
-        paddingHorizontal: 14,
-        paddingVertical: 6,
-        borderRadius: 20,
-        backgroundColor: '#F1F5F9',
-    },
-    filterPillActive: {
-        backgroundColor: DASHBOARD_THEME.primary,
-    },
-    filterPillText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    filterPillTextActive: {
-        fontFamily: 'Allo-Bold',
-        color: '#FFFFFF',
-    },
-    contentList: {
-        padding: 20,
-        gap: 12,
-    },
-    card: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 18,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    cardHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    iconCircle: {
-        width: 30,
-        height: 30,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 8,
-    },
-    tagWrap: {
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 6,
-        backgroundColor: '#EEF2F6',
-        marginRight: 'auto',
-    },
-    tagText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11,
-        color: DASHBOARD_THEME.text,
-    },
-    dateText: {
-        fontFamily: 'Allo-Regular',
-        fontSize: 12,
-        color: DASHBOARD_THEME.textMuted,
-    },
-    itemTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        color: DASHBOARD_THEME.text,
-        lineHeight: 21,
-    },
-    itemMeta: {
-        fontFamily: 'Allo-Regular',
-        fontSize: 13,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 3,
-        marginBottom: 12,
-    },
-    cardFooter: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        marginTop: 'auto',
-    },
-    openText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13,
-        color: DASHBOARD_THEME.primary,
-    },
-    emptyWrap: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 48,
-        paddingHorizontal: 24,
-    },
-    emptyTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 17,
-        color: DASHBOARD_THEME.ink,
-        marginBottom: 6,
-    },
-    emptySubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        lineHeight: 20,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            backgroundColor: T.card,
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            borderBottomWidth: 1,
+            borderBottomColor: T.borderLight,
+        },
+        headerTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 26,
+            color: T.text,
+            letterSpacing: -0.4,
+        },
+        headerSubtitle: {
+            fontFamily: 'Allo-Regular',
+            fontSize: 13.5,
+            color: T.textSecondary,
+            marginTop: 4,
+            marginBottom: 16,
+        },
+        searchBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: T.surfaceSubtle,
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            height: 42,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginBottom: 14,
+            gap: 8,
+        },
+        searchInput: {
+            flex: 1,
+            fontFamily: 'Allo-Regular',
+            fontSize: 14,
+            color: T.text,
+            paddingVertical: 0,
+        },
+        filterList: {
+            gap: 8,
+        },
+        filterPill: {
+            paddingHorizontal: 14,
+            paddingVertical: 6,
+            borderRadius: 20,
+            backgroundColor: T.surfaceSubtle,
+        },
+        filterPillActive: {
+            backgroundColor: T.primarySolid,
+        },
+        filterPillText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            color: T.textSecondary,
+        },
+        filterPillTextActive: {
+            fontFamily: 'Allo-Bold',
+            color: '#FFFFFF',
+        },
+        contentList: {
+            padding: 20,
+            gap: 12,
+        },
+        card: {
+            backgroundColor: T.card,
+            borderRadius: 18,
+            padding: 16,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        cardHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            marginBottom: 10,
+        },
+        iconCircle: {
+            width: 30,
+            height: 30,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 8,
+        },
+        tagWrap: {
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 6,
+            backgroundColor: T.surfaceSubtle,
+            marginRight: 'auto',
+        },
+        tagText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11,
+            color: T.text,
+        },
+        dateText: {
+            fontFamily: 'Allo-Regular',
+            fontSize: 12,
+            color: T.textMuted,
+        },
+        itemTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            color: T.text,
+            lineHeight: 21,
+        },
+        itemMeta: {
+            fontFamily: 'Allo-Regular',
+            fontSize: 13,
+            color: T.textSecondary,
+            marginTop: 3,
+            marginBottom: 12,
+        },
+        cardFooter: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            marginTop: 'auto',
+        },
+        openText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
+            color: T.primary,
+        },
+        emptyWrap: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingVertical: 48,
+            paddingHorizontal: 24,
+        },
+        emptyTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 17,
+            color: T.ink,
+            marginBottom: 6,
+        },
+        emptySubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            color: T.textSecondary,
+            textAlign: 'center',
+            lineHeight: 20,
+        },
+    });

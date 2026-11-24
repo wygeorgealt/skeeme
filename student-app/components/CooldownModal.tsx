@@ -1,18 +1,27 @@
-import { Text } from '@/components/ui/Text';
-import React from 'react';
-import { View, TouchableOpacity, useColorScheme, Platform, StyleSheet, Dimensions, Modal, Pressable } from 'react-native';
-import { AnimatedButton } from 'react-native-3d-animated-buttons';
-import RoundArrowUp from '@/assets/icons/pikaicons/arrow-up.svg';
-import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
-import { router } from 'expo-router';
-import { useAuthStore } from '@/store/authStore';
+import React, { useMemo } from 'react';
+import {
+    Dimensions,
+    Modal,
+    Platform,
+    Pressable,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 import { BlurView } from 'expo-blur';
-import Animated, { 
-    FadeIn, 
-    FadeOut, 
-    SlideInDown, 
-    SlideOutDown 
+import Animated, {
+    Easing,
+    FadeIn,
+    FadeOut,
+    SlideInDown,
+    SlideOutDown,
 } from 'react-native-reanimated';
+import { Text } from '@/components/ui/Text';
+import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 
 const { width } = Dimensions.get('window');
 
@@ -22,18 +31,10 @@ interface CooldownModalProps {
 }
 
 export default function CooldownModal({ visible, onDismiss }: CooldownModalProps) {
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
-    const user = useAuthStore((s) => s.user);
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
 
     if (!visible) return null;
-
-    const handleUpgrade = () => {
-        onDismiss();
-        router.push('/paywall');
-    };
-
-    const isFree = user?.plan_name !== 'pro' && user?.plan_name !== 'max';
 
     return (
         <Modal
@@ -43,70 +44,56 @@ export default function CooldownModal({ visible, onDismiss }: CooldownModalProps
             onRequestClose={onDismiss}
         >
             <View style={styles.container}>
-                {/* Backdrop */}
-                <Animated.View 
-                    entering={FadeIn} 
-                    exiting={FadeOut} 
+                <Animated.View
+                    entering={FadeIn.duration(180)}
+                    exiting={FadeOut.duration(150)}
                     style={StyleSheet.absoluteFill}
                 >
                     <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss}>
-                        <BlurView 
-                            intensity={25} 
-                            style={StyleSheet.absoluteFill} 
-                            tint={isDark ? 'dark' : 'light'} 
+                        <BlurView
+                            intensity={18}
+                            style={StyleSheet.absoluteFill}
+                            tint={T.blurTint}
                         />
-                        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.3)' }]} />
+                        <View
+                            style={[
+                                StyleSheet.absoluteFill,
+                                { backgroundColor: T.modalScrim },
+                            ]}
+                        />
                     </Pressable>
                 </Animated.View>
 
-                {/* Bottom Sheet */}
                 <Animated.View
-                    entering={SlideInDown.springify().damping(20).stiffness(150)}
-                    exiting={SlideOutDown}
-                    style={[
-                        styles.sheet,
-                        { backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF' }
-                    ]}
+                    entering={SlideInDown.duration(220).easing(Easing.out(Easing.cubic))}
+                    exiting={SlideOutDown.duration(180).easing(Easing.in(Easing.cubic))}
+                    style={styles.sheetWrap}
                 >
-                    <View style={[styles.handle, { backgroundColor: isDark ? '#3A3A3C' : '#E5E5EA' }]} />
+                    <View style={styles.sheet}>
+                        <View style={styles.handle} />
 
-                    <View style={styles.content}>
-                        <View style={[
-                            styles.iconWrapper, 
-                            { backgroundColor: isDark ? 'rgba(255, 149, 0, 0.15)' : 'rgba(255, 149, 0, 0.08)' }
-                        ]}>
-                            <AnimatedIcon source={require('@/assets/3dicons/3dicons-clock-front-color.png')} size={48} animationType="spin" />
-                        </View>
-
-                        <Text style={[styles.title, { color: isDark ? '#FFFFFF' : '#000000' }]}>
-                            Whoa, slow down!
-                        </Text>
-                        
-                        <Text style={styles.message}>
-                            You are generating material a bit too fast. Please wait a minute to let the AI cool down.
-                        </Text>
-
-                        {/* Actions */}
-                        <View style={styles.actions}>
-                            {isFree && (
-                                <AnimatedButton
-                                    title="Upgrade to Pro (15/min limit)"
-                                    onPress={handleUpgrade}
-                                    type="capsule"
-                                    backgroundColor="#007AFF"
-                                    shadowColor="#0066D6"
-                                    fullWidth
+                        <View style={styles.content}>
+                            <View style={styles.iconWrapper}>
+                                <AnimatedIcon
+                                    source={require('@/assets/3dicons/3dicons-clock-front-color.png')}
+                                    size={44}
+                                    animationType="spin"
                                 />
-                            )}
+                            </View>
+
+                            <Text style={styles.title}>Take a quick breather</Text>
+
+                            <Text style={styles.message}>
+                                Skeemy is catching up with your requests. Give it a few
+                                seconds and try again.
+                            </Text>
 
                             <TouchableOpacity
                                 onPress={onDismiss}
-                                activeOpacity={0.8}
-                                style={!isFree ? styles.primaryBtn : [styles.secondaryBtn, { borderColor: isDark ? '#3A3A3C' : '#E5E5EA' }]}
+                                activeOpacity={0.85}
+                                style={styles.primaryBtn}
                             >
-                                <Text style={!isFree ? styles.primaryBtnText : [styles.secondaryBtnText, { color: isDark ? '#FFFFFF' : '#000000' }]}>
-                                    Okay, I&apos;ll wait
-                                </Text>
+                                <Text style={styles.primaryBtnText}>Got it</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -116,84 +103,78 @@ export default function CooldownModal({ visible, onDismiss }: CooldownModalProps
     );
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        justifyContent: 'flex-end',
-    },
-    sheet: {
-        width: width,
-        borderTopLeftRadius: 36,
-        borderTopRightRadius: 36,
-        paddingTop: 14,
-        paddingBottom: Platform.OS === 'ios' ? 44 : 32,
-    },
-    handle: {
-        width: 40,
-        height: 5,
-        borderRadius: 2.5,
-        alignSelf: 'center',
-        marginBottom: 24,
-    },
-    content: {
-        paddingHorizontal: 24,
-        alignItems: 'center',
-    },
-    iconWrapper: {
-        width: 72,
-        height: 72,
-        borderRadius: 36,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 20,
-    },
-    title: {
-        fontSize: 24,
-        fontWeight: '900',
-        textAlign: 'center',
-        marginBottom: 10,
-        letterSpacing: -0.5,
-    },
-    message: {
-        color: '#8E8E93',
-        fontSize: 16,
-        fontWeight: '500',
-        textAlign: 'center',
-        lineHeight: 24,
-        marginBottom: 32,
-        paddingHorizontal: 8,
-    },
-    actions: {
-        width: '100%',
-        gap: 12,
-    },
-    primaryBtn: {
-        backgroundColor: '#007AFF',
-        width: '100%',
-        height: 64,
-        borderRadius: 20,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-    },
-    primaryBtnText: {
-        color: '#FFFFFF',
-        fontSize: 18,
-        fontWeight: '800',
-    },
-    secondaryBtn: {
-        width: '100%',
-        height: 64,
-        borderRadius: 20,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        borderWidth: 1,
-    },
-    secondaryBtnText: {
-        fontSize: 17,
-        fontWeight: '700',
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        container: {
+            flex: 1,
+            justifyContent: 'flex-end',
+        },
+        sheetWrap: {
+            width,
+        },
+        sheet: {
+            width: '100%',
+            backgroundColor: T.cardElevated,
+            borderTopLeftRadius: 32,
+            borderTopRightRadius: 32,
+            borderTopWidth: 1,
+            borderColor: T.borderLight,
+            paddingTop: 12,
+            paddingBottom: Platform.OS === 'ios' ? 40 : 28,
+        },
+        handle: {
+            width: 38,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: T.border,
+            alignSelf: 'center',
+            marginBottom: 20,
+        },
+        content: {
+            paddingHorizontal: 26,
+            alignItems: 'center',
+        },
+        iconWrapper: {
+            width: 72,
+            height: 72,
+            borderRadius: 24,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 16,
+        },
+        title: {
+            fontFamily: 'Allo-Black',
+            fontSize: 22,
+            lineHeight: 27,
+            color: T.ink,
+            textAlign: 'center',
+            marginBottom: 8,
+            letterSpacing: -0.4,
+        },
+        message: {
+            fontFamily: 'Allo-Medium',
+            color: T.textSecondary,
+            fontSize: 15,
+            textAlign: 'center',
+            lineHeight: 22,
+            marginBottom: 24,
+        },
+        primaryBtn: {
+            backgroundColor: T.primarySolid,
+            width: '100%',
+            height: 54,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        primaryBtnText: {
+            fontFamily: 'Allo-Bold',
+            color: '#FFFFFF',
+            fontSize: 16,
+        },
+    });

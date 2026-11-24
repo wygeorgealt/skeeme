@@ -79,6 +79,41 @@ function deliveryObject(input: DeliveryInput): Delivery | undefined {
 }
 
 /**
+ * Keeps the `Celebrates` pose looping continuously for 3/3 Full Daily Glow
+ * instead of auto-exiting back to `Encourages` after `node::loopCount >= 1`.
+ */
+function patchCelebratesLoop(delivery: DeliveryInput): DeliveryInput {
+    const target = deliveryObject(delivery) as
+        | (Delivery & { runtimeGraph?: StudyGlowRuntimeGraph })
+        | undefined;
+    const graph = target?.runtimeGraph;
+    if (!graph?.nodes || !graph?.edges) return delivery;
+
+    const celebratesId = graph.nodes.find(
+        (node) => node.name.toLowerCase() === 'celebrates',
+    )?.id;
+    if (!celebratesId) return delivery;
+
+    for (const edge of graph.edges) {
+        if (edge.source !== celebratesId || edge.target === celebratesId) continue;
+        const exitsOnLoop = edge.conditions?.some(
+            (condition) => condition.input === 'node::loopCount',
+        );
+        if (exitsOnLoop) {
+            edge.conditions = [
+                {
+                    op: '==',
+                    input: 'behavior::celebrate',
+                    value: false,
+                },
+            ];
+        }
+    }
+
+    return delivery;
+}
+
+/**
  * Resolves all 9 bundled iOS Study Glow `.mov` clips to local `file://` URIs
  * and injects them into the bundled `studyGlowDelivery.json` runtimeGraph.
  * Because every edge points to a local file on disk, MaskoPlayer never makes
@@ -112,7 +147,7 @@ async function buildBundledIosDelivery(): Promise<CachedDelivery> {
     }
 
     return {
-        delivery: localDelivery,
+        delivery: patchCelebratesLoop(localDelivery),
         expiresAt: Number.POSITIVE_INFINITY,
         isLocalBundled: true,
     };
@@ -148,7 +183,7 @@ async function requestRemoteStudyGlowDelivery(): Promise<CachedDelivery> {
     const separator = STUDY_GLOW_URL.includes('?') ? '&' : '?';
     const response = await fetch(`${STUDY_GLOW_URL}${separator}${query}`);
     if (!response.ok) throw new Error(`Masko delivery request failed (${response.status}).`);
-    const delivery = (await response.json()) as DeliveryInput;
+    const delivery = patchCelebratesLoop((await response.json()) as DeliveryInput);
     return { delivery, expiresAt: linkExpiry(delivery), isLocalBundled: false };
 }
 

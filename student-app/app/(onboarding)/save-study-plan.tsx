@@ -27,7 +27,6 @@ import StudyGlowMascot from '@/components/StudyGlowMascot';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import AppleSignInButton from '@/components/AppleSignInButton';
 import { haptics } from '@/lib/haptics';
-import { skeemy } from '@/lib/skeemyController';
 import {
     exchangeGoogleAccessToken,
     getSocialAuthErrorMessage,
@@ -206,10 +205,6 @@ export default function SaveStudyPlanScreen() {
     useFocusEffect(
         useCallback(() => {
             runEntrance();
-            return () => {
-                // Prevent save-study-plan's autoRead ('reading') pose from leaking onto Home
-                skeemy.idle();
-            };
         }, [runEntrance]),
     );
 
@@ -395,7 +390,7 @@ export default function SaveStudyPlanScreen() {
                             <View style={[styles.mascotStage, { width: mascotSize, height: mascotSize }]}>
                                 <ScatteredStudyFloor mascotSize={mascotSize} />
                                 <View style={{ transform: [{ translateY: -16 }] }}>
-                                    <StudyGlowMascot size={mascotSize} />
+                                    <StudyGlowMascot size={mascotSize} mode="reading" />
                                 </View>
                                 <ScatteredStudyFloorFront mascotSize={mascotSize} />
                             </View>

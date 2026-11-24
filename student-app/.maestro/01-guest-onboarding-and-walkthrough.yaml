@@ -1,0 +1,125 @@
+appId: com.skeeme.app
+name: 01-guest-onboarding-and-walkthrough
+tags:
+  - smoke
+  - onboarding
+  - walkthrough
+---
+# 1. Fresh install: launch app with clean state & keychain into Welcome screen
+- launchApp:
+    clearState: true
+    clearKeychain: true
+
+# If Expo Development Build launcher appears, connect to the local Metro server
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: ".*http://.*:8081.*"
+      - runFlow:
+          when:
+            visible: "Continue"
+          commands:
+            - tapOn: "Continue"
+            - tapOn:
+                point: "50%,15%"
+
+- extendedWaitUntil:
+    visible: "Get started"
+    timeout: 25000
+
+- tapOn: "Get started"
+
+# 2. Learner Name screen
+- extendedWaitUntil:
+    visible: "Your name"
+    timeout: 8000
+- tapOn: "Your name"
+- inputText: "Alex"
+- hideKeyboard
+- tapOn: "Continue"
+
+# 3. Step 1 — Learning Goals ("What's keeping you in the dark?")
+- extendedWaitUntil:
+    visible: "Preparing for examinations"
+    timeout: 10000
+- tapOn: "Preparing for examinations"
+
+# 4. Step 2 — Explanation Preferences ("How would you like me to explain things?")
+- extendedWaitUntil:
+    visible: "Keep it simple"
+    timeout: 10000
+- tapOn: "Keep it simple"
+
+# 5. Step 3 — Study Challenges ("What's giving you the most trouble when studying?")
+- extendedWaitUntil:
+    visible: "Understanding difficult concepts"
+    timeout: 10000
+- tapOn: "Understanding difficult concepts"
+
+# 6. Step 4 — Daily Goal Wheel ("How long can we study for?")
+- extendedWaitUntil:
+    visible: "Continue"
+    timeout: 10000
+- tapOn: "Continue"
+
+# 7. Step 5 — Personalized Plan Reveal (~5s mascot loader -> "Let's do this!")
+- extendedWaitUntil:
+    visible: "Let's do this!"
+    timeout: 15000
+- tapOn: "Let's do this!"
+
+# 8. Step 6 — Reminders ("Skip reminders" starts guest session & guided walkthrough)
+- extendedWaitUntil:
+    visible: "Skip reminders"
+    timeout: 10000
+- tapOn: "Skip reminders"
+
+# 9. Home Guided Spotlight: Tap + for your first note
+- extendedWaitUntil:
+    visible: "Tap plus to start your first note"
+    timeout: 15000
+- tapOn: "Tap plus to start your first note"
+
+# 10. Create Sheet Guided Spotlight: Tap New notes
+- extendedWaitUntil:
+    visible: "New notes"
+    timeout: 8000
+- tapOn: "New notes"
+
+# 11. Write first note & Save
+- extendedWaitUntil:
+    visible: "Untitled note"
+    timeout: 8000
+- tapOn: "Untitled note"
+- inputText: "Cellular Respiration"
+- tapOn: "Start organizing your ideas..."
+- inputText: "Cellular respiration converts glucose and oxygen into ATP energy across glycolysis, the Krebs cycle, and the electron transport chain in mitochondria."
+- extendedWaitUntil:
+    visible: "Save note"
+    timeout: 6000
+- tapOn: "Save note"
+
+# 12. First Spark Walkthrough Spotlight -> Summary
+- extendedWaitUntil:
+    visible: "Summary"
+    timeout: 8000
+- tapOn: "Summary"
+
+# 13. Wait for AI Summary viewer + floating bottom CTA
+- extendedWaitUntil:
+    visible: "BIG IDEA"
+    timeout: 35000
+- assertVisible: "Notes"
+- assertVisible: "Mind Map"
+- scroll
+- tapOn: "Mind Map"
+- tapOn: "Notes"
+- assertVisible: "Save & Create Free Account"
+- tapOn: "Save & Create Free Account"
+
+# 14. Save Study Plan handoff screen
+- extendedWaitUntil:
+    visible: "Save your study plan"
+    timeout: 10000

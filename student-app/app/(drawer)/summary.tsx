@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    type NativeScrollEvent,
+    type NativeSyntheticEvent,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -10,6 +12,8 @@ import {
     View,
 } from 'react-native';
 import Animated, {
+    Extrapolation,
+    interpolate,
     useAnimatedStyle,
     useReducedMotion,
     useSharedValue,
@@ -17,6 +21,8 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -37,9 +43,15 @@ import { SkeemyGenerationState } from '@/components/ui/SkeemyGenerationState';
 import { MathText, formatMathPlainText } from '@/components/ui/MathText';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { haptics } from '@/lib/haptics';
-import { api } from '@/lib/api';
+import {
+    OFFLINE_ERROR_MESSAGE,
+    api,
+    checkIsOffline,
+    isCurrentlyOffline,
+    isNetworkUnavailableError,
+} from '@/lib/api';
 import {
     AiSummary,
     getStoredSummaries,
@@ -165,6 +177,8 @@ function buildSummaryPdfHtml(summary: AiSummary): string {
 }
 
 export default function SummaryScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const reduceMotion = useReducedMotion();
     const params = useLocalSearchParams<{
@@ -173,11 +187,19 @@ export default function SummaryScreen() {
         autoStart?: string;
     }>();
     const isGuest = useAuthStore((s) => s.isGuest);
+    const user = useAuthStore((s) => s.user);
+    const isPro =
+        !isGuest &&
+        (user?.plan_name === 'pro' ||
+            user?.plan_name === 'max' ||
+            user?.is_premium === true);
     const [mode, setMode] = useState<'topic' | 'file'>('topic');
     const [topic, setTopic] = useState(params.topic || '');
     const [fromNoteLabel, setFromNoteLabel] = useState<string | null>(null);
     const [isAutoGenerating, setIsAutoGenerating] = useState(
-        params.fromNote === 'true' && params.autoStart === 'true',
+        params.fromNote === 'true' &&
+            params.autoStart === 'true' &&
+            !isCurrentlyOffline(),
     );
     const [autoGenError, setAutoGenError] = useState<string | null>(null);
     const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(
@@ -191,8 +213,11 @@ export default function SummaryScreen() {
     const [isExportingPdf, setIsExportingPdf] = useState(false);
     const [quizBtnPressed, setQuizBtnPressed] = useState(false);
     const [flashcardsBtnPressed, setFlashcardsBtnPressed] = useState(false);
+    const [isViewerScrolled, setIsViewerScrolled] = useState(false);
 
     const inputRef = useRef<RNTextInput>(null);
+    const isViewerScrolledRef = useRef(false);
+    const viewerScrollY = useSharedValue(0);
     const pendingSummaryRef = useRef<AiSummary | null>(null);
     const noteContentRef = useRef<string | null>(null);
     const noteExtractionIdRef = useRef<string | null>(null);
@@ -203,9 +228,21 @@ export default function SummaryScreen() {
     } | null>(null);
 
     const runAutoSummaryGeneration = useCallback(
-        (payload: { topic: string; content: string | null; extractionId: string | null }) => {
+        async (payload: {
+            topic: string;
+            content: string | null;
+            extractionId: string | null;
+        }) => {
             autoGenPayloadRef.current = payload;
             setAutoGenError(null);
+
+            // If offline, skip the thumbs-up mascot and jump straight to the red sad mascot.
+            if (await checkIsOffline()) {
+                setIsAutoGenerating(false);
+                setAutoGenError(OFFLINE_ERROR_MESSAGE);
+                return;
+            }
+
             setIsAutoGenerating(true);
             const minAnimDelay = reduceMotion
                 ? Promise.resolve()
@@ -240,12 +277,13 @@ export default function SummaryScreen() {
                     if (e instanceof SummaryError && e.code === 'daily_limit_reached') {
                         return;
                     }
-                    const message =
-                        e instanceof SummaryError && e.code === 'non_educational'
-                            ? 'Skeemy summaries are for study subjects like maths, science, history, languages and exam prep.'
-                            : e instanceof SummaryError && e.code === 'incomplete'
-                              ? 'The AI returned an incomplete summary. Please try again.'
-                              : 'Could not reach the study server. Check your connection and try again.';
+                    const message = isNetworkUnavailableError(e)
+                        ? OFFLINE_ERROR_MESSAGE
+                        : e instanceof SummaryError && e.code === 'non_educational'
+                          ? 'Skeemy summaries are for study subjects like maths, science, history, languages and exam prep.'
+                          : e instanceof SummaryError && e.code === 'incomplete'
+                            ? 'The AI returned an incomplete summary. Please try again.'
+                            : 'Could not reach the study server. Check your connection and try again.';
                     setAutoGenError(message);
                 });
         },
@@ -281,6 +319,54 @@ export default function SummaryScreen() {
     useEffect(() => {
         setCheckedPoints({});
     }, [viewingSummary?.id]);
+
+    useEffect(() => {
+        viewerScrollY.value = 0;
+        isViewerScrolledRef.current = false;
+        setIsViewerScrolled(false);
+    }, [viewingSummary?.id, activeTab, viewerScrollY]);
+
+    const handleViewerScroll = useCallback(
+        (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+            const y = Math.max(0, event.nativeEvent.contentOffset.y);
+            viewerScrollY.value = y;
+            if (!isViewerScrolledRef.current && y > 8) {
+                isViewerScrolledRef.current = true;
+                setIsViewerScrolled(true);
+            } else if (isViewerScrolledRef.current && y <= 2) {
+                isViewerScrolledRef.current = false;
+                setIsViewerScrolled(false);
+            }
+        },
+        [viewerScrollY],
+    );
+
+    const dockFadeAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: reduceMotion
+            ? 1
+            : interpolate(
+                  viewerScrollY.value,
+                  [0, 32],
+                  [0.74, 1],
+                  Extrapolation.CLAMP,
+              ),
+    }));
+
+    const dockFadeColors = useMemo(
+        () =>
+            T.isDark
+                ? ([
+                      'rgba(0, 0, 0, 0)',
+                      'rgba(0, 0, 0, 0.54)',
+                      'rgba(0, 0, 0, 0.94)',
+                  ] as const)
+                : ([
+                      'rgba(247, 249, 252, 0)',
+                      'rgba(247, 249, 252, 0.52)',
+                      'rgba(247, 249, 252, 0.94)',
+                  ] as const),
+        [T.isDark],
+    );
 
     const toggleKeyPoint = useCallback((idx: number) => {
         void haptics.selectionAsync();
@@ -396,11 +482,10 @@ export default function SummaryScreen() {
             await loadSummaries();
         } catch (e: any) {
             if (e instanceof SummaryError && e.code === 'daily_limit_reached') {
-                throw new Error(
-                    useAuthStore.getState().isGuest
-                        ? 'Create a free account to save your progress and keep generating.'
-                        : 'Daily summary limit reached. Upgrade to Pro for more.',
-                );
+                // Global api.ts interceptor already routes Free users to the Superwall
+                // Feature Gate sheet (or Guests to Save Study Plan); avoid throwing a
+                // duplicate red-mascot error overlay on top of it.
+                return;
             } else if (e instanceof SummaryError && e.code === 'non_educational') {
                 throw new Error(
                     'Skeemy summaries are for study subjects like maths, science, history, languages and exam prep.',
@@ -495,8 +580,8 @@ export default function SummaryScreen() {
         const checkedCount = Object.values(checkedPoints).filter(Boolean).length;
 
         return (
-            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-                <StatusBar style="dark" />
+            <View style={[styles.root, { backgroundColor: T.surface }]}>
+                <StatusBar style={T.statusBarStyle} />
 
                 {/* Clean Minimal Top Chrome */}
                 <View style={[styles.readerNavBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -520,7 +605,7 @@ export default function SummaryScreen() {
                         }}
                         style={styles.backButton}
                     >
-                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -532,12 +617,12 @@ export default function SummaryScreen() {
                         style={styles.headerActionPill}
                     >
                         {isExportingPdf ? (
-                            <ActivityIndicator size="small" color={DASHBOARD_THEME.primary} />
+                            <ActivityIndicator size="small" color={T.primary} />
                         ) : (
                             <View style={styles.sharePillInner}>
                                 <Share
                                     size={15}
-                                    color={DASHBOARD_THEME.primary}
+                                    color={T.primary}
                                     strokeWidth={2.4}
                                 />
                                 <Text style={styles.headerActionText}>Share</Text>
@@ -550,8 +635,10 @@ export default function SummaryScreen() {
                     style={styles.scroll}
                     contentContainerStyle={[
                         styles.readerScrollContent,
-                        { paddingBottom: Math.max(insets.bottom, 16) + 112 },
+                        { paddingBottom: Math.max(insets.bottom, 16) + 124 },
                     ]}
+                    onScroll={handleViewerScroll}
+                    scrollEventThrottle={16}
                     showsVerticalScrollIndicator={false}
                 >
                     {/* Editorial Hero Title */}
@@ -620,7 +707,7 @@ export default function SummaryScreen() {
                                 </View>
                                 <MathText
                                     content={viewingSummary.conceptText}
-                                    color={DASHBOARD_THEME.ink}
+                                    color={T.ink}
                                     fontSize={15.5}
                                 />
                             </View>
@@ -639,7 +726,13 @@ export default function SummaryScreen() {
                                                     styles.progressPillComplete,
                                             ]}
                                         >
-                                            <Text style={styles.progressPillText}>
+                                            <Text
+                                                style={[
+                                                    styles.progressPillText,
+                                                    checkedCount === totalPoints &&
+                                                        styles.progressPillTextComplete,
+                                                ]}
+                                            >
                                                 {checkedCount} / {totalPoints}
                                             </Text>
                                         </View>
@@ -673,9 +766,7 @@ export default function SummaryScreen() {
                                                                     {isChecked ? (
                                                                         <Check
                                                                             size={13}
-                                                                            color={
-                                                                                DASHBOARD_THEME.ink
-                                                                            }
+                                                                            color={T.accentInk}
                                                                             strokeWidth={3}
                                                                         />
                                                                     ) : (
@@ -700,7 +791,7 @@ export default function SummaryScreen() {
                                                                 >
                                                                     <MathText
                                                                         content={point}
-                                                                        color={DASHBOARD_THEME.ink}
+                                                                        color={T.ink}
                                                                         fontSize={14.5}
                                                                     />
                                                                 </View>
@@ -731,7 +822,7 @@ export default function SummaryScreen() {
                                                         ? viewingSummary.mainFormula.expression
                                                         : `$${viewingSummary.mainFormula.expression}$`
                                                 }
-                                                color={DASHBOARD_THEME.ink}
+                                                color={T.ink}
                                                 fontSize={24}
                                                 fontWeight="800"
                                                 textAlign="center"
@@ -777,7 +868,7 @@ export default function SummaryScreen() {
                                                 </View>
                                                 <MathText
                                                     content={rf.expression}
-                                                    color={DASHBOARD_THEME.textSecondary}
+                                                    color={T.textSecondary}
                                                     fontSize={13.5}
                                                     fontWeight="600"
                                                 />
@@ -807,7 +898,7 @@ export default function SummaryScreen() {
                                         </Text>
                                         <MathText
                                             content={node.desc}
-                                            color={DASHBOARD_THEME.textSecondary}
+                                            color={T.textSecondary}
                                             fontSize={14}
                                         />
                                     </View>
@@ -817,8 +908,71 @@ export default function SummaryScreen() {
                     )}
                 </ScrollView>
 
-                {/* Bottom Dual 3D Tactile Capsule Dock */}
+                {/* Progressive Frosted Blur & Soft Fade Behind Floating Action Capsules */}
                 <View
+                    pointerEvents="none"
+                    style={[
+                        styles.bottomBlurBackdrop,
+                        { height: Math.max(insets.bottom, 16) + 116 },
+                    ]}
+                >
+                    <BlurView
+                        intensity={
+                            isViewerScrolled
+                                ? T.isDark
+                                    ? 16
+                                    : 18
+                                : T.isDark
+                                  ? 8
+                                  : 10
+                        }
+                        tint={T.blurTint}
+                        style={styles.blurLayerFull}
+                    />
+                    <BlurView
+                        intensity={
+                            isViewerScrolled
+                                ? T.isDark
+                                    ? 32
+                                    : 36
+                                : T.isDark
+                                  ? 18
+                                  : 22
+                        }
+                        tint={T.blurTint}
+                        style={styles.blurLayerMid}
+                    />
+                    <BlurView
+                        intensity={
+                            isViewerScrolled
+                                ? T.isDark
+                                    ? 52
+                                    : 58
+                                : T.isDark
+                                  ? 32
+                                  : 38
+                        }
+                        tint={T.blurTint}
+                        style={styles.blurLayerBase}
+                    />
+                    <Animated.View style={dockFadeAnimatedStyle}>
+                        <View
+                            style={{
+                                height: Math.max(insets.bottom, 16) + 116,
+                            }}
+                        >
+                            <LinearGradient
+                                colors={dockFadeColors}
+                                locations={[0, 0.52, 1]}
+                                style={StyleSheet.absoluteFill}
+                            />
+                        </View>
+                    </Animated.View>
+                </View>
+
+                {/* Floating Dual 3D Tactile Capsule Dock */}
+                <View
+                    pointerEvents="box-none"
                     style={[
                         styles.bottomDock,
                         { paddingBottom: Math.max(insets.bottom, 16) + 8 },
@@ -915,8 +1069,8 @@ export default function SummaryScreen() {
 
     // ── SUMMARY CREATOR & PAST SUMMARIES ───────────────────────────────────────
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Minimal Top Back Button (no Generate summary header title) */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -927,7 +1081,7 @@ export default function SummaryScreen() {
                     onPress={handleNavigateBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
             </View>
 
@@ -997,73 +1151,76 @@ export default function SummaryScreen() {
                     <View pointerEvents="none" style={styles.stackBackCardFar} />
                     <View pointerEvents="none" style={styles.stackBackCardMid} />
 
-                    <Animated.View style={[styles.frontCard, frontCardStyle]}>
-                        {mode === 'topic' ? (
-                            <Pressable
-                                accessible={false}
-                                onPress={() => inputRef.current?.focus()}
-                                style={styles.cardFacePressable}
-                            >
-                                {fromNoteLabel ? (
-                                    <View style={styles.noteAttachedChip}>
-                                        <Text style={styles.noteAttachedChipText}>
-                                            Note attached · ready to summarize
-                                        </Text>
-                                    </View>
-                                ) : null}
-                                <TextInput
-                                    ref={inputRef}
-                                    value={topic}
-                                    onChangeText={setTopic}
-                                    multiline
-                                    blurOnSubmit
-                                    returnKeyType="done"
-                                    textAlign="center"
-                                    textAlignVertical="center"
-                                    selectionColor={DASHBOARD_THEME.primary}
-                                    style={[
-                                        styles.heroInput,
-                                        isLongTopic && styles.heroInputCompact,
-                                    ]}
-                                />
-                            </Pressable>
-                        ) : (
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Upload PDF or notes"
-                                onPress={handlePickFile}
-                                style={styles.cardFacePressable}
-                            >
-                                <CloudDataTransferIcon width={42} height={42} />
-                                <Text numberOfLines={2} style={styles.uploadCardTitle}>
-                                    {selectedFile
-                                        ? selectedFile.name
-                                        : 'Tap to drop slides or notes'}
-                                </Text>
-                                {selectedFile ? (
-                                    <TouchableOpacity
-                                        activeOpacity={0.75}
-                                        accessibilityRole="button"
-                                        accessibilityLabel="Remove selected file"
-                                        onPress={() => {
-                                            void haptics.selectionAsync();
-                                            setSelectedFile(null);
-                                            triggerDeckBounce();
-                                        }}
-                                        style={styles.removeFileBtn}
-                                    >
-                                        <Text style={styles.removeFileText}>Remove file</Text>
-                                    </TouchableOpacity>
-                                ) : null}
-                            </Pressable>
-                        )}
+                    <Animated.View style={frontCardStyle}>
+                        <View style={styles.frontCard}>
+                            {mode === 'topic' ? (
+                                <Pressable
+                                    accessible={false}
+                                    onPress={() => inputRef.current?.focus()}
+                                    style={styles.cardFacePressable}
+                                >
+                                    {fromNoteLabel ? (
+                                        <View style={styles.noteAttachedChip}>
+                                            <Text style={styles.noteAttachedChipText}>
+                                                Note attached · ready to summarize
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                    <TextInput
+                                        ref={inputRef}
+                                        value={topic}
+                                        onChangeText={setTopic}
+                                        multiline
+                                        blurOnSubmit
+                                        returnKeyType="done"
+                                        textAlign="center"
+                                        textAlignVertical="center"
+                                        placeholderTextColor={T.textMuted}
+                                        selectionColor={T.primary}
+                                        style={[
+                                            styles.heroInput,
+                                            isLongTopic && styles.heroInputCompact,
+                                        ]}
+                                    />
+                                </Pressable>
+                            ) : (
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Upload PDF or notes"
+                                    onPress={handlePickFile}
+                                    style={styles.cardFacePressable}
+                                >
+                                    <CloudDataTransferIcon width={42} height={42} />
+                                    <Text numberOfLines={2} style={styles.uploadCardTitle}>
+                                        {selectedFile
+                                            ? selectedFile.name
+                                            : 'Tap to drop slides or notes'}
+                                    </Text>
+                                    {selectedFile ? (
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Remove selected file"
+                                            onPress={() => {
+                                                void haptics.selectionAsync();
+                                                setSelectedFile(null);
+                                                triggerDeckBounce();
+                                            }}
+                                            style={styles.removeFileBtn}
+                                        >
+                                            <Text style={styles.removeFileText}>Remove file</Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </Pressable>
+                            )}
+                        </View>
                     </Animated.View>
                 </View>
 
-                {/* 3. Past Summaries Section */}
-                {pastSummaries.length > 0 ? (
+                {/* 3. Recent Summaries Section (Pro only) */}
+                {isPro && pastSummaries.length > 0 ? (
                     <View style={styles.savedSection}>
-                        <Text style={styles.sectionHeader}>SAVED SUMMARIES</Text>
+                        <Text style={styles.sectionHeader}>RECENT SUMMARIES</Text>
                         <View style={styles.groupCard}>
                             {pastSummaries.map((s, idx) => (
                                 <View key={s.id}>
@@ -1135,665 +1292,694 @@ export default function SummaryScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        gap: 14,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerTextCol: {
-        flex: 1,
-    },
-    headerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 22,
-        lineHeight: 27,
-        letterSpacing: -0.4,
-        color: DASHBOARD_THEME.ink,
-    },
-    headerSubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13,
-        lineHeight: 17,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 1,
-    },
-    headerActionPill: {
-        minHeight: 40,
-        paddingHorizontal: 14,
-        paddingVertical: 8,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    sharePillInner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    headerActionText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.primary,
-    },
-    scroll: {
-        flex: 1,
-    },
-    creatorScrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 8,
-        gap: 18,
-    },
-    readerScrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 4,
-    },
-    sectionHeader: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 8,
-        marginLeft: 4,
-    },
-    sectionBlock: {
-        marginTop: 22,
-    },
-    savedSection: {
-        marginTop: 8,
-    },
-    segmentedTrack: {
-        flexDirection: 'row',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-        padding: 4,
-        gap: 4,
-    },
-    segmentedTab: {
-        flex: 1,
-        minHeight: 40,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 7,
-    },
-    segmentedTabActive: {
-        backgroundColor: DASHBOARD_THEME.card,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    segmentedTabLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    segmentedTabLabelActive: {
-        color: DASHBOARD_THEME.primary,
-    },
-    deckStage: {
-        position: 'relative',
-        marginBottom: 8,
-    },
-    stackBackCardFar: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.accentSoft,
-        transform: [{ translateY: 11 }, { rotateZ: '-3.2deg' }, { scale: 0.96 }],
-    },
-    stackBackCardMid: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.border,
-        transform: [{ translateY: 5 }, { rotateZ: '2.6deg' }, { scale: 0.98 }],
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    frontCard: {
-        minHeight: 224,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadowHover,
-    },
-    cardFacePressable: {
-        flex: 1,
-        minHeight: 224,
-        paddingHorizontal: 24,
-        paddingVertical: 28,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 12,
-    },
-    heroInput: {
-        width: '100%',
-        fontFamily: 'Allo-Black',
-        fontSize: 28,
-        lineHeight: 34,
-        letterSpacing: -0.6,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        padding: 0,
-    },
-    heroInputCompact: {
-        fontSize: 22,
-        lineHeight: 28,
-        letterSpacing: -0.4,
-    },
-    uploadCardTitle: {
-        fontFamily: 'Allo-Black',
-        fontSize: 20,
-        lineHeight: 26,
-        letterSpacing: -0.3,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-    },
-    removeFileBtn: {
-        marginTop: 4,
-        paddingHorizontal: 14,
-        paddingVertical: 6,
-    },
-    removeFileText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13,
-        color: DASHBOARD_THEME.destructive,
-    },
-    card: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        padding: 18,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginTop: 14,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    groupCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    savedRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        minHeight: 62,
-    },
-    savedRowPressed: {
-        backgroundColor: DASHBOARD_THEME.rowHighlight,
-    },
-    bareRowIcon: {
-        width: 34,
-        height: 34,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    savedTextCol: {
-        flex: 1,
-        paddingRight: 8,
-    },
-    savedTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    savedSubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12.5,
-        lineHeight: 17,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 2,
-    },
-    deleteBtn: {
-        width: 44,
-        height: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    rowDivider: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        marginLeft: 62,
-        marginRight: 16,
-    },
-    readerNavBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingBottom: 10,
-    },
-    readerHero: {
-        marginBottom: 18,
-        gap: 8,
-    },
-    subjectChip: {
-        alignSelf: 'flex-start',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 11,
-        paddingVertical: 5,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.accentSoft,
-    },
-    subjectDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: '#FFC21C',
-    },
-    subjectChipText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.ink,
-    },
-    readerHeroTitle: {
-        fontFamily: 'Allo-Black',
-        fontSize: 27,
-        lineHeight: 33,
-        letterSpacing: -0.6,
-        color: DASHBOARD_THEME.ink,
-    },
-    readerMetaRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    readerMetaText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13,
-        color: DASHBOARD_THEME.textMuted,
-        fontVariant: ['tabular-nums'],
-    },
-    readerBodyStack: {
-        marginTop: 18,
-        gap: 20,
-    },
-    bigIdeaCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        padding: 20,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    bigIdeaHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginBottom: 10,
-    },
-    bigIdeaGoldBar: {
-        width: 4,
-        height: 14,
-        borderRadius: 2,
-        backgroundColor: '#FFD500',
-    },
-    bigIdeaLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        letterSpacing: 0.7,
-        color: DASHBOARD_THEME.textMuted,
-    },
-    sectionHeaderRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 8,
-        paddingHorizontal: 4,
-    },
-    sectionHeaderInline: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-    },
-    progressPill: {
-        paddingHorizontal: 9,
-        paddingVertical: 3,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-    },
-    progressPillComplete: {
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-    },
-    progressPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    takeawayRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        paddingHorizontal: 16,
-        paddingVertical: 15,
-        gap: 12,
-    },
-    takeawayBadge: {
-        width: 26,
-        height: 26,
-        borderRadius: 13,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 1,
-    },
-    takeawayBadgeChecked: {
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderColor: '#FFC21C',
-    },
-    takeawayIndex: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11,
-        color: DASHBOARD_THEME.primary,
-        fontVariant: ['tabular-nums'],
-    },
-    takeawayTextWrap: {
-        flex: 1,
-    },
-    takeawayTextChecked: {
-        opacity: 0.55,
-    },
-    takeawayDivider: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        marginLeft: 54,
-        marginRight: 16,
-    },
-    formulaSpotlightCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        padding: 20,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.accentSoft,
-        alignItems: 'center',
-        gap: 14,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    formulaSpotlightExpr: {
-        width: '100%',
-        paddingVertical: 8,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    formulaVarsChips: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'center',
-        gap: 8,
-        paddingTop: 12,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: DASHBOARD_THEME.borderLight,
-        width: '100%',
-    },
-    formulaVarChip: {
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: DASHBOARD_THEME.radii.chip,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-    },
-    formulaVarChipText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    formulaCarousel: {
-        gap: 12,
-        paddingRight: 20,
-    },
-    relatedFormulaCard: {
-        width: 196,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 16,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        justifyContent: 'space-between',
-        minHeight: 116,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    relatedFormulaHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginBottom: 8,
-    },
-    relatedFormulaTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14,
-        color: DASHBOARD_THEME.ink,
-        flex: 1,
-    },
-    mindmapTree: {
-        marginTop: 18,
-    },
-    mindmapBranchRow: {
-        flexDirection: 'row',
-        alignItems: 'stretch',
-        gap: 12,
-    },
-    mindmapSpineCol: {
-        width: 28,
-        alignItems: 'center',
-    },
-    mindmapNodeDot: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderWidth: 1.5,
-        borderColor: '#FFC21C',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 14,
-    },
-    mindmapNodeIndex: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    mindmapSpineLine: {
-        flex: 1,
-        width: 2,
-        backgroundColor: DASHBOARD_THEME.border,
-        marginVertical: 4,
-        borderRadius: 1,
-    },
-    mindmapNodeCard: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 16,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 12,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    mindmapTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-        marginBottom: 6,
-    },
-    bottomDock: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        paddingTop: 12,
-        paddingHorizontal: 20,
-        backgroundColor: 'rgba(247, 249, 252, 0.96)',
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: DASHBOARD_THEME.borderLight,
-    },
-    dualDockRow: {
-        flexDirection: 'row',
-        gap: 12,
-    },
-    dockFlex: {
-        flex: 1,
-    },
-    capsulePrimaryBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.16,
-        shadowRadius: 10,
-        elevation: 5,
-    },
-    capsulePrimaryFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        height: 50,
-        paddingHorizontal: 18,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsulePrimaryLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    capsuleSecondaryBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.12,
-        shadowRadius: 10,
-        elevation: 4,
-    },
-    capsuleSecondaryFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        height: 50,
-        paddingHorizontal: 18,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleSecondaryLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    noteAttachedChip: {
-        marginBottom: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 5,
-        borderRadius: 999,
-        backgroundColor: '#FFF7CC',
-        borderWidth: 1,
-        borderColor: '#FFE27A',
-    },
-    noteAttachedChipText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.ink,
-    },
-    autoGenContainer: {
-        backgroundColor: DASHBOARD_THEME.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 32,
-        gap: 10,
-    },
-    autoGenTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 21,
-        lineHeight: 27,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        marginTop: 8,
-    },
-    autoGenSubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            gap: 14,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        headerTextCol: {
+            flex: 1,
+        },
+        headerTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 22,
+            lineHeight: 27,
+            letterSpacing: -0.4,
+            color: T.ink,
+        },
+        headerSubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            lineHeight: 17,
+            color: T.textSecondary,
+            marginTop: 1,
+        },
+        headerActionPill: {
+            minHeight: 40,
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        sharePillInner: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+        },
+        headerActionText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.primary,
+        },
+        scroll: {
+            flex: 1,
+        },
+        creatorScrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 8,
+            gap: 18,
+        },
+        readerScrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 4,
+        },
+        sectionHeader: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+            marginBottom: 8,
+            marginLeft: 4,
+        },
+        sectionBlock: {
+            marginTop: 22,
+        },
+        savedSection: {
+            marginTop: 8,
+        },
+        segmentedTrack: {
+            flexDirection: 'row',
+            backgroundColor: T.surfaceSubtle,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+            padding: 4,
+            gap: 4,
+        },
+        segmentedTab: {
+            flex: 1,
+            minHeight: 40,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 7,
+        },
+        segmentedTabActive: {
+            backgroundColor: T.card,
+            ...T.cardShadow,
+        },
+        segmentedTabLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.textSecondary,
+        },
+        segmentedTabLabelActive: {
+            color: T.primary,
+        },
+        deckStage: {
+            position: 'relative',
+            marginBottom: 8,
+        },
+        stackBackCardFar: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1.5,
+            borderColor: T.accentBorder,
+            transform: [{ translateY: 11 }, { rotateZ: '-3.2deg' }, { scale: 0.96 }],
+        },
+        stackBackCardMid: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            backgroundColor: T.cardElevated,
+            borderWidth: 1,
+            borderColor: T.border,
+            transform: [{ translateY: 5 }, { rotateZ: '2.6deg' }, { scale: 0.98 }],
+            ...T.cardShadow,
+        },
+        frontCard: {
+            minHeight: 224,
+            backgroundColor: T.card,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadowHover,
+        },
+        cardFacePressable: {
+            flex: 1,
+            minHeight: 224,
+            paddingHorizontal: 24,
+            paddingVertical: 28,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 12,
+        },
+        heroInput: {
+            width: '100%',
+            fontFamily: 'Allo-Black',
+            fontSize: 28,
+            lineHeight: 34,
+            letterSpacing: -0.6,
+            color: T.ink,
+            textAlign: 'center',
+            padding: 0,
+        },
+        heroInputCompact: {
+            fontSize: 22,
+            lineHeight: 28,
+            letterSpacing: -0.4,
+        },
+        uploadCardTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 20,
+            lineHeight: 26,
+            letterSpacing: -0.3,
+            color: T.ink,
+            textAlign: 'center',
+        },
+        removeFileBtn: {
+            marginTop: 4,
+            paddingHorizontal: 14,
+            paddingVertical: 6,
+        },
+        removeFileText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
+            color: T.destructive,
+        },
+        card: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            padding: 18,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginTop: 14,
+            ...T.cardShadow,
+        },
+        groupCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            ...T.cardShadow,
+        },
+        savedRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            minHeight: 62,
+        },
+        savedRowPressed: {
+            backgroundColor: T.rowHighlight,
+        },
+        bareRowIcon: {
+            width: 34,
+            height: 34,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+        },
+        savedTextCol: {
+            flex: 1,
+            paddingRight: 8,
+        },
+        savedTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        savedSubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12.5,
+            lineHeight: 17,
+            color: T.textSecondary,
+            marginTop: 2,
+        },
+        deleteBtn: {
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        rowDivider: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginLeft: 62,
+            marginRight: 16,
+        },
+        readerNavBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 20,
+            paddingBottom: 10,
+        },
+        readerHero: {
+            marginBottom: 18,
+            gap: 8,
+        },
+        subjectChip: {
+            alignSelf: 'flex-start',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 11,
+            paddingVertical: 5,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+        },
+        subjectDot: {
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: T.accent,
+        },
+        subjectChipText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.accentInk,
+        },
+        readerHeroTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 27,
+            lineHeight: 33,
+            letterSpacing: -0.6,
+            color: T.ink,
+        },
+        readerMetaRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+        },
+        readerMetaText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            color: T.textMuted,
+            fontVariant: ['tabular-nums'],
+        },
+        readerBodyStack: {
+            marginTop: 18,
+            gap: 20,
+        },
+        bigIdeaCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            padding: 20,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        bigIdeaHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 10,
+        },
+        bigIdeaGoldBar: {
+            width: 4,
+            height: 14,
+            borderRadius: 2,
+            backgroundColor: T.accent,
+        },
+        bigIdeaLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            letterSpacing: 0.7,
+            color: T.textMuted,
+        },
+        sectionHeaderRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 8,
+            paddingHorizontal: 4,
+        },
+        sectionHeaderInline: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+        },
+        progressPill: {
+            paddingHorizontal: 9,
+            paddingVertical: 3,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+        },
+        progressPillComplete: {
+            backgroundColor: T.accentSoft,
+        },
+        progressPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        progressPillTextComplete: {
+            color: T.accentInk,
+        },
+        takeawayRow: {
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            paddingHorizontal: 16,
+            paddingVertical: 15,
+            gap: 12,
+        },
+        takeawayBadge: {
+            width: 26,
+            height: 26,
+            borderRadius: 13,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: 1,
+        },
+        takeawayBadgeChecked: {
+            backgroundColor: T.accentSoft,
+            borderColor: T.accentBorder,
+        },
+        takeawayIndex: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11,
+            color: T.primary,
+            fontVariant: ['tabular-nums'],
+        },
+        takeawayTextWrap: {
+            flex: 1,
+        },
+        takeawayTextChecked: {
+            opacity: 0.55,
+        },
+        takeawayDivider: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginLeft: 54,
+            marginRight: 16,
+        },
+        formulaSpotlightCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            padding: 20,
+            borderWidth: 1.5,
+            borderColor: T.accentBorder,
+            alignItems: 'center',
+            gap: 14,
+            ...T.cardShadow,
+        },
+        formulaSpotlightExpr: {
+            width: '100%',
+            paddingVertical: 8,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        formulaVarsChips: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+            gap: 8,
+            paddingTop: 12,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: T.borderLight,
+            width: '100%',
+        },
+        formulaVarChip: {
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            borderRadius: T.radii.chip,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        formulaVarChipText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12,
+            color: T.textSecondary,
+        },
+        formulaCarousel: {
+            gap: 12,
+            paddingRight: 20,
+        },
+        relatedFormulaCard: {
+            width: 196,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 16,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            justifyContent: 'space-between',
+            minHeight: 116,
+            ...T.cardShadow,
+        },
+        relatedFormulaHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 8,
+        },
+        relatedFormulaTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14,
+            color: T.ink,
+            flex: 1,
+        },
+        mindmapTree: {
+            marginTop: 18,
+        },
+        mindmapBranchRow: {
+            flexDirection: 'row',
+            alignItems: 'stretch',
+            gap: 12,
+        },
+        mindmapSpineCol: {
+            width: 28,
+            alignItems: 'center',
+        },
+        mindmapNodeDot: {
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSoft,
+            borderWidth: 1.5,
+            borderColor: T.accentBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: 14,
+        },
+        mindmapNodeIndex: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.accentInk,
+            fontVariant: ['tabular-nums'],
+        },
+        mindmapSpineLine: {
+            flex: 1,
+            width: 2,
+            backgroundColor: T.border,
+            marginVertical: 4,
+            borderRadius: 1,
+        },
+        mindmapNodeCard: {
+            flex: 1,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 16,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginBottom: 12,
+            ...T.cardShadow,
+        },
+        mindmapTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+            marginBottom: 6,
+        },
+        bottomBlurBackdrop: {
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            overflow: 'hidden',
+        },
+        blurLayerFull: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: '100%',
+        },
+        blurLayerMid: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: '76%',
+        },
+        blurLayerBase: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: '54%',
+        },
+        bottomDock: {
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            paddingTop: 12,
+            paddingHorizontal: 20,
+        },
+        dualDockRow: {
+            flexDirection: 'row',
+            gap: 12,
+        },
+        dockFlex: {
+            flex: 1,
+        },
+        capsulePrimaryBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 8 },
+            shadowOpacity: T.isDark ? 0.42 : 0.18,
+            shadowRadius: 14,
+            elevation: 6,
+        },
+        capsulePrimaryFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            height: 50,
+            paddingHorizontal: 18,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsulePrimaryLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.goldCtaText,
+        },
+        capsuleSecondaryBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 8 },
+            shadowOpacity: T.isDark ? 0.36 : 0.14,
+            shadowRadius: 14,
+            elevation: 5,
+        },
+        capsuleSecondaryFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            height: 50,
+            paddingHorizontal: 18,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleSecondaryLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        noteAttachedChip: {
+            marginBottom: 10,
+            paddingHorizontal: 12,
+            paddingVertical: 5,
+            borderRadius: 999,
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+        },
+        noteAttachedChipText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.accentInk,
+        },
+        autoGenContainer: {
+            backgroundColor: T.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 32,
+            gap: 10,
+        },
+        autoGenTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 21,
+            lineHeight: 27,
+            color: T.ink,
+            textAlign: 'center',
+            marginTop: 8,
+        },
+        autoGenSubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14,
+            lineHeight: 20,
+            color: T.textSecondary,
+            textAlign: 'center',
+        },
+    });

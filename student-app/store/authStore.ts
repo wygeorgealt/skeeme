@@ -537,12 +537,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     setTheme: async (theme) => {
         set({ theme });
         try {
-            await standardStorage.setItem('app_theme', theme);
-                        if (theme === 'system') {
+            if (theme === 'system') {
                 Appearance.setColorScheme((Platform.OS === 'android' ? 'unspecified' : null) as any);
             } else {
                 Appearance.setColorScheme(theme);
             }
+        } catch (e) {
+            if (__DEV__) console.error('Failed to apply native color scheme', e);
+        }
+        try {
+            await standardStorage.setItem('app_theme', theme);
         } catch (e) {
             if (__DEV__) console.error('Failed to save theme state', e);
         }

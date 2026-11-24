@@ -1,6 +1,7 @@
 import { Text } from '@/components/ui/Text';
 import React, { useState } from 'react';
-import { View, TouchableOpacity, useColorScheme, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
 import Eye from '@/assets/icons/pikaicons/photo-image-default.svg';
 import EyeClosed from '@/assets/icons/pikaicons/lock-close.svg';

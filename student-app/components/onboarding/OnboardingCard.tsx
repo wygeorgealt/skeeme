@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, Text as RNText, View, useColorScheme } from 'react-native';
+import { Pressable, Text as RNText, View } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Check } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { Colors } from '@/constants/theme';

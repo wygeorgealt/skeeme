@@ -60,14 +60,45 @@ function applyMode(mode: SkeemyMode) {
     }
 
     const encourageInput = transitionInput('Idle', 'Encourages');
+    const celebrateInput = transitionInput('Encourages', 'Celebrates');
     if (!encourageInput) return;
+
+    if (mode === 'celebrates') {
+        if (currentPoseName === 'celebrates') {
+            celebrationPending = false;
+            inputValue(encourageInput, true);
+            if (celebrateInput) inputValue(celebrateInput, true);
+            return;
+        }
+        if (currentPoseName === 'encourages' && celebrateInput) {
+            celebrationPending = false;
+            inputValue(encourageInput, true);
+            inputValue(celebrateInput, true);
+            return;
+        }
+        const celebratesId = nodeId('Celebrates');
+        celebrationPending = false;
+        inputValue(encourageInput, true);
+        if (celebrateInput) inputValue(celebrateInput, true);
+        player.play();
+        if (celebratesId) {
+            player.preview.showPose(celebratesId);
+            currentPoseName = 'celebrates';
+            return;
+        }
+    }
+
+    if (mode === 'encourages' && currentPoseName === 'encourages') {
+        celebrationPending = false;
+        if (celebrateInput) inputValue(celebrateInput, false);
+        return;
+    }
 
     player.reset();
     player.play();
     inputValue(encourageInput, true);
     celebrationPending = mode === 'celebrates';
     if (mode === 'celebrates') {
-        const celebrateInput = transitionInput('Encourages', 'Celebrates');
         if (!celebrateInput) {
             celebrationPending = false;
             desiredMode = 'encourages';

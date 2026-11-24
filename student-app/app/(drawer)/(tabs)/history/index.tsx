@@ -25,7 +25,10 @@ import { getStoredNotes } from '@/lib/notesService';
 import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
 import { formatTopicTitle } from '@/lib/formatTopicTitle';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { useTabBarScroll } from '@/components/ui/TabBarScrollContext';
 
 type ItemCategory = 'notes' | 'quizzes' | 'flashcards';
@@ -90,6 +93,8 @@ function formatRelativeDate(epochMs: number): string {
 }
 
 export default function StudyHistoryDashboard() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const token = useAuthStore((s) => s.token);
@@ -335,8 +340,8 @@ export default function StudyHistoryDashboard() {
     };
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Top Header with Back Button + Compact Search Trigger */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -347,7 +352,7 @@ export default function StudyHistoryDashboard() {
                     onPress={goBack}
                     style={styles.circleButton}
                 >
-                    <ArrowLeft size={20} color="#101B54" strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
 
                 <Text style={styles.headerTitle}>Study history</Text>
@@ -363,9 +368,9 @@ export default function StudyHistoryDashboard() {
                     ]}
                 >
                     {searchVisible ? (
-                        <X size={19} color="#101B54" strokeWidth={2.5} />
+                        <X size={19} color={T.accentInk} strokeWidth={2.5} />
                     ) : (
-                        <Search size={19} color="#101B54" strokeWidth={2.4} />
+                        <Search size={19} color={T.ink} strokeWidth={2.4} />
                     )}
                 </TouchableOpacity>
             </View>
@@ -383,7 +388,7 @@ export default function StudyHistoryDashboard() {
                     <RefreshControl
                         refreshing={refreshing}
                         onRefresh={onRefresh}
-                        tintColor={DASHBOARD_THEME.primary}
+                        tintColor={T.primary}
                     />
                 }
             >
@@ -392,7 +397,7 @@ export default function StudyHistoryDashboard() {
                     <View style={styles.searchCard}>
                         <Search
                             size={17}
-                            color={DASHBOARD_THEME.textSecondary}
+                            color={T.textSecondary}
                             strokeWidth={2.3}
                         />
                         <TextInput
@@ -400,7 +405,7 @@ export default function StudyHistoryDashboard() {
                             value={searchQuery}
                             onChangeText={setSearchQuery}
                             placeholder="Search topics, notes, or decks..."
-                            placeholderTextColor={DASHBOARD_THEME.textMuted}
+                            placeholderTextColor={T.textMuted}
                             returnKeyType="search"
                             clearButtonMode="while-editing"
                             autoCorrect={false}
@@ -576,7 +581,7 @@ export default function StudyHistoryDashboard() {
 
                                                         <ChevronRight
                                                             size={18}
-                                                            color={DASHBOARD_THEME.textMuted}
+                                                            color={T.textMuted}
                                                             strokeWidth={2.3}
                                                         />
                                                     </View>
@@ -597,220 +602,221 @@ export default function StudyHistoryDashboard() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingBottom: 16,
-        gap: 12,
-    },
-    circleButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    circleButtonActive: {
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderColor: DASHBOARD_THEME.accentSoft,
-    },
-    headerTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 23,
-        lineHeight: 28,
-        color: DASHBOARD_THEME.ink,
-        letterSpacing: -0.4,
-    },
-    scrollContent: {
-        flexGrow: 1,
-        paddingHorizontal: 20,
-        paddingTop: 4,
-    },
-    mascotEmptyStage: {
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-        paddingTop: 24,
-        opacity: 0.28,
-    },
-    readingMascot: {
-        width: 236,
-        height: 236,
-    },
-    searchCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-        paddingHorizontal: 16,
-        height: 48,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 16,
-        gap: 10,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    searchInput: {
-        flex: 1,
-        fontFamily: 'Allo-Medium',
-        fontSize: 14,
-        color: DASHBOARD_THEME.ink,
-        paddingVertical: 0,
-    },
-    tilesRow: {
-        flexDirection: 'row',
-        gap: 10,
-        marginBottom: 24,
-    },
-    categoryTile: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 12,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    categoryTileSelected: {
-        borderColor: DASHBOARD_THEME.primary,
-        backgroundColor: DASHBOARD_THEME.card,
-    },
-    tileInner: {
-        gap: 10,
-    },
-    tileTopRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-    },
-    tileIconWrap: {
-        width: 36,
-        height: 36,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    tileIconWrapSelected: {
-        backgroundColor: 'transparent',
-    },
-    tileCount: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 18,
-        lineHeight: 22,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    tileCountSelected: {
-        color: DASHBOARD_THEME.primary,
-    },
-    tileLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        lineHeight: 17,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    tileLabelSelected: {
-        color: DASHBOARD_THEME.ink,
-    },
-    sectionBlock: {
-        marginBottom: 24,
-    },
-    sectionHeader: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 8,
-        marginLeft: 4,
-    },
-    groupCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    groupRowPressable: {
-        width: '100%',
-    },
-    groupRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        minHeight: 64,
-    },
-    groupRowPressed: {
-        backgroundColor: DASHBOARD_THEME.rowHighlight,
-    },
-    rowIconWrap: {
-        width: 36,
-        height: 36,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    rowCopyCol: {
-        flex: 1,
-        paddingRight: 10,
-    },
-    rowTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    rowMeta: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12.5,
-        lineHeight: 16,
-        color: DASHBOARD_THEME.textSecondary,
-        marginTop: 2,
-        fontVariant: ['tabular-nums'],
-    },
-    rowDivider: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        marginLeft: 64,
-        marginRight: 16,
-    },
-    emptyCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        padding: 28,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    emptyTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        color: DASHBOARD_THEME.ink,
-    },
-    emptySubtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        marginTop: 4,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 20,
+            paddingBottom: 16,
+            gap: 12,
+        },
+        circleButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        circleButtonActive: {
+            backgroundColor: T.accentSubtle,
+            borderColor: T.accentBorder,
+        },
+        headerTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 23,
+            lineHeight: 28,
+            color: T.ink,
+            letterSpacing: -0.4,
+        },
+        scrollContent: {
+            flexGrow: 1,
+            paddingHorizontal: 20,
+            paddingTop: 4,
+        },
+        mascotEmptyStage: {
+            alignItems: 'center',
+            justifyContent: 'flex-start',
+            paddingTop: 24,
+            opacity: 0.28,
+        },
+        readingMascot: {
+            width: 236,
+            height: 236,
+        },
+        searchCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: T.card,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+            paddingHorizontal: 16,
+            height: 48,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginBottom: 16,
+            gap: 10,
+            ...T.cardShadow,
+        },
+        searchInput: {
+            flex: 1,
+            fontFamily: 'Allo-Medium',
+            fontSize: 14,
+            color: T.ink,
+            paddingVertical: 0,
+        },
+        tilesRow: {
+            flexDirection: 'row',
+            gap: 10,
+            marginBottom: 24,
+        },
+        categoryTile: {
+            flex: 1,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 12,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        categoryTileSelected: {
+            borderColor: T.primary,
+            backgroundColor: T.card,
+        },
+        tileInner: {
+            gap: 10,
+        },
+        tileTopRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        tileIconWrap: {
+            width: 36,
+            height: 36,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        tileIconWrapSelected: {
+            backgroundColor: 'transparent',
+        },
+        tileCount: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 18,
+            lineHeight: 22,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        tileCountSelected: {
+            color: T.primary,
+        },
+        tileLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            lineHeight: 17,
+            color: T.textSecondary,
+        },
+        tileLabelSelected: {
+            color: T.ink,
+        },
+        sectionBlock: {
+            marginBottom: 24,
+        },
+        sectionHeader: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+            marginBottom: 8,
+            marginLeft: 4,
+        },
+        groupCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            ...T.cardShadow,
+        },
+        groupRowPressable: {
+            width: '100%',
+        },
+        groupRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            minHeight: 64,
+        },
+        groupRowPressed: {
+            backgroundColor: T.rowHighlight,
+        },
+        rowIconWrap: {
+            width: 36,
+            height: 36,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+        },
+        rowCopyCol: {
+            flex: 1,
+            paddingRight: 10,
+        },
+        rowTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        rowMeta: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12.5,
+            lineHeight: 16,
+            color: T.textSecondary,
+            marginTop: 2,
+            fontVariant: ['tabular-nums'],
+        },
+        rowDivider: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginLeft: 64,
+            marginRight: 16,
+        },
+        emptyCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            padding: 28,
+            alignItems: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        emptyTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            color: T.ink,
+        },
+        emptySubtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            color: T.textSecondary,
+            textAlign: 'center',
+            marginTop: 4,
+        },
+    });

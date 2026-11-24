@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, TouchableOpacity, ScrollView, Modal, StyleSheet, KeyboardAvoidingView, Platform, useColorScheme, ActivityIndicator } from 'react-native';
+import { View, TouchableOpacity, ScrollView, Modal, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import AltArrowLeft from '@/assets/icons/pikaicons/arrow-left.svg';
 import AltArrowRight from '@/assets/icons/pikaicons/arrow-right.svg';
 import { streamScanFollowUpChat } from '@/lib/aiStream';

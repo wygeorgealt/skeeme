@@ -26,7 +26,7 @@ function currentPeriod() {
     return periodForHour(new Date().getHours());
 }
 
-export function useHomeSkyPeriod() {
+export function useHomeSkyPeriod(): HomeSkyPeriod {
     const [period, setPeriod] = useState(currentPeriod);
 
     useEffect(() => {

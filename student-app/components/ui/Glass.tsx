@@ -1,6 +1,7 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable, type GlassStyle } from 'expo-glass-effect';
 import { AccessibilityInfo, Platform, StyleSheet, View, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 interface GlassProps {
   children?: ReactNode;
@@ -27,6 +28,7 @@ export function Glass({
   glassEffectStyle = 'regular',
   interactive = false,
 }: GlassProps) {
+  const isDark = useColorScheme() === 'dark';
   const [accessibility, setAccessibility] = useState<AccessibilityState>({
     reduceTransparency: false,
     reduceMotion: false,
@@ -102,7 +104,10 @@ export function Glass({
     <View
       style={[
         styles.fallback,
-        { backgroundColor: fallbackColor },
+        {
+          backgroundColor: fallbackColor,
+          borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.22)',
+        },
         accessibility.highTextContrast && styles.highContrast,
         fallbackStyle,
         style,

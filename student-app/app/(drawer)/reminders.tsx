@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { useMemo, useState, type ComponentType } from 'react';
 import {
     Pressable,
     ScrollView,
@@ -25,7 +25,10 @@ import {
     scheduleDailyLearningReminder,
 } from '@/lib/notifications';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import type { ReminderChoice } from '@/types';
 
 interface ReminderWindowOption {
@@ -97,6 +100,8 @@ function resolveInitialChoice(
 }
 
 export default function RemindersSettingsScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const user = useAuthStore((s) => s.user);
@@ -196,8 +201,8 @@ export default function RemindersSettingsScreen() {
     const isNoneSelected = selectedChoice === 'none';
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Top Header */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -208,7 +213,7 @@ export default function RemindersSettingsScreen() {
                     onPress={goBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color="#101B54" strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Reminders</Text>
             </View>
@@ -327,7 +332,7 @@ export default function RemindersSettingsScreen() {
                                                     {isSelected ? (
                                                         <Check
                                                             size={14}
-                                                            color={DASHBOARD_THEME.ink}
+                                                            color={T.accentInk}
                                                             strokeWidth={3}
                                                         />
                                                     ) : null}
@@ -416,7 +421,7 @@ export default function RemindersSettingsScreen() {
                                     {isNoneSelected ? (
                                         <Check
                                             size={14}
-                                            color={DASHBOARD_THEME.ink}
+                                            color={T.accentInk}
                                             strokeWidth={3}
                                         />
                                     ) : null}
@@ -439,214 +444,215 @@ export default function RemindersSettingsScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 16,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 23,
-        lineHeight: 28,
-        color: DASHBOARD_THEME.ink,
-        letterSpacing: -0.4,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 4,
-    },
-    heroCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        padding: 20,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 24,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    heroTopRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    heroIconWrap: {
-        width: 44,
-        height: 44,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    heroIconWrapPaused: {
-        backgroundColor: 'transparent',
-    },
-    heroCopyCol: {
-        flex: 1,
-    },
-    heroValueRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    heroValue: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 26,
-        lineHeight: 32,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    statusBadge: {
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: DASHBOARD_THEME.radii.chip,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-    },
-    statusBadgePaused: {
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-    },
-    statusBadgeText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        color: DASHBOARD_THEME.primary,
-    },
-    statusBadgeTextPaused: {
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    sectionHeader: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 8,
-        marginLeft: 4,
-    },
-    gridList: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 12,
-        marginBottom: 12,
-    },
-    gridCard: {
-        flexGrow: 1,
-        flexBasis: '46%',
-        minHeight: 136,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 16,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    gridCardInner: {
-        flex: 1,
-        justifyContent: 'space-between',
-    },
-    gridTopRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        marginBottom: 12,
-    },
-    gridBottomGroup: {
-        gap: 6,
-    },
-    gridTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    optionCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 16,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    cardSelected: {
-        borderColor: DASHBOARD_THEME.primary,
-        backgroundColor: DASHBOARD_THEME.card,
-    },
-    optionRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    optionIconWrap: {
-        width: 40,
-        height: 40,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    optionIconWrapSelected: {
-        backgroundColor: 'transparent',
-    },
-    optionTitle: {
-        flex: 1,
-        marginLeft: 12,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    timeChip: {
-        alignSelf: 'flex-start',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: DASHBOARD_THEME.radii.chip,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-    },
-    timeChipSelected: {
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-    },
-    timeChipText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        lineHeight: 15,
-        color: DASHBOARD_THEME.primary,
-        fontVariant: ['tabular-nums'],
-    },
-    timeChipTextSelected: {
-        color: '#92400E',
-    },
-    radioCircle: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.border,
-        backgroundColor: DASHBOARD_THEME.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    radioCircleSelected: {
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderColor: '#FFC21C',
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 16,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        headerTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 23,
+            lineHeight: 28,
+            color: T.ink,
+            letterSpacing: -0.4,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 4,
+        },
+        heroCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            padding: 20,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginBottom: 24,
+            ...T.cardShadow,
+        },
+        heroTopRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+        },
+        heroIconWrap: {
+            width: 44,
+            height: 44,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+        },
+        heroIconWrapPaused: {
+            backgroundColor: 'transparent',
+        },
+        heroCopyCol: {
+            flex: 1,
+        },
+        heroValueRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+        },
+        heroValue: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 26,
+            lineHeight: 32,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        statusBadge: {
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            borderRadius: T.radii.chip,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+        },
+        statusBadgePaused: {
+            backgroundColor: T.surfaceSubtle,
+        },
+        statusBadgeText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            color: T.primary,
+        },
+        statusBadgeTextPaused: {
+            color: T.textSecondary,
+        },
+        sectionHeader: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+            marginBottom: 8,
+            marginLeft: 4,
+        },
+        gridList: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 12,
+            marginBottom: 12,
+        },
+        gridCard: {
+            flexGrow: 1,
+            flexBasis: '46%',
+            minHeight: 136,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 16,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        gridCardInner: {
+            flex: 1,
+            justifyContent: 'space-between',
+        },
+        gridTopRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+        },
+        gridBottomGroup: {
+            gap: 6,
+        },
+        gridTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        optionCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 16,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        cardSelected: {
+            borderColor: T.primary,
+            backgroundColor: T.card,
+        },
+        optionRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+        },
+        optionIconWrap: {
+            width: 40,
+            height: 40,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        optionIconWrapSelected: {
+            backgroundColor: 'transparent',
+        },
+        optionTitle: {
+            flex: 1,
+            marginLeft: 12,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        timeChip: {
+            alignSelf: 'flex-start',
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: T.radii.chip,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+        },
+        timeChipSelected: {
+            backgroundColor: T.accentSubtle,
+        },
+        timeChipText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            lineHeight: 15,
+            color: T.primary,
+            fontVariant: ['tabular-nums'],
+        },
+        timeChipTextSelected: {
+            color: T.isDark ? T.accentInk : '#92400E',
+        },
+        radioCircle: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.border,
+            backgroundColor: T.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        radioCircleSelected: {
+            backgroundColor: T.accentSoft,
+            borderColor: T.isDark ? T.accentBorder : '#FFC21C',
+        },
+    });

@@ -1,4 +1,4 @@
-import { type ComponentType } from 'react';
+import { useMemo, type ComponentType } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import Animated from 'react-native-reanimated';
@@ -14,7 +14,7 @@ import { GuestCoachMark } from '@/components/onboarding/GuestCoachMark';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
-import { DASHBOARD_THEME } from './dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from './dashboardTokens';
 
 interface CreateBottomSheetProps {
     visible: boolean;
@@ -33,6 +33,8 @@ const CREATE_ACTIONS: Array<{
 ];
 
 export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const isGuest = useAuthStore((s) => s.isGuest);
@@ -105,7 +107,7 @@ export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) 
                 <Glass
                     glassEffectStyle="regular"
                     interactive
-                    fallbackColor="rgba(255,255,255,0.96)"
+                    fallbackColor={T.glassFallback}
                     style={[
                         styles.menuCard,
                         {
@@ -169,76 +171,77 @@ export function CreateBottomSheet({ visible, onClose }: CreateBottomSheetProps) 
     );
 }
 
-const styles = StyleSheet.create({
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(16,27,84,0.18)',
-    },
-    modalOverlayWalkthrough: {
-        backgroundColor: 'rgba(16,27,84,0.36)',
-    },
-    menuCard: {
-        position: 'absolute',
-        right: 20,
-        width: 236,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: DASHBOARD_THEME.radii.popover,
-        borderCurve: 'continuous',
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: 'rgba(255,255,255,0.72)',
-        overflow: 'hidden',
-    },
-    menuItem: {
-        width: '100%',
-    },
-    menuItemDimmed: {
-        opacity: 0.3,
-    },
-    menuItemPressed: {
-        backgroundColor: DASHBOARD_THEME.rowHighlight,
-    },
-    menuItemHighlighted: {
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 1.75,
-        borderColor: DASHBOARD_THEME.primary,
-    },
-    coachMarkWrap: {
-        position: 'absolute',
-        right: 20,
-        width: 236,
-        alignItems: 'center',
-        zIndex: 50,
-    },
-    menuItemContent: {
-        width: '100%',
-        minHeight: 56,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 8,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-    },
-    menuIcon: {
-        width: 36,
-        height: 36,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    itemTitle: {
-        flexShrink: 1,
-        marginLeft: 12,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'left',
-    },
-    separator: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: 'rgba(16,27,84,0.12)',
-        marginHorizontal: 8,
-        marginVertical: 4,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        modalOverlay: {
+            flex: 1,
+            backgroundColor: T.isDark ? 'rgba(0,0,0,0.58)' : 'rgba(16,27,84,0.18)',
+        },
+        modalOverlayWalkthrough: {
+            backgroundColor: T.isDark ? 'rgba(0,0,0,0.68)' : 'rgba(16,27,84,0.36)',
+        },
+        menuCard: {
+            position: 'absolute',
+            right: 20,
+            width: 236,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: T.radii.popover,
+            borderCurve: 'continuous',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: T.glassBorderScrolled,
+            overflow: 'hidden',
+        },
+        menuItem: {
+            width: '100%',
+        },
+        menuItemDimmed: {
+            opacity: 0.3,
+        },
+        menuItemPressed: {
+            backgroundColor: T.rowHighlight,
+        },
+        menuItemHighlighted: {
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1.75,
+            borderColor: T.primary,
+        },
+        coachMarkWrap: {
+            position: 'absolute',
+            right: 20,
+            width: 236,
+            alignItems: 'center',
+            zIndex: 50,
+        },
+        menuItemContent: {
+            width: '100%',
+            minHeight: 56,
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 8,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+        },
+        menuIcon: {
+            width: 36,
+            height: 36,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        itemTitle: {
+            flexShrink: 1,
+            marginLeft: 12,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            lineHeight: 19,
+            color: T.ink,
+            textAlign: 'left',
+        },
+        separator: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginHorizontal: 8,
+            marginVertical: 4,
+        },
+    });

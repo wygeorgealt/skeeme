@@ -7,7 +7,7 @@ import Animated from 'react-native-reanimated';
 import { ArrowUp, Plus } from 'lucide-react-native';
 import AppWindowIcon from '@/assets/icons/streamline-stickies-duo/App-Window--Streamline-Stickies.svg';
 import FaceIdIcon from '@/assets/icons/streamline-stickies-duo/Face-Id-1--Streamline-Stickies.svg';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { DASHBOARD_THEME, useDashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { CreateBottomSheet } from '@/components/dashboard/CreateBottomSheet';
 import { CreateButtonHint } from '@/components/dashboard/CreateButtonHint';
 import { GuestCoachMark } from '@/components/onboarding/GuestCoachMark';
@@ -28,6 +28,7 @@ const primaryTabs = [
 
 export default function MainTabsLayout() {
     const safeInsets = useSafeAreaInsets();
+    const theme = useDashboardTheme();
     const [createVisible, setCreateVisible] = useState(false);
     const [scrolledTabs, setScrolledTabs] = useState<Partial<Record<PrimaryTabRoute, boolean>>>({});
     const skyPeriod = useHomeSkyPeriod();
@@ -72,7 +73,7 @@ export default function MainTabsLayout() {
                     sceneStyle: { backgroundColor: 'transparent' },
                     tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0 },
                 }}
-                tabBar={({ state, descriptors, navigation, insets }) => {
+                tabBar={({ state, descriptors, emitter, navigateToTab, insets }) => {
                     if (hideTabBar) return null;
                     const activeRoute = state.routes[state.index]?.name;
                     const showBlur = primaryTabs.some(
@@ -82,7 +83,13 @@ export default function MainTabsLayout() {
                     return (
                         <View pointerEvents="box-none" style={styles.tabBar}>
                             {activeRoute === 'index' ? (
-                                <View pointerEvents="none" style={styles.navbarBackdrop} />
+                                <View
+                                    pointerEvents="none"
+                                    style={[
+                                        styles.navbarBackdrop,
+                                        { backgroundColor: theme.isDark ? '#000000' : theme.card },
+                                    ]}
+                                />
                             ) : null}
                             <View
                                 style={[
@@ -94,12 +101,23 @@ export default function MainTabsLayout() {
                                     },
                                 ]}
                             >
-                                <View style={styles.pillShadow}>
+                                <View style={styles.pillWrap}>
                                     <Glass
                                         glassEffectStyle="clear"
                                         interactive
-                                        fallbackColor={showBlur ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.12)'}
-                                        style={[styles.pill, showBlur && styles.pillScrolled]}
+                                        fallbackColor={
+                                            showBlur
+                                                ? theme.glassTabScrolledFallback
+                                                : theme.glassTabFallback
+                                        }
+                                        style={[
+                                            styles.pill,
+                                            {
+                                                borderColor: showBlur
+                                                    ? theme.glassBorderScrolled
+                                                    : theme.glassBorder,
+                                            },
+                                        ]}
                                     >
                                         <View style={styles.tabGroup}>
                                             {primaryTabs.map(({ name, title, icon }) => {
@@ -107,7 +125,7 @@ export default function MainTabsLayout() {
                                                 if (!route) return null;
 
                                                 const focused = state.routes[state.index]?.key === route.key;
-                                                const color = focused ? DASHBOARD_THEME.primary : DASHBOARD_THEME.textSecondary;
+                                                const color = focused ? theme.primary : theme.textSecondary;
                                                 const label = descriptors[route.key]?.options.title ?? title;
 
                                                 return (
@@ -118,14 +136,14 @@ export default function MainTabsLayout() {
                                                         accessibilityState={{ selected: focused }}
                                                         onPress={() => {
                                                             void haptics.selectionAsync();
-                                                            const event = navigation.emit({
+                                                            const event = emitter.emit({
                                                                 type: 'tabPress',
                                                                 target: route.key,
                                                                 canPreventDefault: true,
                                                             });
 
                                                             if (!focused && !event.defaultPrevented) {
-                                                                navigation.navigate(route.name, route.params);
+                                                                navigateToTab(route.key);
                                                             }
                                                         }}
                                                         style={styles.tabButton}
@@ -177,7 +195,13 @@ export default function MainTabsLayout() {
                                                 void advanceWalkthrough('tap_notes');
                                             }
                                         }}
-                                        style={styles.createButton}
+                                        style={[
+                                            styles.createButton,
+                                            {
+                                                backgroundColor: theme.primarySolid,
+                                                shadowColor: theme.isDark ? '#000000' : theme.primarySolid,
+                                            },
+                                        ]}
                                     >
                                         {({ pressed }) => (
                                             <Animated.View
@@ -209,8 +233,8 @@ export default function MainTabsLayout() {
                     name="index"
                     options={{ title: 'Home' }}
                 />
-                {/* Library remains reachable from Home shortcuts but is hidden from the navbar. */}
-                <Tabs.Screen name="library" options={{ href: null }} />
+                {/* Library, history, and chat remain reachable via navigation; custom tabBar only renders primaryTabs. */}
+                <Tabs.Screen name="library" />
                 <Tabs.Screen
                     name="create"
                     options={{ title: 'Create' }}
@@ -226,9 +250,9 @@ export default function MainTabsLayout() {
                     options={{ title: 'Profile' }}
                 />
 
-                {/* Legacy hidden tabs kept accessible via deep links */}
-                <Tabs.Screen name="history" options={{ href: null }} />
-                <Tabs.Screen name="chat" options={{ href: null }} />
+                {/* Secondary tabs kept navigable without appearing in the custom tab bar */}
+                <Tabs.Screen name="history" />
+                <Tabs.Screen name="chat" />
             </Tabs>
 
             {showPlusSpotlight ? (
@@ -323,16 +347,11 @@ const styles = StyleSheet.create({
         gap: 10,
         paddingTop: 6,
     },
-    pillShadow: {
+    pillWrap: {
         width: 216,
         height: 64,
         borderRadius: DASHBOARD_THEME.radii.sheet,
         borderCurve: 'continuous',
-        shadowColor: DASHBOARD_THEME.ink,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.12,
-        shadowRadius: 14,
-        elevation: 5,
     },
     pill: {
         flex: 1,

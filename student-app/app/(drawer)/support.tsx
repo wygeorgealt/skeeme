@@ -1,4 +1,4 @@
-import React, { useRef, useState, type ComponentType } from 'react';
+import React, { useMemo, useRef, useState, type ComponentType } from 'react';
 import {
     Alert,
     Image,
@@ -23,7 +23,10 @@ import MailIcon from '@/assets/icons/streamline-stickies-duo/Mail--Streamline-St
 import PictureIcon from '@/assets/icons/streamline-stickies-duo/Picture--Streamline-Stickies.svg';
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import { FloatingSaveCapsule } from '@/components/dashboard/FloatingSaveCapsule';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
 import { api } from '@/lib/api';
@@ -42,6 +45,8 @@ const SUPPORT_TOPICS: Array<{
 ];
 
 export default function SupportScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const inputRef = useRef<React.ComponentRef<typeof RNTextInput>>(null);
@@ -126,8 +131,8 @@ export default function SupportScreen() {
     };
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Top Header matching Settings & Notes */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -138,7 +143,7 @@ export default function SupportScreen() {
                     onPress={handleGoBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Support</Text>
             </View>
@@ -213,7 +218,7 @@ export default function SupportScreen() {
                             value={message}
                             onChangeText={setMessage}
                             placeholder="Tell us what happened or what we can improve..."
-                            placeholderTextColor={DASHBOARD_THEME.textMuted}
+                            placeholderTextColor={T.textMuted}
                             multiline
                             textAlignVertical="top"
                             style={styles.messageInput}
@@ -273,192 +278,193 @@ export default function SupportScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    flex1: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 16,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 23,
-        lineHeight: 28,
-        color: DASHBOARD_THEME.ink,
-        letterSpacing: -0.4,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 4,
-    },
-    sectionHeader: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 8,
-        marginLeft: 4,
-    },
-    topicRow: {
-        flexDirection: 'row',
-        gap: 10,
-        marginBottom: 22,
-    },
-    topicTile: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 12,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        gap: 10,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    topicTileSelected: {
-        borderColor: DASHBOARD_THEME.primary,
-    },
-    topicTopRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-    },
-    radioOuter: {
-        width: 18,
-        height: 18,
-        borderRadius: 9,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.border,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    radioOuterSelected: {
-        borderColor: '#FFC21C',
-        backgroundColor: '#FFE28A',
-    },
-    radioInner: {
-        width: 7,
-        height: 7,
-        borderRadius: 3.5,
-        backgroundColor: DASHBOARD_THEME.ink,
-    },
-    topicLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        lineHeight: 17,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    topicLabelSelected: {
-        color: DASHBOARD_THEME.ink,
-    },
-    messageCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        paddingHorizontal: 18,
-        paddingVertical: 16,
-        minHeight: 184,
-        marginBottom: 22,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    messageInput: {
-        flex: 1,
-        minHeight: 152,
-        fontFamily: 'Allo-Medium',
-        fontSize: 16,
-        lineHeight: 23,
-        color: DASHBOARD_THEME.ink,
-        paddingTop: 0,
-        paddingBottom: 0,
-        paddingHorizontal: 0,
-    },
-    attachCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    attachCardPressed: {
-        backgroundColor: DASHBOARD_THEME.rowHighlight,
-    },
-    attachRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 15,
-        gap: 12,
-    },
-    attachTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        color: DASHBOARD_THEME.ink,
-    },
-    optionalPill: {
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-    },
-    optionalPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    screenshotCard: {
-        position: 'relative',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    screenshotImage: {
-        width: '100%',
-        height: 210,
-    },
-    removeScreenshotBtn: {
-        position: 'absolute',
-        top: 12,
-        right: 12,
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        flex1: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 16,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        headerTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 23,
+            lineHeight: 28,
+            color: T.ink,
+            letterSpacing: -0.4,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 4,
+        },
+        sectionHeader: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+            marginBottom: 8,
+            marginLeft: 4,
+        },
+        topicRow: {
+            flexDirection: 'row',
+            gap: 10,
+            marginBottom: 22,
+        },
+        topicTile: {
+            flex: 1,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 12,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            gap: 10,
+            ...T.cardShadow,
+        },
+        topicTileSelected: {
+            borderColor: T.primary,
+        },
+        topicTopRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        radioOuter: {
+            width: 18,
+            height: 18,
+            borderRadius: 9,
+            borderWidth: 1.5,
+            borderColor: T.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        radioOuterSelected: {
+            borderColor: T.isDark ? T.accentBorder : '#FFC21C',
+            backgroundColor: T.accentSoft,
+        },
+        radioInner: {
+            width: 7,
+            height: 7,
+            borderRadius: 3.5,
+            backgroundColor: T.accentInk,
+        },
+        topicLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            lineHeight: 17,
+            color: T.textSecondary,
+        },
+        topicLabelSelected: {
+            color: T.ink,
+        },
+        messageCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            paddingHorizontal: 18,
+            paddingVertical: 16,
+            minHeight: 184,
+            marginBottom: 22,
+            ...T.cardShadow,
+        },
+        messageInput: {
+            flex: 1,
+            minHeight: 152,
+            fontFamily: 'Allo-Medium',
+            fontSize: 16,
+            lineHeight: 23,
+            color: T.ink,
+            paddingTop: 0,
+            paddingBottom: 0,
+            paddingHorizontal: 0,
+        },
+        attachCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        attachCardPressed: {
+            backgroundColor: T.rowHighlight,
+        },
+        attachRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 16,
+            paddingVertical: 15,
+            gap: 12,
+        },
+        attachTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            color: T.ink,
+        },
+        optionalPill: {
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        optionalPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            color: T.textSecondary,
+        },
+        screenshotCard: {
+            position: 'relative',
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            ...T.cardShadow,
+        },
+        screenshotImage: {
+            width: '100%',
+            height: 210,
+        },
+        removeScreenshotBtn: {
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+    });

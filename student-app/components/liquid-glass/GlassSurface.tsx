@@ -1,4 +1,5 @@
-import { StyleSheet, useColorScheme, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import type { GlassSurfaceProps } from './types';
 
 /** Native grouped surface. The legacy name keeps existing screens compatible. */

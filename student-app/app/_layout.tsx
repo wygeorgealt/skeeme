@@ -38,6 +38,7 @@ import * as Application from 'expo-application';
 import NetInfo from '@react-native-community/netinfo';
 import { api, apiStandard, resetServiceFailureNotification } from '@/lib/api';
 import { prefetchStudyGlow } from '@/lib/studyGlowRuntime';
+import { useQuickActionHandler } from '@/lib/quickActions';
 import * as Haptics from 'expo-haptics';
 
 
@@ -109,6 +110,8 @@ export default function RootLayout() {
     void hydrateWalkthrough();
     prefetchStudyGlow();
   }, [hydrate, hydrateWalkthrough]);
+
+  useQuickActionHandler(fontsLoaded && !isLoading, Boolean(user && onboardingComplete));
 
   // Initialize monetization SDK (Superwall when configured, otherwise RevenueCat),
   // then re-configure with the real user ID once authenticated (never identify guest IDs).
@@ -214,9 +217,9 @@ export default function RootLayout() {
     }
   }, [storeTheme, setTailwindScheme]);
 
-  // IMPORTANT: These must EXACTLY match Colors.light.background / Colors.dark.background
-  // in constants/theme.ts — any mismatch creates a visible color strip behind the status bar.
-  const rootBg = isDark ? '#0D0D0D' : '#FFFFFF';
+  // Match LIGHT_DASHBOARD_THEME.surface / DARK_DASHBOARD_THEME.surface so there is
+  // never a mismatched strip behind the status bar or during screen transitions.
+  const rootBg = isDark ? '#000000' : '#F7F9FC';
 
   // Force-update check (only once auth is hydrated)
   useEffect(() => {
@@ -395,7 +398,6 @@ export default function RootLayout() {
               {/* Global Modals */}
               <PlanLimitModalWrapper />
               <CooldownModalWrapper />
-              <GlobalErrorModalWrapper />
               <EnjoyReviewModalWrapper />
 
               <StatusBar style={isDark ? 'light' : 'dark'} />

@@ -24,15 +24,16 @@ import Animated, {
     type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Check, Lock } from 'lucide-react-native';
+import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
 import CloudDataTransferIcon from '@/assets/icons/streamline-stickies-duo/Cloud-Data-Transfer--Streamline-Stickies.svg';
 import TimeIcon from '@/assets/icons/streamline-stickies-duo/Time--Streamline-Stickies.svg';
 import PlantIcon from '@/assets/icons/streamline-stickies-duo/Plant-1--Streamline-Stickies.svg';
 import SunIcon from '@/assets/icons/streamline-stickies-duo/Sun--Streamline-Stickies.svg';
 import RocketIcon from '@/assets/icons/streamline-stickies-duo/Rocket-Launch-Chart--Streamline-Stickies.svg';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
 import { haptics } from '@/lib/haptics';
@@ -103,6 +104,8 @@ export function QuizSetupView({
     isLoading,
     onGenerate,
 }: QuizSetupViewProps) {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const reduceMotion = useReducedMotion();
 
@@ -117,6 +120,20 @@ export function QuizSetupView({
     useEffect(() => {
         countRef.current = numericCount;
     }, [numericCount]);
+
+    // After upgrading from a locked stop (15/20/30), auto-select the exact count tapped
+    useFocusEffect(
+        useCallback(() => {
+            if (maxCount <= 10) return;
+            const completed = useUpgradeFlowStore
+                .getState()
+                .consumeCompletedAction((a) => a.type === 'quiz_length');
+            if (completed && completed.type === 'quiz_length' && completed.count <= maxCount) {
+                countRef.current = completed.count;
+                setQuestionCount(String(completed.count));
+            }
+        }, [maxCount, setQuestionCount]),
+    );
 
     // Autofocus the quiz card front smoothly after screen entrance
     useEffect(() => {
@@ -149,6 +166,7 @@ export function QuizSetupView({
     const backCardFarStyle = useAnimatedStyle(() => {
         const spread = stackDepth.value;
         return {
+            flex: 1,
             transform: [
                 { translateY: 10 + spread * 4 },
                 { rotateZ: `${-3.2 - spread * 1.3}deg` },
@@ -160,6 +178,7 @@ export function QuizSetupView({
     const backCardMidStyle = useAnimatedStyle(() => {
         const spread = stackDepth.value;
         return {
+            flex: 1,
             transform: [
                 { translateY: 5 + spread * 2 },
                 { rotateZ: `${2.6 + spread * 1.1}deg` },
@@ -273,80 +292,85 @@ export function QuizSetupView({
 
                 {/* 2. Physical 3D Card Front — The Input IS the Quiz Card */}
                 <View style={styles.deckStage}>
-                    <Animated.View
-                        pointerEvents="none"
-                        style={[styles.stackBackCardFar, backCardFarStyle]}
-                    />
-                    <Animated.View
-                        pointerEvents="none"
-                        style={[styles.stackBackCardMid, backCardMidStyle]}
-                    />
+                    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                        <Animated.View style={backCardFarStyle}>
+                            <View style={styles.stackBackCardFar} />
+                        </Animated.View>
+                    </View>
+                    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                        <Animated.View style={backCardMidStyle}>
+                            <View style={styles.stackBackCardMid} />
+                        </Animated.View>
+                    </View>
 
-                    <Animated.View style={[styles.frontCard, frontCardStyle]}>
-                        {mode === 'topic' ? (
-                            <Pressable
-                                accessible={false}
-                                onPress={() => inputRef.current?.focus()}
-                                style={styles.cardFacePressable}
-                            >
-                                <TextInput
-                                    ref={inputRef}
-                                    value={topic}
-                                    onChangeText={setTopic}
-                                    multiline
-                                    blurOnSubmit
-                                    returnKeyType="done"
-                                    textAlign="center"
-                                    textAlignVertical="center"
-                                    selectionColor={DASHBOARD_THEME.primary}
-                                    style={[
-                                        styles.heroInput,
-                                        isLongTopic && styles.heroInputCompact,
-                                    ]}
-                                />
-                            </Pressable>
-                        ) : (
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Upload PDF or notes"
-                                onPress={onPickFile}
-                                disabled={isProcessingFile}
-                                style={styles.cardFacePressable}
-                            >
-                                {isProcessingFile || isExtracting ? (
-                                    <ActivityIndicator
-                                        size="small"
-                                        color={DASHBOARD_THEME.primary}
+                    <Animated.View style={frontCardStyle}>
+                        <View style={styles.frontCard}>
+                            {mode === 'topic' ? (
+                                <Pressable
+                                    accessible={false}
+                                    onPress={() => inputRef.current?.focus()}
+                                    style={styles.cardFacePressable}
+                                >
+                                    <TextInput
+                                        ref={inputRef}
+                                        value={topic}
+                                        onChangeText={setTopic}
+                                        multiline
+                                        blurOnSubmit
+                                        returnKeyType="done"
+                                        textAlign="center"
+                                        textAlignVertical="center"
+                                        placeholderTextColor={T.textMuted}
+                                        selectionColor={T.primary}
+                                        style={[
+                                            styles.heroInput,
+                                            isLongTopic && styles.heroInputCompact,
+                                        ]}
                                     />
-                                ) : (
-                                    <CloudDataTransferIcon width={42} height={42} />
-                                )}
-                                <Text numberOfLines={2} style={styles.uploadCardTitle}>
-                                    {isProcessingFile
-                                        ? 'Analyzing document...'
-                                        : isExtracting
-                                          ? 'Extracting document...'
-                                          : selectedFile
-                                            ? selectedFile.name
-                                            : 'Tap to drop slides or notes'}
-                                </Text>
-                                {selectedFile && !isProcessingFile && !isExtracting ? (
-                                    <TouchableOpacity
-                                        activeOpacity={0.75}
-                                        accessibilityRole="button"
-                                        accessibilityLabel="Remove selected file"
-                                        onPress={() => {
-                                            void haptics.selectionAsync();
-                                            onClearFile();
-                                            triggerDeckBounce();
-                                        }}
-                                        style={styles.removeFileBtn}
-                                    >
-                                        <Text style={styles.removeFileText}>Remove file</Text>
-                                    </TouchableOpacity>
-                                ) : null}
-                            </Pressable>
-                        )}
+                                </Pressable>
+                            ) : (
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Upload PDF or notes"
+                                    onPress={onPickFile}
+                                    disabled={isProcessingFile}
+                                    style={styles.cardFacePressable}
+                                >
+                                    {isProcessingFile || isExtracting ? (
+                                        <ActivityIndicator
+                                            size="small"
+                                            color={T.primary}
+                                        />
+                                    ) : (
+                                        <CloudDataTransferIcon width={42} height={42} />
+                                    )}
+                                    <Text numberOfLines={2} style={styles.uploadCardTitle}>
+                                        {isProcessingFile
+                                            ? 'Analyzing document...'
+                                            : isExtracting
+                                              ? 'Extracting document...'
+                                              : selectedFile
+                                                ? selectedFile.name
+                                                : 'Tap to drop slides or notes'}
+                                    </Text>
+                                    {selectedFile && !isProcessingFile && !isExtracting ? (
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Remove selected file"
+                                            onPress={() => {
+                                                void haptics.selectionAsync();
+                                                onClearFile();
+                                                triggerDeckBounce();
+                                            }}
+                                            style={styles.removeFileBtn}
+                                        >
+                                            <Text style={styles.removeFileText}>Remove file</Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </Pressable>
+                            )}
+                        </View>
                     </Animated.View>
                 </View>
 
@@ -357,10 +381,23 @@ export function QuizSetupView({
                         selectedCount={numericCount}
                         maxCount={maxCount}
                         onSelect={handleSelectCount}
-                        onLockedPress={() => {
+                        onLockedPress={(lockedValue) => {
                             void haptics.selectionAsync();
-                            router.push('/paywall' as any);
+                            useUpgradeFlowStore.getState().setPendingAction({
+                                type: 'quiz_length',
+                                count: lockedValue,
+                            });
+                            router.push({
+                                pathname: '/paywall' as any,
+                                params: {
+                                    placement: 'feature_gate_trigger',
+                                    feature: 'quiz_length',
+                                    count: String(lockedValue),
+                                },
+                            });
                         }}
+                        T={T}
+                        styles={styles}
                     />
                 </View>
 
@@ -404,7 +441,7 @@ export function QuizSetupView({
                                                 {isActive ? (
                                                     <Check
                                                         size={12}
-                                                        color={DASHBOARD_THEME.ink}
+                                                        color={T.accentInk}
                                                         strokeWidth={3}
                                                     />
                                                 ) : null}
@@ -432,11 +469,11 @@ export function QuizSetupView({
                                 setTimerEnabled(next);
                             }}
                             trackColor={{
-                                false: '#DCE4F0',
-                                true: DASHBOARD_THEME.primary,
+                                false: T.border,
+                                true: T.primarySolid,
                             }}
                             thumbColor="#FFFFFF"
-                            ios_backgroundColor="#DCE4F0"
+                            ios_backgroundColor={T.border}
                         />
                     </View>
 
@@ -523,7 +560,9 @@ interface QuizCountCarouselProps {
     selectedCount: number;
     maxCount: number;
     onSelect: (count: number) => void;
-    onLockedPress: () => void;
+    onLockedPress: (lockedValue: number) => void;
+    T: DashboardTheme;
+    styles: ReturnType<typeof createStyles>;
 }
 
 function QuizCountCarousel({
@@ -532,6 +571,8 @@ function QuizCountCarousel({
     maxCount,
     onSelect,
     onLockedPress,
+    T,
+    styles,
 }: QuizCountCarouselProps) {
     const reduceMotion = useReducedMotion();
     const selectedIndex = Math.max(0, stops.indexOf(selectedCount));
@@ -567,11 +608,20 @@ function QuizCountCarousel({
                 animated: !reduceMotion,
             });
             onSelect(stops[fallbackIndex]);
-            onLockedPress();
+            onLockedPress(landedValue);
             return;
         }
         onSelect(landedValue);
     };
+
+    useEffect(() => {
+        if (!didInitRef.current) return;
+        scrollRef.current?.scrollTo({
+            x: selectedIndex * WHEEL_ITEM_WIDTH,
+            y: 0,
+            animated: !reduceMotion,
+        });
+    }, [selectedIndex, reduceMotion]);
 
     const handleLayout = () => {
         if (didInitRef.current) return;
@@ -615,9 +665,11 @@ function QuizCountCarousel({
                             locked={locked}
                             scrollX={scrollX}
                             reduceMotion={reduceMotion}
+                            T={T}
+                            styles={styles}
                             onPress={() => {
                                 if (locked) {
-                                    onLockedPress();
+                                    onLockedPress(value);
                                     return;
                                 }
                                 onSelect(value);
@@ -642,6 +694,8 @@ interface QuizCountWheelItemProps {
     locked: boolean;
     scrollX: SharedValue<number>;
     reduceMotion: boolean;
+    T: DashboardTheme;
+    styles: ReturnType<typeof createStyles>;
     onPress: () => void;
 }
 
@@ -652,6 +706,8 @@ function QuizCountWheelItem({
     locked,
     scrollX,
     reduceMotion,
+    T,
+    styles,
     onPress,
 }: QuizCountWheelItemProps) {
     const itemAnimatedStyle = useAnimatedStyle(() => {
@@ -690,415 +746,410 @@ function QuizCountWheelItem({
             onPress={onPress}
             style={styles.wheelItem}
         >
-            <Animated.View style={[styles.wheelItemInner, itemAnimatedStyle]}>
-                <View style={styles.wheelNumberWrap}>
-                    <Text
-                        style={[
-                            styles.wheelNumber,
-                            locked && styles.wheelNumberLocked,
-                        ]}
-                    >
-                        {value}
-                    </Text>
-                    {locked ? (
-                        <View style={styles.wheelLockBadge}>
-                            <Lock
-                                size={11}
-                                color={DASHBOARD_THEME.ink}
-                                strokeWidth={2.7}
-                            />
-                        </View>
-                    ) : null}
-                </View>
-                <View style={styles.wheelUnitWrap}>
-                    <Text
-                        style={[
-                            styles.wheelUnit,
-                            selected && styles.wheelUnitSelected,
-                        ]}
-                    >
-                        questions
-                    </Text>
+            <Animated.View style={itemAnimatedStyle}>
+                <View style={styles.wheelItemInner}>
+                    <View style={styles.wheelNumberWrap}>
+                        <Text
+                            style={[
+                                styles.wheelNumber,
+                                locked && styles.wheelNumberLocked,
+                            ]}
+                        >
+                            {value}
+                        </Text>
+                        {locked ? (
+                            <View style={styles.wheelLockBadge}>
+                                <Lock
+                                    size={11}
+                                    color={T.accentInk}
+                                    strokeWidth={2.7}
+                                />
+                            </View>
+                        ) : null}
+                    </View>
+                    <View style={styles.wheelUnitWrap}>
+                        <Text
+                            style={[
+                                styles.wheelUnit,
+                                selected && styles.wheelUnitSelected,
+                            ]}
+                        >
+                            questions
+                        </Text>
+                    </View>
                 </View>
             </Animated.View>
         </Pressable>
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 8,
-        gap: 18,
-    },
-    segmentedTrack: {
-        flexDirection: 'row',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-        padding: 4,
-        gap: 4,
-    },
-    segmentedTab: {
-        flex: 1,
-        minHeight: 40,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 7,
-    },
-    segmentedTabActive: {
-        backgroundColor: DASHBOARD_THEME.card,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    segmentedTabLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    segmentedTabLabelActive: {
-        color: DASHBOARD_THEME.primary,
-    },
-    deckStage: {
-        position: 'relative',
-        marginBottom: 8,
-    },
-    stackBackCardFar: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSubtle,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.accentSoft,
-    },
-    stackBackCardMid: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.border,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    frontCard: {
-        minHeight: 210,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadowHover,
-    },
-    cardFacePressable: {
-        flex: 1,
-        minHeight: 210,
-        paddingHorizontal: 24,
-        paddingVertical: 26,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 12,
-    },
-    heroInput: {
-        width: '100%',
-        fontFamily: 'Allo-Black',
-        fontSize: 28,
-        lineHeight: 34,
-        letterSpacing: -0.6,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        padding: 0,
-    },
-    heroInputCompact: {
-        fontSize: 22,
-        lineHeight: 28,
-        letterSpacing: -0.4,
-    },
-    uploadCardTitle: {
-        fontFamily: 'Allo-Black',
-        fontSize: 20,
-        lineHeight: 26,
-        letterSpacing: -0.3,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-    },
-    removeFileBtn: {
-        marginTop: 4,
-        paddingHorizontal: 14,
-        paddingVertical: 6,
-    },
-    removeFileText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13,
-        color: DASHBOARD_THEME.destructive,
-    },
-    wheelCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        paddingVertical: 16,
-        paddingHorizontal: 14,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    wheelOuter: {
-        width: WHEEL_CONTAINER_WIDTH,
-        height: 78,
-        alignItems: 'center',
-        justifyContent: 'center',
-        position: 'relative',
-    },
-    wheelCenterHighlight: {
-        position: 'absolute',
-        width: WHEEL_ITEM_WIDTH + 6,
-        height: 72,
-        borderRadius: 18,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.primary,
-    },
-    wheelScroll: {
-        width: WHEEL_CONTAINER_WIDTH,
-        height: 78,
-        flexGrow: 0,
-    },
-    wheelScrollContent: {
-        paddingHorizontal: WHEEL_SIDE_PADDING,
-        alignItems: 'center',
-    },
-    wheelItem: {
-        width: WHEEL_ITEM_WIDTH,
-        height: 78,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    wheelItemInner: {
-        width: WHEEL_ITEM_WIDTH,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    wheelNumberWrap: {
-        width: WHEEL_ITEM_WIDTH,
-        alignItems: 'center',
-        justifyContent: 'center',
-        position: 'relative',
-    },
-    wheelNumber: {
-        textAlign: 'center',
-        fontFamily: 'Allo-Black',
-        fontSize: 32,
-        lineHeight: 36,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    wheelNumberLocked: {
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    wheelLockBadge: {
-        position: 'absolute',
-        top: -4,
-        right: 6,
-        width: 20,
-        height: 20,
-        borderRadius: 10,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderWidth: 1,
-        borderColor: '#FFC21C',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    wheelUnitWrap: {
-        width: WHEEL_ITEM_WIDTH,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 2,
-    },
-    wheelUnit: {
-        textAlign: 'center',
-        fontFamily: 'Allo-Bold',
-        fontSize: 10.5,
-        lineHeight: 14,
-        color: DASHBOARD_THEME.textMuted,
-    },
-    wheelUnitSelected: {
-        color: DASHBOARD_THEME.primary,
-    },
-    difficultyRow: {
-        flexDirection: 'row',
-        gap: 10,
-    },
-    difficultyPressable: {
-        flex: 1,
-    },
-    difficultyTile: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        padding: 14,
-        minHeight: 92,
-        justifyContent: 'space-between',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    difficultyTileSelected: {
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.primary,
-    },
-    difficultyTopRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        marginBottom: 10,
-    },
-    radioCircle: {
-        width: 22,
-        height: 22,
-        borderRadius: 11,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.border,
-        backgroundColor: DASHBOARD_THEME.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    radioCircleSelected: {
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderColor: '#FFC21C',
-    },
-    difficultyLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.ink,
-    },
-    timerCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        paddingHorizontal: 18,
-        paddingVertical: 14,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    timerHeaderRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 12,
-    },
-    timerTitleGroup: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    timerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    timerPresetsRow: {
-        flexDirection: 'row',
-        gap: 8,
-        marginTop: 14,
-        paddingTop: 14,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: DASHBOARD_THEME.borderLight,
-    },
-    timerPill: {
-        flex: 1,
-        minHeight: 38,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-    },
-    timerPillSelected: {
-        backgroundColor: DASHBOARD_THEME.primary,
-        borderColor: DASHBOARD_THEME.primary,
-    },
-    timerPillText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    timerPillTextSelected: {
-        color: '#FFFFFF',
-    },
-    floatingPositioner: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 40,
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        elevation: 6,
-    },
-    capsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 26,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    checkBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        scroll: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 8,
+            gap: 18,
+        },
+        segmentedTrack: {
+            flexDirection: 'row',
+            backgroundColor: T.surfaceSubtle,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+            padding: 4,
+            gap: 4,
+        },
+        segmentedTab: {
+            flex: 1,
+            minHeight: 40,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 7,
+        },
+        segmentedTabActive: {
+            backgroundColor: T.card,
+            ...T.cardShadow,
+        },
+        segmentedTabLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.textSecondary,
+        },
+        segmentedTabLabelActive: {
+            color: T.primary,
+        },
+        deckStage: {
+            position: 'relative',
+            marginBottom: 8,
+        },
+        stackBackCardFar: {
+            flex: 1,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSubtle,
+            borderWidth: 1.5,
+            borderColor: T.accentBorder,
+        },
+        stackBackCardMid: {
+            flex: 1,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            backgroundColor: T.cardElevated,
+            borderWidth: 1,
+            borderColor: T.border,
+            ...T.cardShadow,
+        },
+        frontCard: {
+            minHeight: 210,
+            backgroundColor: T.card,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadowHover,
+        },
+        cardFacePressable: {
+            flex: 1,
+            minHeight: 210,
+            paddingHorizontal: 24,
+            paddingVertical: 26,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 12,
+        },
+        heroInput: {
+            width: '100%',
+            fontFamily: 'Allo-Black',
+            fontSize: 28,
+            lineHeight: 34,
+            letterSpacing: -0.6,
+            color: T.ink,
+            textAlign: 'center',
+            padding: 0,
+        },
+        heroInputCompact: {
+            fontSize: 22,
+            lineHeight: 28,
+            letterSpacing: -0.4,
+        },
+        uploadCardTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 20,
+            lineHeight: 26,
+            letterSpacing: -0.3,
+            color: T.ink,
+            textAlign: 'center',
+        },
+        removeFileBtn: {
+            marginTop: 4,
+            paddingHorizontal: 14,
+            paddingVertical: 6,
+        },
+        removeFileText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
+            color: T.destructive,
+        },
+        wheelCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            paddingVertical: 16,
+            paddingHorizontal: 14,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            ...T.cardShadow,
+        },
+        wheelOuter: {
+            width: WHEEL_CONTAINER_WIDTH,
+            height: 78,
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+        },
+        wheelCenterHighlight: {
+            position: 'absolute',
+            width: WHEEL_ITEM_WIDTH + 6,
+            height: 72,
+            borderRadius: 18,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1.5,
+            borderColor: T.primary,
+        },
+        wheelScroll: {
+            width: WHEEL_CONTAINER_WIDTH,
+            height: 78,
+            flexGrow: 0,
+        },
+        wheelScrollContent: {
+            paddingHorizontal: WHEEL_SIDE_PADDING,
+            alignItems: 'center',
+        },
+        wheelItem: {
+            width: WHEEL_ITEM_WIDTH,
+            height: 78,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        wheelItemInner: {
+            width: WHEEL_ITEM_WIDTH,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        wheelNumberWrap: {
+            width: WHEEL_ITEM_WIDTH,
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+        },
+        wheelNumber: {
+            textAlign: 'center',
+            fontFamily: 'Allo-Black',
+            fontSize: 32,
+            lineHeight: 36,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        wheelNumberLocked: {
+            color: T.textSecondary,
+        },
+        wheelLockBadge: {
+            position: 'absolute',
+            top: -4,
+            right: 6,
+            width: 20,
+            height: 20,
+            borderRadius: 10,
+            borderCurve: 'continuous',
+            backgroundColor: T.accentSoft,
+            borderWidth: 1,
+            borderColor: T.accentBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        wheelUnitWrap: {
+            width: WHEEL_ITEM_WIDTH,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: 2,
+        },
+        wheelUnit: {
+            textAlign: 'center',
+            fontFamily: 'Allo-Bold',
+            fontSize: 10.5,
+            lineHeight: 14,
+            color: T.textMuted,
+        },
+        wheelUnitSelected: {
+            color: T.primary,
+        },
+        difficultyRow: {
+            flexDirection: 'row',
+            gap: 10,
+        },
+        difficultyPressable: {
+            flex: 1,
+        },
+        difficultyTile: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            padding: 14,
+            minHeight: 92,
+            justifyContent: 'space-between',
+            ...T.cardShadow,
+        },
+        difficultyTileSelected: {
+            borderWidth: 1.5,
+            borderColor: T.primary,
+        },
+        difficultyTopRow: {
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            marginBottom: 10,
+        },
+        radioCircle: {
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.border,
+            backgroundColor: T.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        radioCircleSelected: {
+            backgroundColor: T.accentSoft,
+            borderColor: T.accentBorder,
+        },
+        difficultyLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            lineHeight: 19,
+            color: T.ink,
+        },
+        timerCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            paddingHorizontal: 18,
+            paddingVertical: 14,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        timerHeaderRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+        },
+        timerTitleGroup: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+        },
+        timerTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        timerPresetsRow: {
+            flexDirection: 'row',
+            gap: 8,
+            marginTop: 14,
+            paddingTop: 14,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: T.borderLight,
+        },
+        timerPill: {
+            flex: 1,
+            minHeight: 38,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        timerPillSelected: {
+            backgroundColor: T.primarySolid,
+            borderColor: T.primarySolid,
+        },
+        timerPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        timerPillTextSelected: {
+            color: '#FFFFFF',
+        },
+        floatingPositioner: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 40,
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.18,
+            shadowRadius: 12,
+            elevation: 6,
+        },
+        capsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 26,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        checkBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.goldCtaText,
+            fontVariant: ['tabular-nums'],
+        },
+    });

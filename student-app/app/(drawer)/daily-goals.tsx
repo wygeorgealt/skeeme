@@ -1,4 +1,4 @@
-import { type ComponentRef, useCallback, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
 import {
     type NativeScrollEvent,
     type NativeSyntheticEvent,
@@ -28,7 +28,10 @@ import { Text } from '@/components/ui/Text';
 import { useAuthStore } from '@/store/authStore';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import type { DailyGoal } from '@/types';
 
 const ITEM_HEIGHT = 56;
@@ -37,6 +40,8 @@ const WHEEL_HEIGHT = ITEM_HEIGHT * VISIBLE_ITEM_COUNT;
 const WHEEL_PADDING = (WHEEL_HEIGHT - ITEM_HEIGHT) / 2;
 
 export default function DailyGoalsScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const user = useAuthStore((s) => s.user);
@@ -125,8 +130,8 @@ export default function DailyGoalsScreen() {
     };
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Top Header */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -137,7 +142,7 @@ export default function DailyGoalsScreen() {
                     onPress={goBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color="#101B54" strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Daily goals</Text>
             </View>
@@ -161,6 +166,7 @@ export default function DailyGoalsScreen() {
                     <DailyGoalCarousel
                         selectedGoal={selectedGoal}
                         onSelect={handleSelect}
+                        styles={styles}
                     />
                 </View>
             </View>
@@ -177,12 +183,19 @@ export default function DailyGoalsScreen() {
     );
 }
 
+type DailyGoalsStyles = ReturnType<typeof createStyles>;
+
 interface DailyGoalCarouselProps {
     selectedGoal: DailyGoal;
     onSelect: (id: DailyGoal) => void;
+    styles: DailyGoalsStyles;
 }
 
-function DailyGoalCarousel({ selectedGoal, onSelect }: DailyGoalCarouselProps) {
+function DailyGoalCarousel({
+    selectedGoal,
+    onSelect,
+    styles,
+}: DailyGoalCarouselProps) {
     const reduceMotion = useReducedMotion();
     const selectedIndex = Math.max(
         0,
@@ -247,6 +260,7 @@ function DailyGoalCarousel({ selectedGoal, onSelect }: DailyGoalCarouselProps) {
                     selected={selectedGoal === option.id}
                     scrollY={scrollY}
                     reduceMotion={reduceMotion}
+                    styles={styles}
                     onPress={() => {
                         onSelect(option.id);
                         scrollRef.current?.scrollTo({
@@ -267,6 +281,7 @@ interface DailyGoalCarouselItemProps {
     selected: boolean;
     scrollY: SharedValue<number>;
     reduceMotion: boolean;
+    styles: DailyGoalsStyles;
     onPress: () => void;
 }
 
@@ -276,6 +291,7 @@ function DailyGoalCarouselItem({
     selected,
     scrollY,
     reduceMotion,
+    styles,
     onPress,
 }: DailyGoalCarouselItemProps) {
     const rowStyle = useAnimatedStyle(() => {
@@ -327,102 +343,103 @@ function DailyGoalCarouselItem({
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 16,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 23,
-        lineHeight: 28,
-        color: DASHBOARD_THEME.ink,
-        letterSpacing: -0.4,
-    },
-    body: {
-        flex: 1,
-        paddingHorizontal: 20,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    cardTopBadge: {
-        alignItems: 'center',
-        gap: 8,
-        marginBottom: 16,
-    },
-    iconCircle: {
-        width: 44,
-        height: 44,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    promptText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 18,
-        lineHeight: 23,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-    },
-    wheelSection: {
-        width: '100%',
-        height: WHEEL_HEIGHT,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    carousel: {
-        height: WHEEL_HEIGHT,
-        width: '100%',
-        flexGrow: 0,
-        flexShrink: 0,
-    },
-    carouselContent: {
-        alignItems: 'stretch',
-        paddingVertical: WHEEL_PADDING,
-    },
-    carouselItem: {
-        height: ITEM_HEIGHT,
-        width: '100%',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    carouselRow: {
-        height: ITEM_HEIGHT,
-        width: '100%',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    carouselNumber: {
-        minWidth: 68,
-        textAlign: 'center',
-        fontFamily: 'Allo-Black',
-        fontSize: 44,
-        lineHeight: 52,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    carouselUnit: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 19,
-        lineHeight: 24,
-        color: DASHBOARD_THEME.primary,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 16,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        headerTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 23,
+            lineHeight: 28,
+            color: T.ink,
+            letterSpacing: -0.4,
+        },
+        body: {
+            flex: 1,
+            paddingHorizontal: 20,
+            justifyContent: 'center',
+            alignItems: 'center',
+        },
+        cardTopBadge: {
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 16,
+        },
+        iconCircle: {
+            width: 44,
+            height: 44,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        promptText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 18,
+            lineHeight: 23,
+            color: T.ink,
+            textAlign: 'center',
+        },
+        wheelSection: {
+            width: '100%',
+            height: WHEEL_HEIGHT,
+            justifyContent: 'center',
+            alignItems: 'center',
+        },
+        carousel: {
+            height: WHEEL_HEIGHT,
+            width: '100%',
+            flexGrow: 0,
+            flexShrink: 0,
+        },
+        carouselContent: {
+            alignItems: 'stretch',
+            paddingVertical: WHEEL_PADDING,
+        },
+        carouselItem: {
+            height: ITEM_HEIGHT,
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        carouselRow: {
+            height: ITEM_HEIGHT,
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        carouselNumber: {
+            minWidth: 68,
+            textAlign: 'center',
+            fontFamily: 'Allo-Black',
+            fontSize: 44,
+            lineHeight: 52,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        carouselUnit: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 19,
+            lineHeight: 24,
+            color: T.primary,
+        },
+    });

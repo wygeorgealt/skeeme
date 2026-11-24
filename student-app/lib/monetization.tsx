@@ -155,6 +155,7 @@ type PaywallCallback = () => void | Promise<void>;
 
 type SuperwallTriggerProps = {
     placement: string;
+    params?: Record<string, any>;
     onPurchaseCompleted?: PaywallCallback;
     onRestoreCompleted?: PaywallCallback;
     onDismiss?: PaywallCallback;
@@ -168,6 +169,7 @@ type PaywallProps = SuperwallTriggerProps & {
 
 export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
     placement,
+    params,
     onPurchaseCompleted,
     onRestoreCompleted,
     onDismiss,
@@ -243,13 +245,16 @@ export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
                 }
             }
 
-            await registerPlacement({ placement });
+            await registerPlacement({
+                placement,
+                ...(params && Object.keys(params).length > 0 ? { params } : {}),
+            });
         };
 
         void presentPlacement().catch((error) => {
             console.warn(`[Superwall] Could not register placement "${placement}"`, error);
         });
-    }, [isConfigured, registerPlacement, placement]);
+    }, [isConfigured, registerPlacement, placement, params]);
 
     return (
         <View style={{ flex: 1 }} />
@@ -259,6 +264,7 @@ export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
 export const Paywall: React.FC<PaywallProps> = ({
   style,
   placement = "campaign_trigger",
+  params,
   onPurchaseCompleted,
   onRestoreCompleted,
   onDismiss,
@@ -270,6 +276,7 @@ export const Paywall: React.FC<PaywallProps> = ({
     return (
         <SuperwallTrigger 
            placement={placement}
+           params={params}
            onPurchaseCompleted={onPurchaseCompleted} 
            onRestoreCompleted={onRestoreCompleted}
            onDismiss={onDismiss} 

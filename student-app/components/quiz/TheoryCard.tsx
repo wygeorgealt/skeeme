@@ -1,6 +1,7 @@
 import { Text } from '@/components/ui/Text';
 import React, { useState } from 'react';
-import { View, TouchableOpacity, ActivityIndicator, Alert, StyleSheet, useColorScheme } from 'react-native';
+import { View, TouchableOpacity, ActivityIndicator, Alert, StyleSheet } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/lib/api';
 import { Question, TheoryResult } from './QuizTypes';
 import { MathText } from '../ui/MathText';

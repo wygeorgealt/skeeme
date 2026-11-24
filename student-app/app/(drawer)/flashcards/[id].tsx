@@ -30,10 +30,17 @@ import { ArrowLeft, ArrowRight, Check } from 'lucide-react-native';
 import RecycleIcon from '@/assets/icons/streamline-stickies-duo/Recycle--Streamline-Stickies.svg';
 import { Text } from '@/components/ui/Text';
 import { formatMathPlainText } from '@/components/ui/MathText';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { SkeemyGenerationState } from '@/components/ui/SkeemyGenerationState';
-import { api } from '@/lib/api';
+import {
+    OFFLINE_ERROR_MESSAGE,
+    api,
+    checkIsOffline,
+    isCurrentlyOffline,
+    isNetworkUnavailableError,
+} from '@/lib/api';
+import { createDeckFromTopic } from '@/lib/flashcardsService';
 import { streamFlashcardGenerate } from '@/lib/aiStream';
 import { haptics } from '@/lib/haptics';
 import { markGenerationSuccess } from '@/lib/storeReview';
@@ -97,6 +104,8 @@ export default function FlashcardDeckDetailScreen() {
             extraction_id?: string;
         }>();
 
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const { height: windowHeight } = useWindowDimensions();
     const reduceMotion = useReducedMotion();
@@ -107,10 +116,17 @@ export default function FlashcardDeckDetailScreen() {
 
     const [cachedDeck, setCachedDeck] = useState<any>(null);
     const [streamingCards, setStreamingCards] = useState<Card[]>([]);
-    const [isGenerating, setIsGenerating] = useState(autoStart === 'true');
-    const [minLoaderDone, setMinLoaderDone] = useState(autoStart !== 'true');
-    const [genStage, setGenStage] = useState('Lighting up your flashcards...');
-    const [generationError, setGenerationError] = useState<string | null>(null);
+    const [isGenerating, setIsGenerating] = useState(
+        autoStart === 'true' && !isCurrentlyOffline() && id !== 'offline',
+    );
+    const [minLoaderDone, setMinLoaderDone] = useState(
+        autoStart !== 'true' || isCurrentlyOffline() || id === 'offline',
+    );
+    const [generationError, setGenerationError] = useState<string | null>(
+        autoStart === 'true' && (isCurrentlyOffline() || id === 'offline')
+            ? OFFLINE_ERROR_MESSAGE
+            : null,
+    );
 
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isRevealed, setIsRevealed] = useState(false);
@@ -122,6 +138,7 @@ export default function FlashcardDeckDetailScreen() {
     const [retakePressed, setRetakePressed] = useState(false);
 
     const esRef = useRef<{ close: () => void } | null>(null);
+    const activeDeckIdRef = useRef<string>(String(id || ''));
     const noteContentRef = useRef<string | null>(null);
     const minLoaderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -133,6 +150,7 @@ export default function FlashcardDeckDetailScreen() {
 
     const { data: remoteDeck, isLoading, error, refetch } = useQuery({
         queryKey: ['deck', id],
+        enabled: Boolean(id) && id !== 'offline',
         queryFn: async () => {
             const res = await api.get(`flashcards/decks/${id}`);
             const raw = res.data?.data || res.data?.deck || res.data;
@@ -179,8 +197,9 @@ export default function FlashcardDeckDetailScreen() {
 
     const saveGeneratedFlashcards = useCallback(
         async (generatedCards: Card[]) => {
-            if (!id || generatedCards.length === 0) return;
-            await api.post(`flashcards/decks/${id}/cards`, { cards: generatedCards });
+            const targetId = activeDeckIdRef.current || String(id || '');
+            if (!targetId || targetId === 'offline' || generatedCards.length === 0) return;
+            await api.post(`flashcards/decks/${targetId}/cards`, { cards: generatedCards });
         },
         [id],
     );
@@ -216,10 +235,61 @@ export default function FlashcardDeckDetailScreen() {
         [id, queryClient, refetch, saveGeneratedFlashcards],
     );
 
-    const startLiveGeneration = useCallback(() => {
+    const startLiveGeneration = useCallback(async () => {
+        // Check offline BEFORE showing the thumbs-up loading mascot so offline users
+        // immediately see the red sad mascot with a clear network error message.
+        if (await checkIsOffline()) {
+            setIsGenerating(false);
+            setMinLoaderDone(true);
+            setGenerationError(OFFLINE_ERROR_MESSAGE);
+            void haptics.notificationAsync(
+                ExpoHaptics.NotificationFeedbackType.Error,
+                true,
+            );
+            return;
+        }
+
+        const resolvedTopic =
+            (topic as string) ||
+            decodedTitle ||
+            (extraction_id ? 'Document Flashcards' : 'General Study');
+        const resolvedCount = parseInt(card_count as string, 10) || 5;
+
+        const pendingNoteContent =
+            useGuestWalkthroughStore.getState().consumeFlashcardNoteContent(String(id)) ??
+            noteContentRef.current;
+        if (pendingNoteContent) {
+            noteContentRef.current = pendingNoteContent;
+        }
+
+        let targetDeckId = activeDeckIdRef.current || String(id || '');
+        if (!targetDeckId || targetDeckId === 'offline') {
+            try {
+                const created = await createDeckFromTopic(resolvedTopic, resolvedCount);
+                if (!created?.id) {
+                    setIsGenerating(false);
+                    setMinLoaderDone(true);
+                    setGenerationError(
+                        'Could not create a flashcard deck right now. Please try again.',
+                    );
+                    return;
+                }
+                targetDeckId = String(created.id);
+                activeDeckIdRef.current = targetDeckId;
+            } catch (err) {
+                setIsGenerating(false);
+                setMinLoaderDone(true);
+                setGenerationError(
+                    isNetworkUnavailableError(err)
+                        ? OFFLINE_ERROR_MESSAGE
+                        : 'Could not start flashcard generation. Please try again.',
+                );
+                return;
+            }
+        }
+
         setGenerationError(null);
         setIsGenerating(true);
-        setGenStage('Lighting up your flashcards...');
         if (minLoaderTimerRef.current) {
             clearTimeout(minLoaderTimerRef.current);
             minLoaderTimerRef.current = null;
@@ -235,29 +305,16 @@ export default function FlashcardDeckDetailScreen() {
         }
         let accumulatedJson = '';
 
-        const pendingNoteContent =
-            useGuestWalkthroughStore.getState().consumeFlashcardNoteContent(String(id)) ??
-            noteContentRef.current;
-        if (pendingNoteContent) {
-            noteContentRef.current = pendingNoteContent;
-        }
-
         const cleanup = streamFlashcardGenerate(
             {
-                deck_id: String(id),
-                topic:
-                    (topic as string) ||
-                    decodedTitle ||
-                    (extraction_id ? 'Document Flashcards' : 'General Study'),
-                card_count: parseInt(card_count as string, 10) || 5,
+                deck_id: targetDeckId,
+                topic: resolvedTopic,
+                card_count: resolvedCount,
                 difficulty: (difficulty as string) || 'medium',
                 extraction_id: (extraction_id as string) || null,
                 content: pendingNoteContent || undefined,
             },
             {
-                onStatus: (message) => {
-                    setGenStage(message);
-                },
                 onToken: (token) => {
                     accumulatedJson += token;
                     const partial = parsePartialCardsJson(accumulatedJson);
@@ -272,14 +329,16 @@ export default function FlashcardDeckDetailScreen() {
                     setIsGenerating(false);
                     setMinLoaderDone(true);
                     if (isDailyLimitReached) {
-                        if (autoStart === 'true') {
-                            api.delete(`/flashcards/decks/${id}`).catch(() => {});
+                        if (autoStart === 'true' && targetDeckId !== 'offline') {
+                            api.delete(`/flashcards/decks/${targetDeckId}`).catch(() => {});
                         }
                         return;
                     }
                     setGenerationError(
-                        errMsg ||
-                            'The study generation server encountered an issue. Please try again.',
+                        isNetworkUnavailableError(errMsg)
+                            ? OFFLINE_ERROR_MESSAGE
+                            : errMsg ||
+                                  'The study generation server encountered an issue. Please try again.',
                     );
                 },
             },
@@ -294,6 +353,7 @@ export default function FlashcardDeckDetailScreen() {
         card_count,
         difficulty,
         autoStart,
+        reduceMotion,
         handleStreamComplete,
     ]);
 
@@ -310,7 +370,6 @@ export default function FlashcardDeckDetailScreen() {
         setCachedDeck(null);
         setStreamingCards([]);
         setGenerationError(null);
-        setGenStage('Lighting up your flashcards...');
         setIsGenerating(autoStart === 'true');
         flipProgress.value = 0;
         cardScale.value = 1;
@@ -522,10 +581,13 @@ export default function FlashcardDeckDetailScreen() {
             <SkeemyGenerationState
                 phase="error"
                 errorMessage={generationError}
-                onRetry={startLiveGeneration}
+                onRetry={() => {
+                    void startLiveGeneration();
+                }}
                 onBack={() => {
-                    if (autoStart === 'true') {
-                        api.delete(`/flashcards/decks/${id}`).catch(() => {});
+                    const targetDeckId = activeDeckIdRef.current || String(id || '');
+                    if (autoStart === 'true' && targetDeckId && targetDeckId !== 'offline') {
+                        api.delete(`/flashcards/decks/${targetDeckId}`).catch(() => {});
                     }
                     if (router.canGoBack()) router.back();
                     else router.replace('/(drawer)/(tabs)' as any);
@@ -538,7 +600,7 @@ export default function FlashcardDeckDetailScreen() {
         return (
             <SkeemyGenerationState
                 phase="loading"
-                loadingTitle={genStage || 'Lighting up your flashcards...'}
+                loadingTitle="Lighting up your flashcards..."
             />
         );
     }
@@ -547,7 +609,7 @@ export default function FlashcardDeckDetailScreen() {
         return (
             <SkeemyGenerationState
                 phase="loading"
-                loadingTitle={genStage || 'Lighting up your flashcards...'}
+                loadingTitle="Lighting up your flashcards..."
             />
         );
     }
@@ -581,8 +643,8 @@ export default function FlashcardDeckDetailScreen() {
     // ── COMPLETION SCREEN ──────────────────────────────────────────────────────
     if (isComplete) {
         return (
-            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-                <StatusBar style="dark" />
+            <View style={[styles.root, { backgroundColor: T.surface }]}>
+                <StatusBar style={T.statusBarStyle} />
 
                 <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
                     <TouchableOpacity
@@ -592,7 +654,7 @@ export default function FlashcardDeckDetailScreen() {
                         onPress={handleFinishAction}
                         style={styles.backButton}
                     >
-                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
                 </View>
 
@@ -618,7 +680,7 @@ export default function FlashcardDeckDetailScreen() {
                         entering={FadeInDown.delay(70).springify().damping(16).stiffness(180)}
                     >
                         <View style={styles.scoreBlock}>
-                            <Text style={styles.resultScore}>{cardCount}</Text>
+                            <Text style={styles.resultScore}>Well done!</Text>
                             <Text style={styles.resultSubcopy}>
                                 {cardCount === 1
                                     ? 'Flashcard reviewed and lit up.'
@@ -652,7 +714,7 @@ export default function FlashcardDeckDetailScreen() {
                                     ]}
                                 >
                                     <RecycleIcon width={20} height={20} />
-                                    <Text style={styles.capsuleLabel}>Again</Text>
+                                    <Text style={styles.secondaryCapsuleLabel}>Again</Text>
                                 </View>
                             </View>
                         </Pressable>
@@ -695,8 +757,8 @@ export default function FlashcardDeckDetailScreen() {
     const canGoPrev = currentIndex > 0;
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Clean Top Bar: Circular Back + Compact Progress Track + Counter Pill */}
             <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -707,7 +769,7 @@ export default function FlashcardDeckDetailScreen() {
                     onPress={handleGoBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
 
                 <View style={styles.progressCenterWrap}>
@@ -873,7 +935,7 @@ export default function FlashcardDeckDetailScreen() {
                                 <View style={styles.backIconBadge}>
                                     <ArrowLeft size={14} color="#FFFFFF" strokeWidth={3} />
                                 </View>
-                                <Text style={styles.capsuleLabel}>Back</Text>
+                                <Text style={styles.secondaryCapsuleLabel}>Back</Text>
                             </View>
                         </View>
                     </Pressable>
@@ -919,275 +981,282 @@ export default function FlashcardDeckDetailScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    headerBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    progressCenterWrap: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    progressTrack: {
-        width: 112,
-        height: 5,
-        borderRadius: 2.5,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-    },
-    progressFill: {
-        height: '100%',
-        borderRadius: 2.5,
-        backgroundColor: DASHBOARD_THEME.primary,
-    },
-    counterPill: {
-        minHeight: 34,
-        paddingHorizontal: 12,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    counterText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12.5,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    stageContainer: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 22,
-        paddingBottom: 16,
-    },
-    deckStackBox: {
-        width: '100%',
-        position: 'relative',
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-    },
-    fannedCardFar: {
-        position: 'absolute',
-        top: 0,
-        width: '92%',
-        borderRadius: 32,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFF7D6',
-        borderWidth: 1.5,
-        borderColor: '#F3DC86',
-    },
-    fannedCardNear: {
-        position: 'absolute',
-        top: 0,
-        width: '96%',
-        borderRadius: 32,
-        borderCurve: 'continuous',
-        backgroundColor: '#EDF2FA',
-        borderWidth: 1.5,
-        borderColor: '#D9E3F2',
-    },
-    activeCardSlot: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-    },
-    faceAbsolute: {
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-    },
-    cardFrontSurface: {
-        width: '100%',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 32,
-        borderCurve: 'continuous',
-        padding: 28,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadowHover,
-    },
-    cardBackSurface: {
-        width: '100%',
-        backgroundColor: '#FFFDF4',
-        borderRadius: 32,
-        borderCurve: 'continuous',
-        padding: 28,
-        borderWidth: 2,
-        borderColor: '#FFD500',
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadowHover,
-    },
-    cardBodyCenter: {
-        flex: 1,
-        width: '100%',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 6,
-    },
-    cardFrontText: {
-        fontFamily: 'Allo-Black',
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        letterSpacing: -0.5,
-    },
-    cardBackText: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        letterSpacing: -0.3,
-    },
-    bottomControlsBar: {
-        paddingHorizontal: 22,
-        paddingTop: 8,
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        elevation: 6,
-    },
-    capsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 24,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    secondaryCapsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 22,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    checkBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    backIconBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    resultScroll: {
-        flexGrow: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 20,
-        paddingTop: 6,
-    },
-    heroStageWrap: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 4,
-    },
-    scoreBlock: {
-        alignItems: 'center',
-        marginTop: 6,
-        paddingHorizontal: 12,
-    },
-    resultScore: {
-        fontFamily: 'Allo-Black',
-        fontSize: 66,
-        lineHeight: 72,
-        letterSpacing: -2.4,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    resultSubcopy: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        marginTop: 6,
-    },
-    resultBottomDock: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        zIndex: 40,
-    },
-    resultDockRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    dockBtnFlexSecondary: {
-        flex: 1,
-    },
-    dockBtnFlexPrimary: {
-        flex: 1.15,
-    },
-    dockBtnDisabled: {
-        opacity: 0.42,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        headerBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        progressCenterWrap: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        progressTrack: {
+            width: 112,
+            height: 5,
+            borderRadius: 2.5,
+            backgroundColor: T.borderLight,
+            overflow: 'hidden',
+        },
+        progressFill: {
+            height: '100%',
+            borderRadius: 2.5,
+            backgroundColor: T.primary,
+        },
+        counterPill: {
+            minHeight: 34,
+            paddingHorizontal: 12,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        counterText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12.5,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        stageContainer: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 22,
+            paddingBottom: 16,
+        },
+        deckStackBox: {
+            width: '100%',
+            position: 'relative',
+            alignItems: 'center',
+            justifyContent: 'flex-start',
+        },
+        fannedCardFar: {
+            position: 'absolute',
+            top: 0,
+            width: '92%',
+            borderRadius: 32,
+            borderCurve: 'continuous',
+            backgroundColor: T.isDark ? T.accentSubtle : '#FFF7D6',
+            borderWidth: 1.5,
+            borderColor: T.isDark ? T.accentBorder : '#F3DC86',
+        },
+        fannedCardNear: {
+            position: 'absolute',
+            top: 0,
+            width: '96%',
+            borderRadius: 32,
+            borderCurve: 'continuous',
+            backgroundColor: T.isDark ? T.surfaceSubtle : '#EDF2FA',
+            borderWidth: 1.5,
+            borderColor: T.isDark ? T.border : '#D9E3F2',
+        },
+        activeCardSlot: {
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+        },
+        faceAbsolute: {
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+        },
+        cardFrontSurface: {
+            width: '100%',
+            backgroundColor: T.card,
+            borderRadius: 32,
+            borderCurve: 'continuous',
+            padding: 28,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadowHover,
+        },
+        cardBackSurface: {
+            width: '100%',
+            backgroundColor: T.isDark ? '#1A170D' : '#FFFDF5',
+            borderRadius: 32,
+            borderCurve: 'continuous',
+            padding: 28,
+            borderWidth: 2,
+            borderColor: T.accentBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadowHover,
+        },
+        cardBodyCenter: {
+            flex: 1,
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 6,
+        },
+        cardFrontText: {
+            fontFamily: 'Allo-Black',
+            color: T.ink,
+            textAlign: 'center',
+            letterSpacing: -0.5,
+        },
+        cardBackText: {
+            fontFamily: 'Allo-Bold',
+            color: T.ink,
+            textAlign: 'center',
+            letterSpacing: -0.3,
+        },
+        bottomControlsBar: {
+            paddingHorizontal: 22,
+            paddingTop: 8,
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.18,
+            shadowRadius: 12,
+            elevation: 6,
+        },
+        capsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 24,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        secondaryCapsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 22,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        checkBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        backIconBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.goldCtaText,
+        },
+        secondaryCapsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        resultScroll: {
+            flexGrow: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+            paddingTop: 6,
+        },
+        heroStageWrap: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: 4,
+        },
+        scoreBlock: {
+            alignItems: 'center',
+            marginTop: 6,
+            paddingHorizontal: 12,
+        },
+        resultScore: {
+            fontFamily: 'Allo-Black',
+            fontSize: 38,
+            lineHeight: 44,
+            letterSpacing: -1,
+            textAlign: 'center',
+            color: T.ink,
+        },
+        resultSubcopy: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            lineHeight: 20,
+            color: T.textSecondary,
+            textAlign: 'center',
+            marginTop: 6,
+        },
+        resultBottomDock: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            zIndex: 40,
+        },
+        resultDockRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+        },
+        dockBtnFlexSecondary: {
+            flex: 1,
+        },
+        dockBtnFlexPrimary: {
+            flex: 1.15,
+        },
+        dockBtnDisabled: {
+            opacity: 0.42,
+        },
+    });

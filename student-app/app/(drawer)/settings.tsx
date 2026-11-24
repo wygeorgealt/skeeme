@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
     Alert,
     Modal,
@@ -37,7 +37,10 @@ import {
 } from '@/lib/notifications';
 import { openLegalLink, PRIVACY_URL, TERMS_URL } from '@/lib/legalLinks';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 
 type ThemeChoice = 'light' | 'dark' | 'system';
 
@@ -54,6 +57,8 @@ const THEME_TILES: Array<{
 export default function SettingsScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
 
     const user = useAuthStore((s) => s.user);
     const isGuest = useAuthStore((s) => s.isGuest);
@@ -166,8 +171,8 @@ export default function SettingsScreen() {
     const appVersion = Application.nativeApplicationVersion || '1.2.2';
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Top Header */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -178,7 +183,7 @@ export default function SettingsScreen() {
                     onPress={goBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color="#101B54" strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Settings</Text>
             </View>
@@ -255,7 +260,7 @@ export default function SettingsScreen() {
                                                 {isSelected ? (
                                                     <Check
                                                         size={13}
-                                                        color={DASHBOARD_THEME.ink}
+                                                        color={T.goldCtaText}
                                                         strokeWidth={3}
                                                     />
                                                 ) : null}
@@ -281,8 +286,8 @@ export default function SettingsScreen() {
                             value={hapticsEnabled}
                             onValueChange={handleToggleHaptics}
                             trackColor={{
-                                false: DASHBOARD_THEME.border,
-                                true: DASHBOARD_THEME.primary,
+                                false: T.border,
+                                true: T.primarySolid,
                             }}
                             thumbColor={
                                 Platform.OS === 'ios' ? undefined : '#FFFFFF'
@@ -301,8 +306,8 @@ export default function SettingsScreen() {
                             value={notificationsEnabled}
                             onValueChange={handleToggleNotifications}
                             trackColor={{
-                                false: DASHBOARD_THEME.border,
-                                true: DASHBOARD_THEME.primary,
+                                false: T.border,
+                                true: T.primarySolid,
                             }}
                             thumbColor={
                                 Platform.OS === 'ios' ? undefined : '#FFFFFF'
@@ -323,7 +328,14 @@ export default function SettingsScreen() {
                                 router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
                                 return;
                             }
-                            router.push((isPro ? '/billing' : '/paywall') as any);
+                            router.push(
+                                isPro
+                                    ? ('/billing' as any)
+                                    : ({
+                                          pathname: '/paywall' as any,
+                                          params: { feature: 'settings' },
+                                      } as any),
+                            );
                         }}
                         style={styles.pressableRow}
                     >
@@ -342,7 +354,7 @@ export default function SettingsScreen() {
                                 </Text>
                                 <ChevronRight
                                     size={18}
-                                    color={DASHBOARD_THEME.textMuted}
+                                    color={T.textMuted}
                                     strokeWidth={2.3}
                                 />
                             </View>
@@ -372,7 +384,7 @@ export default function SettingsScreen() {
                                         <Text style={styles.rowTitle}>Restore purchases</Text>
                                         <ChevronRight
                                             size={18}
-                                            color={DASHBOARD_THEME.textMuted}
+                                            color={T.textMuted}
                                             strokeWidth={2.3}
                                         />
                                     </View>
@@ -405,7 +417,7 @@ export default function SettingsScreen() {
                                 <Text style={styles.rowTitle}>Help & support</Text>
                                 <ChevronRight
                                     size={18}
-                                    color={DASHBOARD_THEME.textMuted}
+                                    color={T.textMuted}
                                     strokeWidth={2.3}
                                 />
                             </View>
@@ -436,7 +448,7 @@ export default function SettingsScreen() {
                                 <Text style={styles.rowTitle}>Privacy Policy</Text>
                                 <ChevronRight
                                     size={18}
-                                    color={DASHBOARD_THEME.textMuted}
+                                    color={T.textMuted}
                                     strokeWidth={2.3}
                                 />
                             </View>
@@ -467,7 +479,7 @@ export default function SettingsScreen() {
                                 <Text style={styles.rowTitle}>Terms of Service</Text>
                                 <ChevronRight
                                     size={18}
-                                    color={DASHBOARD_THEME.textMuted}
+                                    color={T.textMuted}
                                     strokeWidth={2.3}
                                 />
                             </View>
@@ -501,7 +513,7 @@ export default function SettingsScreen() {
                                     <Text style={styles.rowTitle}>Create free account</Text>
                                     <ChevronRight
                                         size={18}
-                                        color={DASHBOARD_THEME.textMuted}
+                                        color={T.textMuted}
                                         strokeWidth={2.3}
                                     />
                                 </View>
@@ -532,7 +544,7 @@ export default function SettingsScreen() {
                                     <Text style={styles.rowTitle}>Sign in to existing account</Text>
                                     <ChevronRight
                                         size={18}
-                                        color={DASHBOARD_THEME.textMuted}
+                                        color={T.textMuted}
                                         strokeWidth={2.3}
                                     />
                                 </View>
@@ -560,7 +572,7 @@ export default function SettingsScreen() {
                                     <Text style={styles.rowTitle}>Log out</Text>
                                     <ChevronRight
                                         size={18}
-                                        color={DASHBOARD_THEME.textMuted}
+                                        color={T.textMuted}
                                         strokeWidth={2.3}
                                     />
                                 </View>
@@ -593,7 +605,7 @@ export default function SettingsScreen() {
                                     </Text>
                                     <ChevronRight
                                         size={18}
-                                        color={DASHBOARD_THEME.destructive}
+                                        color={T.destructive}
                                         strokeWidth={2.3}
                                     />
                                 </View>
@@ -631,7 +643,7 @@ export default function SettingsScreen() {
                             value={deleteInput}
                             onChangeText={setDeleteInput}
                             placeholder={deleteConfirmationCode}
-                            placeholderTextColor={DASHBOARD_THEME.textMuted}
+                            placeholderTextColor={T.textMuted}
                             autoCapitalize="characters"
                             autoCorrect={false}
                             autoComplete="off"
@@ -679,260 +691,263 @@ export default function SettingsScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 16,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    headerTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 23,
-        lineHeight: 28,
-        color: DASHBOARD_THEME.ink,
-        letterSpacing: -0.4,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 4,
-    },
-    sectionHeader: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        letterSpacing: 0.6,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 8,
-        marginLeft: 4,
-    },
-    themeRow: {
-        flexDirection: 'row',
-        gap: 10,
-        marginBottom: 24,
-    },
-    themeTile: {
-        flex: 1,
-        minHeight: 104,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        padding: 14,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    themeTileSelected: {
-        borderColor: DASHBOARD_THEME.primary,
-        backgroundColor: DASHBOARD_THEME.card,
-    },
-    themeTileInner: {
-        flex: 1,
-        justifyContent: 'space-between',
-    },
-    themeTopRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 10,
-    },
-    bareIconWrap: {
-        width: 34,
-        height: 34,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    radioCircle: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.border,
-        backgroundColor: DASHBOARD_THEME.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    radioCircleSelected: {
-        backgroundColor: DASHBOARD_THEME.accentSoft,
-        borderColor: '#FFC21C',
-    },
-    themeLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.ink,
-    },
-    groupCard: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.card,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        marginBottom: 24,
-        overflow: 'hidden',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    pressableRow: {
-        width: '100%',
-    },
-    groupRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        minHeight: 58,
-    },
-    groupRowPressed: {
-        backgroundColor: DASHBOARD_THEME.rowHighlight,
-    },
-    bareRowIcon: {
-        width: 34,
-        height: 34,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    rowTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    destructiveTitle: {
-        flex: 1,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.destructive,
-    },
-    rowDivider: {
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        marginLeft: 62,
-        marginRight: 16,
-    },
-    versionText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12,
-        color: DASHBOARD_THEME.textMuted,
-        textAlign: 'center',
-        marginTop: 4,
-        fontVariant: ['tabular-nums'],
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(16, 27, 84, 0.36)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 20,
-    },
-    modalCard: {
-        width: '100%',
-        maxWidth: 360,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: DASHBOARD_THEME.radii.popover,
-        borderCurve: 'continuous',
-        padding: 24,
-        alignItems: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    modalIconWrap: {
-        width: 48,
-        height: 48,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 8,
-    },
-    modalTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 20,
-        lineHeight: 25,
-        color: DASHBOARD_THEME.ink,
-    },
-    modalBody: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        marginTop: 6,
-        marginBottom: 16,
-    },
-    modalCode: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    modalInput: {
-        width: '100%',
-        height: 48,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        paddingHorizontal: 16,
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        marginBottom: 16,
-        fontVariant: ['tabular-nums'],
-    },
-    modalButtonRow: {
-        width: '100%',
-        flexDirection: 'row',
-        gap: 12,
-    },
-    modalCancelBtn: {
-        flex: 1,
-        height: 48,
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    modalCancelText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        color: DASHBOARD_THEME.ink,
-    },
-    modalDeleteBtn: {
-        flex: 1,
-        height: 48,
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.destructive,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    modalDeleteBtnDisabled: {
-        opacity: 0.4,
-    },
-    modalDeleteText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15,
-        color: '#FFFFFF',
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 16,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        headerTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 23,
+            lineHeight: 28,
+            color: T.ink,
+            letterSpacing: -0.4,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 4,
+        },
+        sectionHeader: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.6,
+            color: T.textMuted,
+            marginBottom: 8,
+            marginLeft: 4,
+        },
+        themeRow: {
+            flexDirection: 'row',
+            gap: 10,
+            marginBottom: 24,
+        },
+        themeTile: {
+            flex: 1,
+            minHeight: 104,
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            padding: 14,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        themeTileSelected: {
+            borderColor: T.primary,
+            backgroundColor: T.card,
+        },
+        themeTileInner: {
+            flex: 1,
+            justifyContent: 'space-between',
+        },
+        themeTopRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 10,
+        },
+        bareIconWrap: {
+            width: 34,
+            height: 34,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        radioCircle: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: T.border,
+            backgroundColor: T.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        radioCircleSelected: {
+            backgroundColor: T.goldCtaBg,
+            borderColor: '#FFC21C',
+        },
+        themeLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            lineHeight: 19,
+            color: T.ink,
+        },
+        groupCard: {
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            marginBottom: 24,
+            overflow: 'hidden',
+            ...T.cardShadow,
+        },
+        pressableRow: {
+            width: '100%',
+        },
+        groupRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            minHeight: 58,
+        },
+        groupRowPressed: {
+            backgroundColor: T.rowHighlight,
+        },
+        bareRowIcon: {
+            width: 34,
+            height: 34,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+        },
+        rowTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        destructiveTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            lineHeight: 20,
+            color: T.destructive,
+        },
+        rowDivider: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginLeft: 62,
+            marginRight: 16,
+        },
+        versionText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12,
+            color: T.textMuted,
+            textAlign: 'center',
+            marginTop: 4,
+            fontVariant: ['tabular-nums'],
+        },
+        modalOverlay: {
+            flex: 1,
+            backgroundColor: T.modalScrim,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+        },
+        modalCard: {
+            width: '100%',
+            maxWidth: 360,
+            backgroundColor: T.cardElevated,
+            borderRadius: T.radii.popover,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            padding: 24,
+            alignItems: 'center',
+            ...T.cardShadow,
+        },
+        modalIconWrap: {
+            width: 48,
+            height: 48,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 8,
+        },
+        modalTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 20,
+            lineHeight: 25,
+            color: T.ink,
+        },
+        modalBody: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.textSecondary,
+            textAlign: 'center',
+            marginTop: 6,
+            marginBottom: 16,
+        },
+        modalCode: {
+            fontFamily: 'Allo-Bold',
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        modalInput: {
+            width: '100%',
+            height: 48,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            paddingHorizontal: 16,
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            color: T.ink,
+            textAlign: 'center',
+            marginBottom: 16,
+            fontVariant: ['tabular-nums'],
+        },
+        modalButtonRow: {
+            width: '100%',
+            flexDirection: 'row',
+            gap: 12,
+        },
+        modalCancelBtn: {
+            flex: 1,
+            height: 48,
+            borderRadius: 24,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        modalCancelText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            color: T.ink,
+        },
+        modalDeleteBtn: {
+            flex: 1,
+            height: 48,
+            borderRadius: 24,
+            borderCurve: 'continuous',
+            backgroundColor: '#DC2626',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        modalDeleteBtnDisabled: {
+            opacity: 0.4,
+        },
+        modalDeleteText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15,
+            color: '#FFFFFF',
+        },
+    });

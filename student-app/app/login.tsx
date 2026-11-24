@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     KeyboardAvoidingView,
     Platform,
@@ -20,7 +20,10 @@ import {
     AuthHero,
     AuthPasswordField,
 } from '@/components/auth/AuthPrimitives';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
@@ -28,6 +31,8 @@ import { saveOnboardingToAccount } from '@/lib/saveOnboardingToAccount';
 import { useAuthStore } from '@/store/authStore';
 
 export default function LoginScreen() {
+    const T = useDashboardTheme();
+    const s = useMemo(() => createStyles(T), [T]);
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { saveStudyPlan, reset_success } = useLocalSearchParams<{
@@ -150,7 +155,7 @@ export default function LoginScreen() {
 
     return (
         <View style={s.root}>
-            <StatusBar style="dark" />
+            <StatusBar style={T.statusBarStyle} />
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={s.flex1}
@@ -299,73 +304,74 @@ export default function LoginScreen() {
     );
 }
 
-const s = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.surface,
-    },
-    flex1: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 22,
-        paddingTop: 18,
-    },
-    fieldsStack: {
-        gap: 16,
-    },
-    forgotRow: {
-        marginTop: 12,
-        alignItems: 'flex-end',
-        paddingRight: 4,
-    },
-    forgotLink: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.primary,
-    },
-    bannerWrap: {
-        marginTop: 16,
-    },
-    errorText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.destructive,
-        textAlign: 'center',
-    },
-    successText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: '#047857',
-        textAlign: 'center',
-    },
-    retryLinkWrap: {
-        marginTop: 8,
-        alignItems: 'center',
-    },
-    retryLink: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.primary,
-    },
-    ctaWrap: {
-        marginTop: 26,
-    },
-    switchRow: {
-        marginTop: 22,
-        minHeight: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    switchText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    switchLink: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.primary,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+            backgroundColor: T.surface,
+        },
+        flex1: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 22,
+            paddingTop: 18,
+        },
+        fieldsStack: {
+            gap: 16,
+        },
+        forgotRow: {
+            marginTop: 12,
+            alignItems: 'flex-end',
+            paddingRight: 4,
+        },
+        forgotLink: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.primary,
+        },
+        bannerWrap: {
+            marginTop: 16,
+        },
+        errorText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.destructive,
+            textAlign: 'center',
+        },
+        successText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.isDark ? T.success : '#047857',
+            textAlign: 'center',
+        },
+        retryLinkWrap: {
+            marginTop: 8,
+            alignItems: 'center',
+        },
+        retryLink: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.primary,
+        },
+        ctaWrap: {
+            marginTop: 26,
+        },
+        switchRow: {
+            marginTop: 22,
+            minHeight: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        switchText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            color: T.textSecondary,
+        },
+        switchLink: {
+            fontFamily: 'Allo-Bold',
+            color: T.primary,
+        },
+    });

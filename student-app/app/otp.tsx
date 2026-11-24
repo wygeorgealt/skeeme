@@ -1,4 +1,4 @@
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Keyboard,
     KeyboardAvoidingView,
@@ -20,13 +20,18 @@ import {
     AuthHeader,
     AuthHero,
 } from '@/components/auth/AuthPrimitives';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/store/authStore';
 
 export default function OtpScreen() {
+    const T = useDashboardTheme();
+    const s = useMemo(() => createStyles(T), [T]);
     const [animKey, setAnimKey] = useState(0);
 
     useFocusEffect(
@@ -181,7 +186,7 @@ export default function OtpScreen() {
 
     return (
         <View style={s.root}>
-            <StatusBar style="dark" />
+            <StatusBar style={T.statusBarStyle} />
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={s.flex1}
@@ -223,21 +228,27 @@ export default function OtpScreen() {
                                 const isFilled = digit.length > 0;
                                 const isHighlighted = isFocused || isFilled;
                                 const baseColor = errorMsg
-                                    ? DASHBOARD_THEME.destructive
+                                    ? T.destructive
                                     : isHighlighted
-                                      ? DASHBOARD_THEME.primary
-                                      : DASHBOARD_THEME.border;
+                                      ? T.primary
+                                      : T.border;
                                 const borderColor = errorMsg
-                                    ? DASHBOARD_THEME.destructive
+                                    ? T.destructive
                                     : isHighlighted
-                                      ? DASHBOARD_THEME.primary
-                                      : '#DCE5F2';
+                                      ? T.primary
+                                      : T.isDark
+                                        ? T.border
+                                        : '#DCE5F2';
                                 const faceBg =
                                     isFocused && !errorMsg
-                                        ? '#F2F7FF'
+                                        ? T.isDark
+                                            ? T.cardElevated
+                                            : '#F2F7FF'
                                         : isFilled && !errorMsg
-                                          ? '#F7FAFF'
-                                          : '#FFFFFF';
+                                          ? T.isDark
+                                              ? T.surfaceSubtle
+                                              : '#F7FAFF'
+                                          : T.card;
 
                                 return (
                                     <View
@@ -327,117 +338,118 @@ export default function OtpScreen() {
     );
 }
 
-const s = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.surface,
-    },
-    flex1: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 22,
-        paddingTop: 18,
-    },
-    subtitleText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 15,
-        lineHeight: 22,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        paddingHorizontal: 8,
-    },
-    subtitleEmail: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.ink,
-    },
-    otpLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        lineHeight: 15,
-        letterSpacing: 0.7,
-        color: DASHBOARD_THEME.textMuted,
-        marginBottom: 10,
-        textAlign: 'center',
-    },
-    otpRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        width: '100%',
-        gap: 8,
-    },
-    otpBase: {
-        flex: 1,
-        borderRadius: 18,
-        borderCurve: 'continuous',
-        paddingBottom: 3,
-        shadowColor: DASHBOARD_THEME.ink,
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.06,
-        shadowRadius: 6,
-        elevation: 2,
-    },
-    otpFace: {
-        width: '100%',
-        height: 58,
-        borderRadius: 16,
-        borderCurve: 'continuous',
-        borderWidth: 1.75,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    otpInput: {
-        width: '100%',
-        height: '100%',
-        textAlign: 'center',
-        fontFamily: 'Allo-Black',
-        fontSize: 23,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-        paddingVertical: 0,
-    },
-    bannerWrap: {
-        marginTop: 18,
-    },
-    errorText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.destructive,
-        textAlign: 'center',
-    },
-    successText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: '#047857',
-        textAlign: 'center',
-    },
-    ctaWrap: {
-        marginTop: 28,
-    },
-    resendContainer: {
-        alignItems: 'center',
-        marginTop: 22,
-    },
-    resendText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        color: DASHBOARD_THEME.textSecondary,
-        marginBottom: 4,
-    },
-    resendButton: {
-        minHeight: 36,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    resendLink: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14.5,
-        color: DASHBOARD_THEME.primary,
-        fontVariant: ['tabular-nums'],
-    },
-    resendLinkDisabled: {
-        color: DASHBOARD_THEME.textMuted,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+            backgroundColor: T.surface,
+        },
+        flex1: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 22,
+            paddingTop: 18,
+        },
+        subtitleText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 15,
+            lineHeight: 22,
+            color: T.textSecondary,
+            textAlign: 'center',
+            paddingHorizontal: 8,
+        },
+        subtitleEmail: {
+            fontFamily: 'Allo-Bold',
+            color: T.ink,
+        },
+        otpLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            lineHeight: 15,
+            letterSpacing: 0.7,
+            color: T.textMuted,
+            marginBottom: 10,
+            textAlign: 'center',
+        },
+        otpRow: {
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            width: '100%',
+            gap: 8,
+        },
+        otpBase: {
+            flex: 1,
+            borderRadius: 18,
+            borderCurve: 'continuous',
+            paddingBottom: 3,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: T.isDark ? 0.28 : 0.06,
+            shadowRadius: 6,
+            elevation: 2,
+        },
+        otpFace: {
+            width: '100%',
+            height: 58,
+            borderRadius: 16,
+            borderCurve: 'continuous',
+            borderWidth: 1.75,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        otpInput: {
+            width: '100%',
+            height: '100%',
+            textAlign: 'center',
+            fontFamily: 'Allo-Black',
+            fontSize: 23,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+            paddingVertical: 0,
+        },
+        bannerWrap: {
+            marginTop: 18,
+        },
+        errorText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.destructive,
+            textAlign: 'center',
+        },
+        successText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.isDark ? T.success : '#047857',
+            textAlign: 'center',
+        },
+        ctaWrap: {
+            marginTop: 28,
+        },
+        resendContainer: {
+            alignItems: 'center',
+            marginTop: 22,
+        },
+        resendText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            color: T.textSecondary,
+            marginBottom: 4,
+        },
+        resendButton: {
+            minHeight: 36,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        resendLink: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            color: T.primary,
+            fontVariant: ['tabular-nums'],
+        },
+        resendLinkDisabled: {
+            color: T.textMuted,
+        },
+    });

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
     FadeInDown,
@@ -15,7 +15,7 @@ import { Check, X } from 'lucide-react-native';
 import { Question } from './QuizTypes';
 import { MathText } from '../ui/MathText';
 import { Text } from '@/components/ui/Text';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { haptics } from '@/lib/haptics';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -33,6 +33,8 @@ export function MCQCard({
     selectedAnswer: string | undefined;
     quizFinished: boolean;
 }) {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const answered = selectedAnswer !== undefined;
 
     const handleSelectOption = (opt: string) => {
@@ -53,7 +55,7 @@ export function MCQCard({
             <View style={styles.questionWrap}>
                 <MathText
                     content={q.question_text || ''}
-                    color={DASHBOARD_THEME.ink}
+                    color={T.ink}
                     fontSize={18}
                     fontWeight="700"
                 />
@@ -70,6 +72,8 @@ export function MCQCard({
                         isSelected={selectedAnswer === opt}
                         isCorrectOpt={opt === q.correct_answer}
                         onPress={() => handleSelectOption(opt)}
+                        T={T}
+                        styles={styles}
                     />
                 ))}
             </View>
@@ -82,7 +86,7 @@ export function MCQCard({
                 >
                     <MathText
                         content={q.explanation}
-                        color={DASHBOARD_THEME.textSecondary}
+                        color={T.textSecondary}
                         fontSize={14}
                     />
                 </Animated.View>
@@ -98,6 +102,8 @@ function MCQOptionItem({
     isSelected,
     isCorrectOpt,
     onPress,
+    T,
+    styles,
 }: {
     option: string;
     letter: string;
@@ -105,6 +111,8 @@ function MCQOptionItem({
     isSelected: boolean;
     isCorrectOpt: boolean;
     onPress: () => void;
+    T: DashboardTheme;
+    styles: ReturnType<typeof createStyles>;
 }) {
     const reduceMotion = useReducedMotion();
     const rowScale = useSharedValue(1);
@@ -139,10 +147,12 @@ function MCQOptionItem({
     const showMuted = answered && !isCorrectOpt && !isSelected;
 
     const textColor = showSuccess
-        ? '#047857'
+        ? T.success
         : showError
-          ? '#B91C1C'
-          : DASHBOARD_THEME.ink;
+          ? T.destructive
+          : T.ink;
+
+    const badgeIconColor = T.isDark ? '#000000' : '#FFFFFF';
 
     return (
         <Animated.View style={rowAnimatedStyle}>
@@ -168,7 +178,7 @@ function MCQOptionItem({
                                 entering={ZoomIn.springify().damping(14).stiffness(260)}
                             >
                                 <View style={[styles.badge, styles.badgeSuccess]}>
-                                    <Check size={16} color="#FFFFFF" strokeWidth={3} />
+                                    <Check size={16} color={badgeIconColor} strokeWidth={3} />
                                 </View>
                             </Animated.View>
                         ) : showError ? (
@@ -176,7 +186,7 @@ function MCQOptionItem({
                                 entering={ZoomIn.springify().damping(14).stiffness(260)}
                             >
                                 <View style={[styles.badge, styles.badgeError]}>
-                                    <X size={16} color="#FFFFFF" strokeWidth={3} />
+                                    <X size={16} color={badgeIconColor} strokeWidth={3} />
                                 </View>
                             </Animated.View>
                         ) : (
@@ -200,83 +210,84 @@ function MCQOptionItem({
     );
 }
 
-const styles = StyleSheet.create({
-    card: {
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        padding: 20,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        gap: 18,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    questionWrap: {
-        paddingHorizontal: 2,
-    },
-    optionsList: {
-        gap: 12,
-    },
-    optionRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 14,
-        paddingVertical: 14,
-        borderRadius: DASHBOARD_THEME.radii.tile,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderWidth: 1.5,
-        borderColor: DASHBOARD_THEME.borderLight,
-        gap: 12,
-    },
-    optionRowPressed: {
-        backgroundColor: DASHBOARD_THEME.surfaceSubtle,
-        borderColor: DASHBOARD_THEME.primary,
-    },
-    optionRowSuccess: {
-        backgroundColor: '#ECFDF5',
-        borderColor: '#10B981',
-    },
-    optionRowError: {
-        backgroundColor: '#FEF2F2',
-        borderColor: '#EF4444',
-    },
-    optionRowMuted: {
-        opacity: 0.45,
-    },
-    badge: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    badgeSuccess: {
-        backgroundColor: '#10B981',
-        borderColor: '#10B981',
-    },
-    badgeError: {
-        backgroundColor: '#EF4444',
-        borderColor: '#EF4444',
-    },
-    badgeLetter: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 13,
-        color: DASHBOARD_THEME.ink,
-    },
-    optionTextWrap: {
-        flex: 1,
-    },
-    explanationBox: {
-        backgroundColor: DASHBOARD_THEME.surface,
-        borderRadius: DASHBOARD_THEME.radii.control,
-        borderCurve: 'continuous',
-        padding: 14,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        card: {
+            backgroundColor: T.card,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            padding: 20,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            gap: 18,
+            ...T.cardShadow,
+        },
+        questionWrap: {
+            paddingHorizontal: 2,
+        },
+        optionsList: {
+            gap: 12,
+        },
+        optionRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 14,
+            paddingVertical: 14,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1.5,
+            borderColor: T.borderLight,
+            gap: 12,
+        },
+        optionRowPressed: {
+            backgroundColor: T.primarySoft,
+            borderColor: T.primary,
+        },
+        optionRowSuccess: {
+            backgroundColor: T.successBg,
+            borderColor: T.success,
+        },
+        optionRowError: {
+            backgroundColor: T.destructiveBg,
+            borderColor: T.destructive,
+        },
+        optionRowMuted: {
+            opacity: 0.45,
+        },
+        badge: {
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        badgeSuccess: {
+            backgroundColor: T.success,
+            borderColor: T.success,
+        },
+        badgeError: {
+            backgroundColor: T.destructive,
+            borderColor: T.destructive,
+        },
+        badgeLetter: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
+            color: T.ink,
+        },
+        optionTextWrap: {
+            flex: 1,
+        },
+        explanationBox: {
+            backgroundColor: T.surface,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+            padding: 14,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+    });

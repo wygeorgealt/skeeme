@@ -27,7 +27,7 @@ import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streaml
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import RecycleIcon from '@/assets/icons/streamline-stickies-duo/Recycle--Streamline-Stickies.svg';
 import { Text } from '@/components/ui/Text';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { haptics } from '@/lib/haptics';
 import { getSavedQuizzes } from '@/lib/offlineSaved';
@@ -37,6 +37,8 @@ import { TheoryCard } from '@/components/quiz/TheoryCard';
 type SavedQuiz = Awaited<ReturnType<typeof getSavedQuizzes>>[number];
 
 export default function SavedQuizOfflineScreen() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const { id } = useLocalSearchParams<{ id: string }>();
     const insets = useSafeAreaInsets();
     const reduceMotion = useReducedMotion();
@@ -180,9 +182,9 @@ export default function SavedQuizOfflineScreen() {
 
     if (loading) {
         return (
-            <View style={[styles.centerRoot, { backgroundColor: DASHBOARD_THEME.surface }]}>
-                <StatusBar style="dark" />
-                <ActivityIndicator size="small" color={DASHBOARD_THEME.primary} />
+            <View style={[styles.centerRoot, { backgroundColor: T.surface }]}>
+                <StatusBar style={T.statusBarStyle} />
+                <ActivityIndicator size="small" color={T.primary} />
             </View>
         );
     }
@@ -193,12 +195,12 @@ export default function SavedQuizOfflineScreen() {
                 style={[
                     styles.root,
                     {
-                        backgroundColor: DASHBOARD_THEME.surface,
+                        backgroundColor: T.surface,
                         paddingTop: Math.max(insets.top, 16) + 6,
                     },
                 ]}
             >
-                <StatusBar style="dark" />
+                <StatusBar style={T.statusBarStyle} />
                 <View style={styles.headerBar}>
                     <TouchableOpacity
                         activeOpacity={0.78}
@@ -207,7 +209,7 @@ export default function SavedQuizOfflineScreen() {
                         onPress={handleGoBack}
                         style={styles.backButton}
                     >
-                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
                 </View>
 
@@ -239,8 +241,8 @@ export default function SavedQuizOfflineScreen() {
               : 'Take a fresh pass while the answers are warm.';
 
         return (
-            <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-                <StatusBar style="dark" />
+            <View style={[styles.root, { backgroundColor: T.surface }]}>
+                <StatusBar style={T.statusBarStyle} />
 
                 {/* Top Bar */}
                 <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -251,7 +253,7 @@ export default function SavedQuizOfflineScreen() {
                         onPress={handleGoBack}
                         style={styles.backButton}
                     >
-                        <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                     </TouchableOpacity>
                 </View>
 
@@ -338,7 +340,7 @@ export default function SavedQuizOfflineScreen() {
                                     ]}
                                 >
                                     <RecycleIcon width={20} height={20} />
-                                    <Text style={styles.capsuleLabel}>Retake</Text>
+                                    <Text style={styles.secondaryCapsuleLabel}>Retake</Text>
                                 </View>
                             </View>
                         </Pressable>
@@ -380,8 +382,8 @@ export default function SavedQuizOfflineScreen() {
     const ctaTitle = isLastQuestion ? 'Finish' : 'Next';
 
     return (
-        <View style={[styles.root, { backgroundColor: DASHBOARD_THEME.surface }]}>
-            <StatusBar style="dark" />
+        <View style={[styles.root, { backgroundColor: T.surface }]}>
+            <StatusBar style={T.statusBarStyle} />
 
             {/* Clean Top Bar: Back + Compact Progress Track + Counter Pill */}
             <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -392,7 +394,7 @@ export default function SavedQuizOfflineScreen() {
                     onPress={handleGoBack}
                     style={styles.backButton}
                 >
-                    <ArrowLeft size={20} color={DASHBOARD_THEME.ink} strokeWidth={2.5} />
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
                 </TouchableOpacity>
 
                 <View style={styles.progressCenterWrap}>
@@ -479,243 +481,250 @@ export default function SavedQuizOfflineScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-    },
-    centerRoot: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingBottom: 14,
-        gap: 12,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    progressCenterWrap: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    progressTrack: {
-        width: 112,
-        height: 5,
-        borderRadius: 2.5,
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        overflow: 'hidden',
-    },
-    progressFill: {
-        height: '100%',
-        borderRadius: 2.5,
-        backgroundColor: DASHBOARD_THEME.primary,
-    },
-    counterPill: {
-        minHeight: 34,
-        paddingHorizontal: 12,
-        borderRadius: DASHBOARD_THEME.radii.pill,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.card,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    counterText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12.5,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 8,
-    },
-    floatingPositioner: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 40,
-    },
-    capsuleBase: {
-        backgroundColor: '#0755B5',
-        borderRadius: 28,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: '#101B54',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        elevation: 6,
-    },
-    capsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-        height: 50,
-        paddingHorizontal: 28,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFD500',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-    capsuleFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    checkBadge: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    capsuleLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 16,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.ink,
-    },
-    emptyStage: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 28,
-        gap: 8,
-    },
-    emptyTitle: {
-        fontFamily: 'Allo-Black',
-        fontSize: 22,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-    },
-    emptySub: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-    },
-    resultScroll: {
-        flexGrow: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 20,
-        paddingTop: 6,
-    },
-    heroStageWrap: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 4,
-    },
-    scoreBlock: {
-        alignItems: 'center',
-        marginTop: 6,
-        paddingHorizontal: 12,
-    },
-    resultScore: {
-        fontFamily: 'Allo-Black',
-        fontSize: 66,
-        lineHeight: 72,
-        letterSpacing: -2.4,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    resultSubcopy: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        marginTop: 6,
-    },
-    statsBentoRow: {
-        flexDirection: 'row',
-        alignItems: 'stretch',
-        gap: 10,
-        marginTop: 22,
-        width: '100%',
-    },
-    statBentoCard: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.card,
-        borderRadius: 22,
-        borderCurve: 'continuous',
-        paddingVertical: 14,
-        paddingHorizontal: 10,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 4,
-        ...DASHBOARD_THEME.cardShadow,
-    },
-    statBentoValue: {
-        fontFamily: 'Allo-Black',
-        fontSize: 22,
-        lineHeight: 26,
-        color: DASHBOARD_THEME.ink,
-        fontVariant: ['tabular-nums'],
-        marginTop: 2,
-    },
-    statBentoLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    resultBottomDock: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        zIndex: 40,
-    },
-    resultDockRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    dockBtnFlexSecondary: {
-        flex: 1,
-    },
-    dockBtnFlexPrimary: {
-        flex: 1.15,
-    },
-    secondaryCapsuleFace: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        height: 50,
-        paddingHorizontal: 20,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 2,
-        borderColor: '#0755B5',
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+        },
+        centerRoot: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        headerBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+            gap: 12,
+        },
+        backButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        progressCenterWrap: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        progressTrack: {
+            width: 112,
+            height: 5,
+            borderRadius: 2.5,
+            backgroundColor: T.borderLight,
+            overflow: 'hidden',
+        },
+        progressFill: {
+            height: '100%',
+            borderRadius: 2.5,
+            backgroundColor: T.primary,
+        },
+        counterPill: {
+            minHeight: 34,
+            paddingHorizontal: 12,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        counterText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12.5,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        scroll: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 8,
+        },
+        floatingPositioner: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 40,
+        },
+        capsuleBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 28,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : '#101B54',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.18,
+            shadowRadius: 12,
+            elevation: 6,
+        },
+        capsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            height: 50,
+            paddingHorizontal: 28,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: '#FFD500',
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        checkBadge: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        capsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.goldCtaText,
+        },
+        secondaryCapsuleLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            lineHeight: 20,
+            color: T.ink,
+        },
+        emptyStage: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 28,
+            gap: 8,
+        },
+        emptyTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 22,
+            color: T.ink,
+            textAlign: 'center',
+        },
+        emptySub: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            color: T.textSecondary,
+            textAlign: 'center',
+        },
+        resultScroll: {
+            flexGrow: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+            paddingTop: 6,
+        },
+        heroStageWrap: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: 4,
+        },
+        scoreBlock: {
+            alignItems: 'center',
+            marginTop: 6,
+            paddingHorizontal: 12,
+        },
+        resultScore: {
+            fontFamily: 'Allo-Black',
+            fontSize: 66,
+            lineHeight: 72,
+            letterSpacing: -2.4,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        resultSubcopy: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            lineHeight: 20,
+            color: T.textSecondary,
+            textAlign: 'center',
+            marginTop: 6,
+        },
+        statsBentoRow: {
+            flexDirection: 'row',
+            alignItems: 'stretch',
+            gap: 10,
+            marginTop: 22,
+            width: '100%',
+        },
+        statBentoCard: {
+            flex: 1,
+            backgroundColor: T.card,
+            borderRadius: 22,
+            borderCurve: 'continuous',
+            paddingVertical: 14,
+            paddingHorizontal: 10,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            ...T.cardShadow,
+        },
+        statBentoValue: {
+            fontFamily: 'Allo-Black',
+            fontSize: 22,
+            lineHeight: 26,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+            marginTop: 2,
+        },
+        statBentoLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            color: T.textSecondary,
+        },
+        resultBottomDock: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            zIndex: 40,
+        },
+        resultDockRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+        },
+        dockBtnFlexSecondary: {
+            flex: 1,
+        },
+        dockBtnFlexPrimary: {
+            flex: 1.15,
+        },
+        secondaryCapsuleFace: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            height: 50,
+            paddingHorizontal: 20,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+        },
+    });

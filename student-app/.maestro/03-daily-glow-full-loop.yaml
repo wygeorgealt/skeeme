@@ -1,0 +1,83 @@
+appId: com.skeeme.app
+name: 03-daily-glow-full-loop
+tags:
+  - daily-glow
+  - spark
+  - smoke
+---
+# Simulates the 3 Daily Glow categories (Study a note / summary, Review flashcards, Complete a quiz)
+# and verifies Skeemy's Daily Glow progression on Home (0/3 -> 1/3 -> 2/3 -> 3/3 Full Glow)
+- launchApp:
+    clearState: false
+
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: ".*http://.*:8081.*"
+
+- extendedWaitUntil:
+    visible: "Your Daily Glow"
+    timeout: 25000
+- assertVisible: "Study a note"
+- assertVisible: "Complete a quiz"
+- assertVisible: "Review flashcards"
+
+# ── Activity 1: Generate a Summary ("Study a note") ──────────────────────────
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible: "Generate summary"
+    timeout: 6000
+- tapOn: "Generate summary"
+
+- extendedWaitUntil:
+    visible: "What are we summarizing?"
+    timeout: 8000
+- tapOn:
+    text: ".*Mitosis, The Cold War.*"
+- inputText: "Newton's Laws of Motion"
+- hideKeyboard
+- tapOn: "Summarize"
+
+- extendedWaitUntil:
+    visible: "BIG IDEA"
+    timeout: 35000
+
+# Verify floating blurred bottom buttons on scroll
+- assertVisible: "Quiz Me"
+- assertVisible: "Flashcards"
+- scroll
+- tapOn: "Back"
+
+# ── Activity 2: Create & Review Flashcards ("Review flashcards") ─────────────
+- extendedWaitUntil:
+    visible: "Your Daily Glow"
+    timeout: 10000
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible: "Create flashcards"
+    timeout: 6000
+- tapOn: "Create flashcards"
+
+- extendedWaitUntil:
+    visible: "What are we studying?"
+    timeout: 8000
+- tapOn:
+    text: ".*Organic Chemistry.*"
+- inputText: "Mitosis Phases"
+- hideKeyboard
+- tapOn: "Generate Deck"
+
+- extendedWaitUntil:
+    visible:
+      text: ".*1 /.*|.*Tap to flip.*"
+    timeout: 35000
+
+# ── Activity 3: Return to Home and verify Daily Glow progress ────────────────
+- back
+- extendedWaitUntil:
+    visible: "Your Daily Glow"
+    timeout: 10000
+- assertVisible:
+    text: ".*[1-3] / 3.*"

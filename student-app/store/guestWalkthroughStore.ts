@@ -24,11 +24,9 @@ export interface PendingNoteTransform {
 
 const WALKTHROUGH_STORAGE_KEY = 'skeeme_guest_walkthrough_step_v1';
 
-// TEMPORARY DEV FLAG: while iterating on the guest walkthrough UI, disable
-// persistence so reloading the app resets guest walkthrough steps to 'tap_plus'
-// and rotates a fresh guest session with a reset trial quota.
-// Set to false once walkthrough polish is complete.
-export const DEV_RESET_WALKTHROUGH_ON_RELOAD = __DEV__ && true;
+// Dev-only walkthrough reset toggle (kept false for normal persistence;
+// flip to `__DEV__ && true` only when iterating on the walkthrough start).
+export const DEV_RESET_WALKTHROUGH_ON_RELOAD = false;
 
 interface GuestWalkthroughState {
     step: GuestWalkthroughStep;

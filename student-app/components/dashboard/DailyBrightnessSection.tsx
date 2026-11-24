@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ComponentType } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
+import { Dimensions, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -19,7 +19,6 @@ import {
     type DailyBrightnessCategory,
     type DailyBrightnessSnapshot,
 } from '@/lib/dailyBrightnessModel';
-import { getSkeemyMode, skeemy } from '@/lib/skeemyController';
 import { getStoredNotes } from '@/lib/notesService';
 import { getStoredSummaries } from '@/lib/summaryService';
 import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
@@ -29,7 +28,7 @@ import { Text } from '@/components/ui/Text';
 import { useAuthStore } from '@/store/authStore';
 import { useCreateHintStore } from '@/store/createHintStore';
 import { haptics } from '@/lib/haptics';
-import { DASHBOARD_THEME as T } from './dashboardTokens';
+import { useDashboardTheme, type DashboardTheme } from './dashboardTokens';
 
 const ACTIVITY_META: Record<
     DailyBrightnessCategory,
@@ -183,6 +182,8 @@ async function loadLatestResumeItem(token: string | null): Promise<RecentResumeI
 }
 
 export function DailyBrightnessSection() {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const { width, height } = useWindowDimensions();
     const insets = useSafeAreaInsets();
     const router = useRouter();
@@ -206,26 +207,25 @@ export function DailyBrightnessSection() {
     const firstName = userName ? userName.trim().split(/\s+/)[0] : undefined;
     const whisper = skeemyGlowWhisper(count, firstName);
 
+    const screen = Dimensions.get('screen');
+    const viewportWidth = Math.max(width, screen.width);
+    const viewportHeight = Math.max(height, screen.height);
     const cardHeight = 368;
-    const availableMascotHeight = height - insets.top - 48 - 10 - cardHeight - 20;
+    const availableMascotHeight = viewportHeight - insets.top - 48 - 10 - cardHeight - 20;
     const mascotSize = Math.min(
         315,
-        Math.max(100, Math.min(width * 0.8, availableMascotHeight)),
+        Math.max(185, Math.min(viewportWidth * 0.8, availableMascotHeight)),
     );
 
-    const syncHomeMascot = useCallback((completedCount: number) => {
-        const mode = dashboardMascotMode(completedCount, getSkeemyMode());
-        if (mode === 'idle') skeemy.idle();
-        else if (mode === 'encourages') skeemy.encourage();
-        else if (mode === 'celebrates') skeemy.celebrate();
-    }, []);
+    const mascotMode = dashboardMascotMode(count) ?? 'idle';
+    const [mascotSyncToken, setMascotSyncToken] = useState(0);
 
     useFocusEffect(
         useCallback(() => {
-            syncHomeMascot(count);
+            setMascotSyncToken((n) => n + 1);
             if (token) void refetch();
             void loadLatestResumeItem(token).then(setResumeItem);
-        }, [count, refetch, syncHomeMascot, token]),
+        }, [refetch, token]),
     );
 
     useEffect(() => {
@@ -237,10 +237,6 @@ export function DailyBrightnessSection() {
         return () => clearTimeout(timer);
     }, [data?.next_reset_at, refetch]);
 
-    useEffect(() => {
-        syncHomeMascot(count);
-    }, [count, data, syncHomeMascot]);
-
     const completed = new Set(data?.completed_categories ?? []);
     const orderedCategories = orderedDailyBrightnessCategories(data?.completed_categories);
     const ResumeIcon = resumeItem ? ACTIVITY_META[resumeItem.category].icon : LibraryResearchIcon;
@@ -248,7 +244,12 @@ export function DailyBrightnessSection() {
     return (
         <View style={styles.container}>
             <View style={[styles.mascotStage, { height: mascotSize + 20 }]}>
-                <StudyGlowMascot size={mascotSize} autoRead={false} />
+                <StudyGlowMascot
+                    size={mascotSize}
+                    autoRead={false}
+                    mode={mascotMode}
+                    syncToken={mascotSyncToken}
+                />
             </View>
 
             <View style={styles.card}>
@@ -378,7 +379,7 @@ export function DailyBrightnessSection() {
                                     <Text style={styles.resumeActionText}>
                                         {resumeItem ? 'Resume' : 'Open'}
                                     </Text>
-                                    <ArrowRight size={14} color={T.ink} strokeWidth={2.6} />
+                                    <ArrowRight size={14} color={T.goldCtaText} strokeWidth={2.6} />
                                 </View>
                             </View>
                         </Animated.View>
@@ -389,180 +390,181 @@ export function DailyBrightnessSection() {
     );
 }
 
-const styles = StyleSheet.create({
-    container: { flex: 1, marginTop: 8 },
-    mascotStage: {
-        width: '100%',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 20,
-    },
-    card: {
-        flex: 1,
-        minHeight: 260,
-        paddingHorizontal: 24,
-        paddingTop: 24,
-        paddingBottom: 112,
-        borderTopLeftRadius: T.radii.sheet,
-        borderTopRightRadius: T.radii.sheet,
-        borderCurve: 'continuous',
-        backgroundColor: T.card,
-        borderWidth: 1,
-        borderBottomWidth: 0,
-        borderColor: T.card,
-        ...T.cardShadow,
-    },
-    cardHeader: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-    },
-    titleGroup: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingRight: 12,
-    },
-    headingGroup: {
-        flex: 1,
-        gap: 4,
-    },
-    title: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 20,
-        lineHeight: 25,
-        color: T.ink,
-        letterSpacing: -0.35,
-    },
-    whisper: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13,
-        lineHeight: 18,
-        color: T.textSecondary,
-    },
-    countPill: {
-        minWidth: 72,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: T.radii.control,
-        borderCurve: 'continuous',
-        backgroundColor: T.accentSoft,
-    },
-    count: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 18,
-        lineHeight: 22,
-        color: T.ink,
-        fontVariant: ['tabular-nums'],
-    },
-    activities: {
-        flexDirection: 'row',
-        gap: 8,
-        marginTop: 16,
-    },
-    activity: {
-        flex: 1,
-    },
-    activityColumnInner: {
-        width: '100%',
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-    },
-    progressSegment: {
-        width: '100%',
-        height: 12,
-        overflow: 'hidden',
-        borderRadius: 6,
-        borderCurve: 'continuous',
-        backgroundColor: T.borderLight,
-        marginBottom: 12,
-    },
-    progressSegmentCompleteWrap: {
-        backgroundColor: T.accentSubtle,
-    },
-    progressFill: {
-        width: '100%',
-        height: '100%',
-        borderRadius: 6,
-        borderCurve: 'continuous',
-        backgroundColor: 'transparent',
-    },
-    progressSegmentComplete: {
-        backgroundColor: '#FFC21C',
-    },
-    activityIcon: {
-        position: 'relative',
-        width: 56,
-        height: 56,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'transparent',
-        marginBottom: 4,
-    },
-    activityIconComplete: {
-        backgroundColor: 'transparent',
-    },
-    activityLabel: {
-        minHeight: 32,
-        paddingHorizontal: 4,
-        textAlign: 'center',
-        fontFamily: 'Allo-Bold',
-        fontSize: 12,
-        lineHeight: 16,
-        color: T.ink,
-    },
-    activityLabelComplete: {
-        color: T.primary,
-    },
-    resumeStrip: {
-        marginTop: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 12,
-        borderRadius: T.radii.tile,
-        borderCurve: 'continuous',
-        backgroundColor: T.surface,
-        borderWidth: 1,
-        borderColor: T.borderLight,
-    },
-    resumeRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    resumeIconCircle: {
-        width: 36,
-        height: 36,
-        backgroundColor: 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    resumeTextCol: {
-        flex: 1,
-        paddingRight: 8,
-    },
-    resumeTitle: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14,
-        lineHeight: 18,
-        color: T.ink,
-    },
-    resumeActionPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 14,
-        borderCurve: 'continuous',
-        backgroundColor: T.accentSoft,
-    },
-    resumeActionText: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 12.5,
-        lineHeight: 16,
-        color: T.ink,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        container: { flex: 1, marginTop: 8 },
+        mascotStage: {
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+        },
+        card: {
+            flex: 1,
+            minHeight: 260,
+            paddingHorizontal: 24,
+            paddingTop: 24,
+            paddingBottom: 112,
+            borderTopLeftRadius: T.radii.sheet,
+            borderTopRightRadius: T.radii.sheet,
+            borderCurve: 'continuous',
+            backgroundColor: T.isDark ? '#000000' : T.card,
+            borderWidth: 1,
+            borderBottomWidth: 0,
+            borderColor: T.isDark ? T.borderLight : T.card,
+            ...T.cardShadow,
+        },
+        cardHeader: {
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+        },
+        titleGroup: {
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingRight: 12,
+        },
+        headingGroup: {
+            flex: 1,
+            gap: 4,
+        },
+        title: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 20,
+            lineHeight: 25,
+            color: T.ink,
+            letterSpacing: -0.35,
+        },
+        whisper: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            lineHeight: 18,
+            color: T.textSecondary,
+        },
+        countPill: {
+            minWidth: 72,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: T.radii.control,
+            borderCurve: 'continuous',
+            backgroundColor: T.goldCtaBg,
+        },
+        count: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 18,
+            lineHeight: 22,
+            color: T.goldCtaText,
+            fontVariant: ['tabular-nums'],
+        },
+        activities: {
+            flexDirection: 'row',
+            gap: 8,
+            marginTop: 16,
+        },
+        activity: {
+            flex: 1,
+        },
+        activityColumnInner: {
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'flex-start',
+        },
+        progressSegment: {
+            width: '100%',
+            height: 12,
+            overflow: 'hidden',
+            borderRadius: 6,
+            borderCurve: 'continuous',
+            backgroundColor: T.borderLight,
+            marginBottom: 12,
+        },
+        progressSegmentCompleteWrap: {
+            backgroundColor: T.accentSubtle,
+        },
+        progressFill: {
+            width: '100%',
+            height: '100%',
+            borderRadius: 6,
+            borderCurve: 'continuous',
+            backgroundColor: 'transparent',
+        },
+        progressSegmentComplete: {
+            backgroundColor: '#FFC21C',
+        },
+        activityIcon: {
+            position: 'relative',
+            width: 56,
+            height: 56,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'transparent',
+            marginBottom: 4,
+        },
+        activityIconComplete: {
+            backgroundColor: 'transparent',
+        },
+        activityLabel: {
+            minHeight: 32,
+            paddingHorizontal: 4,
+            textAlign: 'center',
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            lineHeight: 16,
+            color: T.ink,
+        },
+        activityLabelComplete: {
+            color: T.primary,
+        },
+        resumeStrip: {
+            marginTop: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 12,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            backgroundColor: T.isDark ? T.card : T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        resumeRow: {
+            width: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+        },
+        resumeIconCircle: {
+            width: 36,
+            height: 36,
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12,
+        },
+        resumeTextCol: {
+            flex: 1,
+            paddingRight: 8,
+        },
+        resumeTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14,
+            lineHeight: 18,
+            color: T.ink,
+        },
+        resumeActionPill: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: 14,
+            borderCurve: 'continuous',
+            backgroundColor: T.goldCtaBg,
+        },
+        resumeActionText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12.5,
+            lineHeight: 16,
+            color: T.goldCtaText,
+        },
+    });

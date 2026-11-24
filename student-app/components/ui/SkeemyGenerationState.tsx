@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { loadMascotClip } from '@/components/mascotClip';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { haptics } from '@/lib/haptics';
 
@@ -71,6 +74,8 @@ export function SkeemyGenerationState({
     onBack,
     backLabel = 'Go back',
 }: SkeemyGenerationStateProps) {
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
     const [retryPressed, setRetryPressed] = useState(false);
     const safeErrorMessage = toFriendlyErrorMessage(errorMessage);
@@ -90,7 +95,7 @@ export function SkeemyGenerationState({
                 },
             ]}
         >
-            <StatusBar style="dark" />
+            <StatusBar style={T.statusBarStyle} />
 
             <View style={styles.centerStage}>
                 {phase === 'loading' ? (
@@ -164,85 +169,86 @@ export function SkeemyGenerationState({
     );
 }
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 28,
-    },
-    centerStage: {
-        width: '100%',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 10,
-    },
-    title: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 21,
-        lineHeight: 27,
-        letterSpacing: -0.3,
-        color: DASHBOARD_THEME.ink,
-        textAlign: 'center',
-        marginTop: 6,
-    },
-    subtitle: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        lineHeight: 20,
-        color: DASHBOARD_THEME.textSecondary,
-        textAlign: 'center',
-        maxWidth: 310,
-    },
-    actionsWrap: {
-        width: '100%',
-        maxWidth: 260,
-        marginTop: 18,
-        gap: 12,
-    },
-    retryBase: {
-        backgroundColor: DASHBOARD_THEME.primary,
-        borderRadius: 26,
-        borderCurve: 'continuous',
-        paddingBottom: 4,
-        shadowColor: DASHBOARD_THEME.ink,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.16,
-        shadowRadius: 12,
-        elevation: 6,
-    },
-    retryFace: {
-        height: 50,
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.accent,
-        borderWidth: 2,
-        borderColor: DASHBOARD_THEME.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    retryFacePressed: {
-        transform: [{ translateY: 3 }],
-    },
-    retryLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 15.5,
-        color: DASHBOARD_THEME.ink,
-    },
-    backBtn: {
-        height: 46,
-        borderRadius: 23,
-        borderCurve: 'continuous',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    backLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 14.5,
-        color: DASHBOARD_THEME.ink,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+            backgroundColor: T.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 28,
+        },
+        centerStage: {
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+        },
+        title: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 21,
+            lineHeight: 27,
+            letterSpacing: -0.3,
+            color: T.ink,
+            textAlign: 'center',
+            marginTop: 6,
+        },
+        subtitle: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            lineHeight: 20,
+            color: T.textSecondary,
+            textAlign: 'center',
+            maxWidth: 310,
+        },
+        actionsWrap: {
+            width: '100%',
+            maxWidth: 260,
+            marginTop: 18,
+            gap: 12,
+        },
+        retryBase: {
+            backgroundColor: T.primarySolid,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            paddingBottom: 4,
+            shadowColor: T.isDark ? '#000000' : T.ink,
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.16,
+            shadowRadius: 12,
+            elevation: 6,
+        },
+        retryFace: {
+            height: 50,
+            borderRadius: 24,
+            borderCurve: 'continuous',
+            backgroundColor: T.accent,
+            borderWidth: 2,
+            borderColor: T.primarySolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        retryFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        retryLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 15.5,
+            color: T.goldCtaText,
+        },
+        backBtn: {
+            height: 46,
+            borderRadius: 23,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        backLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            color: T.ink,
+        },
+    });

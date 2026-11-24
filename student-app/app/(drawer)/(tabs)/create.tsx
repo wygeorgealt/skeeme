@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { CreateBottomSheet } from '@/components/dashboard/CreateBottomSheet';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import { useDashboardTheme } from '@/components/dashboard/dashboardTokens';
 
 export default function CreateTabFallback() {
+    const T = useDashboardTheme();
     const router = useRouter();
     const [visible, setVisible] = useState(true);
 
@@ -18,7 +19,7 @@ export default function CreateTabFallback() {
     };
 
     return (
-        <View style={{ flex: 1, backgroundColor: DASHBOARD_THEME.surface }}>
+        <View style={{ flex: 1, backgroundColor: T.surface }}>
             <CreateBottomSheet visible={visible} onClose={handleClose} />
         </View>
     );

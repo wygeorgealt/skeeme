@@ -1,0 +1,13 @@
+appId: com.skeeme.app
+flows:
+  - 01-guest-onboarding-and-walkthrough.yaml
+  - 02-notes-spark-and-free-limits.yaml
+  - 03-daily-glow-full-loop.yaml
+  - 04-profile-settings-and-paywall.yaml
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-guest-onboarding-and-walkthrough
+    - 02-notes-spark-and-free-limits
+    - 03-daily-glow-full-loop
+    - 04-profile-settings-and-paywall

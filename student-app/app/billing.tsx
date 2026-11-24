@@ -1,5 +1,6 @@
 import { Text } from '@/components/ui/Text';
-import { View, ScrollView, TouchableOpacity, RefreshControl, Alert, useColorScheme, StyleSheet } from 'react-native';
+import { View, ScrollView, TouchableOpacity, RefreshControl, Alert, StyleSheet } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Stack, router } from 'expo-router';

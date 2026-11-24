@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, StyleSheet, useColorScheme, ViewStyle } from 'react-native';
+import { View, StyleSheet, ViewStyle } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 
 interface IosCardProps {

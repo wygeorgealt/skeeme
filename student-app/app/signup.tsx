@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
     KeyboardAvoidingView,
     Platform,
@@ -20,7 +20,10 @@ import {
     AuthHero,
     AuthPasswordField,
 } from '@/components/auth/AuthPrimitives';
-import { DASHBOARD_THEME } from '@/components/dashboard/dashboardTokens';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
 import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
@@ -30,6 +33,8 @@ import { isPostHogEnabled, posthog } from '@/lib/posthog';
 import { useAuthStore } from '@/store/authStore';
 
 export default function SignupScreen() {
+    const T = useDashboardTheme();
+    const s = useMemo(() => createStyles(T), [T]);
     const [animKey, setAnimKey] = useState(0);
 
     useFocusEffect(
@@ -49,22 +54,23 @@ export default function SignupScreen() {
     const [passwordError, setPasswordError] = useState('');
 
     const getPasswordStrength = () => {
+        const warnColor = T.isDark ? '#FBBF24' : '#F59E0B';
         if (!password) return { label: '', color: 'transparent', pct: 0 };
         if (password.length < 8) {
-            return { label: 'Too weak', color: DASHBOARD_THEME.destructive, pct: 20 };
+            return { label: 'Too weak', color: T.destructive, pct: 20 };
         }
         if (password.length < 10) {
-            return { label: 'Weak', color: '#F59E0B', pct: 40 };
+            return { label: 'Weak', color: warnColor, pct: 40 };
         }
         const hasUpper = /[A-Z]/.test(password);
         const hasNumber = /[0-9]/.test(password);
         const hasSpecial = /[^A-Za-z0-9]/.test(password);
         const score = [hasUpper, hasNumber, hasSpecial].filter(Boolean).length;
         if (score === 3 && password.length >= 10) {
-            return { label: 'Strong', color: DASHBOARD_THEME.primary, pct: 100 };
+            return { label: 'Strong', color: T.primary, pct: 100 };
         }
-        if (score >= 2) return { label: 'Good', color: '#F59E0B', pct: 70 };
-        return { label: 'Fair', color: '#F59E0B', pct: 50 };
+        if (score >= 2) return { label: 'Good', color: warnColor, pct: 70 };
+        return { label: 'Fair', color: warnColor, pct: 50 };
     };
     const strength = getPasswordStrength();
 
@@ -161,7 +167,7 @@ export default function SignupScreen() {
 
     return (
         <View style={s.root}>
-            <StatusBar style="dark" />
+            <StatusBar style={T.statusBarStyle} />
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={s.flex1}
@@ -329,91 +335,92 @@ export default function SignupScreen() {
     );
 }
 
-const s = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: DASHBOARD_THEME.surface,
-    },
-    flex1: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 22,
-        paddingTop: 18,
-    },
-    fieldsStack: {
-        gap: 16,
-    },
-    strengthArea: {
-        marginTop: 12,
-        paddingHorizontal: 4,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-    },
-    strengthTrack: {
-        flex: 1,
-        height: 7,
-        borderRadius: 4,
-        borderCurve: 'continuous',
-        backgroundColor: DASHBOARD_THEME.borderLight,
-        borderWidth: 1,
-        borderColor: DASHBOARD_THEME.border,
-        overflow: 'hidden',
-    },
-    strengthFill: {
-        height: '100%',
-        borderRadius: 4,
-    },
-    strengthLabel: {
-        fontFamily: 'Allo-Bold',
-        fontSize: 11.5,
-        letterSpacing: 0.5,
-        textTransform: 'uppercase',
-    },
-    bannerWrap: {
-        marginTop: 16,
-    },
-    errorText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 13.5,
-        lineHeight: 19,
-        color: DASHBOARD_THEME.destructive,
-        textAlign: 'center',
-    },
-    inlineLink: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.primary,
-    },
-    ctaWrap: {
-        marginTop: 26,
-    },
-    switchRow: {
-        marginTop: 22,
-        minHeight: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    switchText: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 14.5,
-        color: DASHBOARD_THEME.textSecondary,
-    },
-    switchLink: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.primary,
-    },
-    terms: {
-        fontFamily: 'Allo-Medium',
-        fontSize: 12,
-        lineHeight: 18,
-        color: DASHBOARD_THEME.textMuted,
-        textAlign: 'center',
-        marginTop: 16,
-        paddingHorizontal: 14,
-    },
-    legalLink: {
-        fontFamily: 'Allo-Bold',
-        color: DASHBOARD_THEME.primary,
-    },
-});
+const createStyles = (T: DashboardTheme) =>
+    StyleSheet.create({
+        root: {
+            flex: 1,
+            backgroundColor: T.surface,
+        },
+        flex1: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 22,
+            paddingTop: 18,
+        },
+        fieldsStack: {
+            gap: 16,
+        },
+        strengthArea: {
+            marginTop: 12,
+            paddingHorizontal: 4,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+        },
+        strengthTrack: {
+            flex: 1,
+            height: 7,
+            borderRadius: 4,
+            borderCurve: 'continuous',
+            backgroundColor: T.borderLight,
+            borderWidth: 1,
+            borderColor: T.border,
+            overflow: 'hidden',
+        },
+        strengthFill: {
+            height: '100%',
+            borderRadius: 4,
+        },
+        strengthLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11.5,
+            letterSpacing: 0.5,
+            textTransform: 'uppercase',
+        },
+        bannerWrap: {
+            marginTop: 16,
+        },
+        errorText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13.5,
+            lineHeight: 19,
+            color: T.destructive,
+            textAlign: 'center',
+        },
+        inlineLink: {
+            fontFamily: 'Allo-Bold',
+            color: T.primary,
+        },
+        ctaWrap: {
+            marginTop: 26,
+        },
+        switchRow: {
+            marginTop: 22,
+            minHeight: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        switchText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            color: T.textSecondary,
+        },
+        switchLink: {
+            fontFamily: 'Allo-Bold',
+            color: T.primary,
+        },
+        terms: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 12,
+            lineHeight: 18,
+            color: T.textMuted,
+            textAlign: 'center',
+            marginTop: 16,
+            paddingHorizontal: 14,
+        },
+        legalLink: {
+            fontFamily: 'Allo-Bold',
+            color: T.primary,
+        },
+    });

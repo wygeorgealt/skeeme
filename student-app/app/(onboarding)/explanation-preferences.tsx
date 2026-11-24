@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ScrollView, View, useColorScheme } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { OnboardingCard } from '@/components/onboarding/OnboardingCard';
 import { OnboardingReveal } from '@/components/onboarding/OnboardingReveal';
 import { OnboardingProgress } from '@/components/onboarding/OnboardingProgress';
