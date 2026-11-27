@@ -1,30 +1,44 @@
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+    focusManager,
+    onlineManager,
+    QueryClient,
+    QueryClientProvider,
+} from '@tanstack/react-query';
 import NetInfo from '@react-native-community/netinfo';
+import { AppState, Platform } from 'react-native';
 import type { AxiosError } from 'axios';
-import { createElement, type ReactNode } from 'react';
+import { createElement, useEffect, type ReactNode } from 'react';
 
 onlineManager.setEventListener((setOnline) =>
     NetInfo.addEventListener((state) => {
         setOnline(state.isConnected !== false && state.isInternetReachable !== false);
-    })
+    }),
 );
 
-const queryClient = new QueryClient({
+export const queryClient = new QueryClient({
     defaultOptions: {
         queries: {
             retry: (failureCount, error) => {
                 const status = (error as AxiosError).response?.status;
-                // Retrying a definitive HTTP failure creates duplicate requests
-                // and duplicate failure UI. A transient connection failure gets
-                // one quiet retry before the app falls back to cached data.
-                return !status && failureCount < 1;
+                // Do not retry definitive 4xx/5xx HTTP errors; allow 2 retries on transient network loss.
+                return !status && failureCount < 2;
             },
-            refetchOnWindowFocus: false,
-            staleTime: 5 * 60 * 1000, // 5 minutes
+            retryDelay: (attemptIndex) => Math.min(1000 * Math.pow(2, attemptIndex), 8000),
+            refetchOnReconnect: 'always',
+            refetchOnWindowFocus: true,
+            staleTime: 5 * 60 * 1000,
         },
     },
 });
 
 export function QueryProvider({ children }: { children: ReactNode }) {
+    useEffect(() => {
+        if (Platform.OS === 'web') return;
+        const sub = AppState.addEventListener('change', (status) => {
+            focusManager.setFocused(status === 'active');
+        });
+        return () => sub.remove();
+    }, []);
+
     return createElement(QueryClientProvider, { client: queryClient }, children);
 }

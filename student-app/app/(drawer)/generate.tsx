@@ -41,10 +41,12 @@ import {
     OFFLINE_ERROR_MESSAGE,
     api,
     checkIsOffline,
+    getFriendlyErrorMessage,
     isCurrentlyOffline,
     isNetworkUnavailableError,
 } from '@/lib/api';
 import { posthog } from '@/lib/posthog';
+import { isProUser } from '@/lib/plan';
 import { markGenerationSuccess } from '@/lib/storeReview';
 import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
 import { haptics } from '@/lib/haptics';
@@ -372,6 +374,7 @@ export default function GenerateQuizScreen() {
                         style: 'destructive',
                         onPress: () => {
                             streamCleanupRef.current?.();
+                            isGeneratingRef.current = false;
                             setQuestions([]);
                             setIsLoading(false);
                             if (timerRef.current) clearInterval(timerRef.current);
@@ -466,10 +469,12 @@ export default function GenerateQuizScreen() {
                         setExtractionId(res.data.extraction_id);
                     }
                 } catch (e: any) {
-                    Alert.alert(
-                        'Extraction Failed',
-                        e.response?.data?.message || 'Could not extract text from document.',
-                    );
+                    if (e?.response?.data?.code !== 'daily_limit_reached') {
+                        Alert.alert(
+                            'Extraction Failed',
+                            getFriendlyErrorMessage(e, 'Could not extract text from this document.'),
+                        );
+                    }
                     setSelectedFile(null);
                     setExtractionId(null);
                 } finally {
@@ -511,11 +516,14 @@ export default function GenerateQuizScreen() {
         [mode, difficulty, format, timerEnabled, timerMinutes, startTimer],
     );
 
+    const isGeneratingRef = useRef(false);
+
     const handleGenerate = async (override?: {
         topic: string;
         content?: string | null;
         extractionId?: string | null;
     }) => {
+        if (isGeneratingRef.current) return;
         const effectiveTopic = override?.topic ?? topic;
         const effectiveContent =
             override !== undefined
@@ -558,6 +566,7 @@ export default function GenerateQuizScreen() {
         }
 
         setIsLoading(true);
+        isGeneratingRef.current = true;
         if (minLoaderTimerRef.current) {
             clearTimeout(minLoaderTimerRef.current);
             minLoaderTimerRef.current = null;
@@ -613,23 +622,32 @@ export default function GenerateQuizScreen() {
                         }
                     },
                     onComplete: (fullText) => {
+                        isGeneratingRef.current = false;
                         finishGeneration(fullText || accumulatedJson);
                     },
                     onError: (error, isDailyLimitReached) => {
+                        isGeneratingRef.current = false;
                         setIsLoading(false);
                         setMinLoaderDone(true);
                         if (!isDailyLimitReached) {
                             setGenerationError(
                                 isNetworkUnavailableError(error)
                                     ? OFFLINE_ERROR_MESSAGE
-                                    : error ||
-                                          'Could not generate your quiz right now. Please try again.',
+                                    : error === 'non_educational'
+                                      ? 'Skeemy quizzes are for study subjects like maths, science, history, languages, and exam prep.'
+                                      : error === 'incomplete_response'
+                                        ? 'The AI returned an incomplete quiz. Please try again.'
+                                        : getFriendlyErrorMessage(
+                                              error,
+                                              'Could not generate your quiz right now. Please try again.',
+                                          ),
                             );
                         }
                     },
                 },
             );
         } catch (err) {
+            isGeneratingRef.current = false;
             setIsLoading(false);
             setMinLoaderDone(true);
             setGenerationError(
@@ -664,6 +682,11 @@ export default function GenerateQuizScreen() {
                 true,
             );
             setIsFinished(true);
+            posthog.capture('quiz_completed', {
+                score_percentage: computedScore,
+                total_questions: questions.length,
+                difficulty,
+            });
             void saveHistory();
             return;
         }
@@ -701,13 +724,7 @@ export default function GenerateQuizScreen() {
     if (questions.length === 0) {
         const canGenerate =
             mode === 'topic' ? topic.trim().length > 0 : selectedFile !== null && !isExtracting;
-        const maxQuizCount =
-            !isGuest &&
-            user?.plan_name &&
-            user.plan_name !== 'free' &&
-            user.plan_name !== 'guest'
-                ? 30
-                : 10;
+        const maxQuizCount = isProUser(user, isGuest) ? 30 : 10;
 
         return (
             <View style={[styles.root, { backgroundColor: T.surface }]}>

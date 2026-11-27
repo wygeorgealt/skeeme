@@ -22,6 +22,7 @@ import { ONBOARDING_BLUE, onboardingStyles } from '@/components/onboarding/onboa
 import { Text } from '@/components/ui/Text';
 import { Colors } from '@/constants/theme';
 import { haptics } from '@/lib/haptics';
+import { posthog } from '@/lib/posthog';
 import { api } from '@/lib/api';
 import {
     cancelDailyLearningReminder,
@@ -136,6 +137,10 @@ export default function RemindersScreen() {
                     });
                 }
                 await completeOnboarding();
+                posthog.capture('onboarding_completed', {
+                    reminders_enabled: remindersEnabled,
+                    is_guest: false,
+                });
                 router.replace('/(drawer)/(tabs)');
                 return;
             }
@@ -159,6 +164,10 @@ export default function RemindersScreen() {
                 });
             }
             await completeOnboarding();
+            posthog.capture('onboarding_completed', {
+                reminders_enabled: remindersEnabled,
+                is_guest: true,
+            });
             await useGuestWalkthroughStore.getState().startWalkthrough();
             router.replace('/(drawer)/(tabs)');
         } catch (error) {

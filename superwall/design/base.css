@@ -269,14 +269,6 @@ button,
   pointer-events: none;
 }
 
-.mascot-glow {
-  position: absolute;
-  inset: -12%;
-  border-radius: var(--radius-full);
-  background: var(--color-glow);
-  pointer-events: none;
-}
-
 .mascot-media {
   position: relative;
   display: block;

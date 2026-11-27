@@ -1,4 +1,4 @@
-import { api } from '@/lib/api';
+import { api, getFriendlyErrorMessage } from '@/lib/api';
 import { Platform, Alert } from 'react-native';
 
 type GoogleSignInPackage = typeof import('@react-native-google-signin/google-signin');
@@ -54,8 +54,8 @@ export async function signInWithGoogle(firstName = ''): Promise<{
 
     if (!GoogleSignin) {
         Alert.alert(
-            'Native Module Missing',
-            'Google Sign-In requires a custom dev build. It will not work in Expo Go. Please run `npx expo run:android` or use EAS Build.',
+            'Google Sign-In unavailable',
+            'Google Sign-In is not available on this device right now. Try signing in with email instead.',
         );
         return null;
     }
@@ -84,31 +84,18 @@ export async function signInWithGoogle(firstName = ''): Promise<{
             Alert.alert('Error', 'Google Play Services are not available on this device.');
             return null;
         } else {
-            const message = error.response?.data?.message || error.message || 'Google Sign-In failed.';
-            Alert.alert('Authentication Error', message);
+            const message = getSocialAuthErrorMessage(
+                error,
+                'Google Sign-In failed. Please try again.',
+            );
+            Alert.alert('Sign-In Failed', message);
             return null;
         }
     }
 }
 
 export function getSocialAuthErrorMessage(error: unknown, fallback: string): string {
-    if (!error || typeof error !== 'object') return fallback;
-
-    const candidate = error as {
-        message?: unknown;
-        response?: { data?: { message?: unknown } | string };
-    };
-    const responseMessage = typeof candidate.response?.data === 'string'
-        ? candidate.response.data
-        : candidate.response?.data?.message;
-
-    if (typeof responseMessage === 'string' && responseMessage.trim()) {
-        return responseMessage.trim();
-    }
-    if (typeof candidate.message === 'string' && candidate.message.trim()) {
-        return candidate.message.trim();
-    }
-    return fallback;
+    return getFriendlyErrorMessage(error, fallback);
 }
 
 export async function signInWithApple(firstName = ''): Promise<{

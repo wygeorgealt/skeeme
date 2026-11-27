@@ -14,6 +14,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/redis/go-redis/v9"
 	"skeeme-go/internal/ai"
+	"skeeme-go/internal/apierror"
 	"skeeme-go/internal/middleware"
 	dailyusage "skeeme-go/internal/usage"
 )
@@ -120,35 +121,26 @@ func (h *AIHandler) reserveDailyUsage(w http.ResponseWriter, r *http.Request, us
 		return reservation, true
 	}
 
-	w.Header().Set("Content-Type", "application/json")
 	if err == dailyusage.ErrGuestLimitReached {
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]any{
-			"error":   "guest_limit_reached",
-			"code":    "guest_limit_reached",
-			"feature": string(feature),
-			"limit":   1,
-			"used":    1,
-			"message": "Create a free account to save your progress and keep generating.",
-		})
+		apierror.Write(w, http.StatusTooManyRequests, apierror.UsageLimit, "guest_limit_reached",
+			"Create a free account to save your progress and keep generating.",
+			map[string]any{"feature": string(feature), "limit": 1, "used": 1})
 		return dailyusage.Reservation{}, false
 	}
 	if err == dailyusage.ErrDailyLimitReached {
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]any{
-			"error":    "daily_limit_reached",
-			"code":     "daily_limit_reached",
-			"feature":  string(feature),
-			"limit":    reservation.Limit,
-			"used":     reservation.Limit,
-			"reset_at": dailyusage.NextResetUTC(time.Now()).Format(time.RFC3339),
-		})
+		apierror.Write(w, http.StatusTooManyRequests, apierror.UsageLimit, "daily_limit_reached", "",
+			map[string]any{
+				"feature":  string(feature),
+				"limit":    reservation.Limit,
+				"used":     reservation.Limit,
+				"reset_at": dailyusage.NextResetUTC(time.Now()).Format(time.RFC3339),
+			})
 		return dailyusage.Reservation{}, false
 	}
 
 	log.Printf("[aiHandler] Daily usage authorization failed for user %d feature %s: %v", userID, feature, err)
-	w.WriteHeader(http.StatusInternalServerError)
-	json.NewEncoder(w).Encode(map[string]string{"error": "usage_authorization_failed"})
+	apierror.Write(w, http.StatusServiceUnavailable, apierror.ServiceUnavailable, "usage_authorization_failed",
+		"We couldn't start this right now. Please try again in a moment.", nil)
 	return dailyusage.Reservation{}, false
 }
 
@@ -172,27 +164,23 @@ func (h *AIHandler) completeDailyUsage(reservation dailyusage.Reservation) {
 func (h *AIHandler) Solve(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUser(r.Context())
 	if user == nil {
-		http.Error(w, `{"error":"Authentication required. Please log in to solve problems."}`, http.StatusUnauthorized)
+		apierror.Write(w, http.StatusUnauthorized, apierror.Authentication, "unauthenticated", "Authentication required. Please log in to solve problems.", nil)
 		return
 	}
 
 	if !h.checkRateLimit(r.Context(), user.ID) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]string{
-			"error": "Too many requests. Please wait a moment before solving another problem.",
-		})
+		apierror.Write(w, http.StatusTooManyRequests, apierror.Cooldown, "rate_limited", "Too many requests. Please wait a moment before solving another problem.", nil)
 		return
 	}
 
 	var req ai.SolveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Invalid request payload", nil)
 		return
 	}
 
 	if strings.TrimSpace(req.ImageBase64) == "" {
-		http.Error(w, `{"error":"Image is required. Please capture or upload a clear photo of the problem."}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Image is required. Please capture or upload a clear photo of the problem.", nil)
 		return
 	}
 
@@ -255,27 +243,23 @@ func (h *AIHandler) Solve(w http.ResponseWriter, r *http.Request) {
 func (h *AIHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUser(r.Context())
 	if user == nil {
-		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+		apierror.Write(w, http.StatusUnauthorized, apierror.Authentication, "unauthenticated", "Unauthorized", nil)
 		return
 	}
 
 	if !h.checkRateLimit(r.Context(), user.ID) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]string{
-			"error": "Too many requests. Please wait a moment.",
-		})
+		apierror.Write(w, http.StatusTooManyRequests, apierror.Cooldown, "rate_limited", "Too many requests. Please wait a moment.", nil)
 		return
 	}
 
 	var req ai.ChatRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Invalid request payload", nil)
 		return
 	}
 
 	if len(req.Messages) == 0 {
-		http.Error(w, `{"error":"Messages array is required"}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Messages array is required", nil)
 		return
 	}
 
@@ -326,22 +310,18 @@ func (h *AIHandler) Chat(w http.ResponseWriter, r *http.Request) {
 func (h *AIHandler) GenerateQuiz(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUser(r.Context())
 	if user == nil {
-		http.Error(w, `{"error":"Authentication required. Please log in to generate quizzes."}`, http.StatusUnauthorized)
+		apierror.Write(w, http.StatusUnauthorized, apierror.Authentication, "unauthenticated", "Authentication required. Please log in to generate quizzes.", nil)
 		return
 	}
 
 	if !h.checkRateLimit(r.Context(), user.ID) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]string{
-			"error": "Too many requests. Please wait a moment before generating another quiz.",
-		})
+		apierror.Write(w, http.StatusTooManyRequests, apierror.Cooldown, "rate_limited", "Too many requests. Please wait a moment before generating another quiz.", nil)
 		return
 	}
 
 	var req ai.QuizRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Invalid request payload", nil)
 		return
 	}
 
@@ -378,7 +358,7 @@ func (h *AIHandler) GenerateQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.TrimSpace(content) == "" {
-		http.Error(w, `{"error":"Please provide a topic or document to generate a quiz."}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Please provide a topic or document to generate a quiz.", nil)
 		return
 	}
 
@@ -441,22 +421,18 @@ func (h *AIHandler) GenerateQuiz(w http.ResponseWriter, r *http.Request) {
 func (h *AIHandler) GenerateFlashcards(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUser(r.Context())
 	if user == nil {
-		http.Error(w, `{"error":"Authentication required. Please log in to generate flashcards."}`, http.StatusUnauthorized)
+		apierror.Write(w, http.StatusUnauthorized, apierror.Authentication, "unauthenticated", "Authentication required. Please log in to generate flashcards.", nil)
 		return
 	}
 
 	if !h.checkRateLimit(r.Context(), user.ID) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]string{
-			"error": "Too many requests. Please wait a moment before generating more flashcards.",
-		})
+		apierror.Write(w, http.StatusTooManyRequests, apierror.Cooldown, "rate_limited", "Too many requests. Please wait a moment before generating more flashcards.", nil)
 		return
 	}
 
 	var req ai.FlashcardRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Invalid request payload", nil)
 		return
 	}
 
@@ -493,7 +469,7 @@ func (h *AIHandler) GenerateFlashcards(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.TrimSpace(content) == "" {
-		http.Error(w, `{"error":"Please provide a topic or upload a document to generate flashcards."}`, http.StatusBadRequest)
+		apierror.Write(w, http.StatusBadRequest, apierror.Validation, "invalid_request", "Please provide a topic or upload a document to generate flashcards.", nil)
 		return
 	}
 

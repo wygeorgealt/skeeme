@@ -7,7 +7,9 @@ import '../global.css';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
-import { QueryProvider } from '@/components/QueryProvider';
+import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
+import { appStorage } from '@/lib/storage';
+import { QueryProvider, queryClient } from '@/components/QueryProvider';
 import { useStudent } from '@/hooks/useStudent';
 import { View, useColorScheme as useNativeColorScheme, LogBox, TouchableOpacity, TextStyle, Platform, AppState, Appearance } from 'react-native';
 import { cssInterop, useColorScheme as useTailwindColorScheme } from 'nativewind';
@@ -28,7 +30,7 @@ import AnimatedSplash from '@/components/AnimatedSplash';
 import Animated, { FadeOut } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
-// import { posthog, OptionalPostHogProvider } from '@/lib/posthog';
+import { posthog, OptionalPostHogProvider } from '@/lib/posthog';
 import { SuperwallProviderWrapper } from '@/lib/monetization';
 import * as SystemUI from 'expo-system-ui';
 import DangerTriangle from '@/assets/icons/pikaicons/troubleshoot.svg';
@@ -201,11 +203,44 @@ export default function RootLayout() {
   useEffect(() => {
     if (segments.length > 0) {
       const currentRoute = segments.join('/');
-      // posthog.screen(currentRoute);
+      posthog.screen(currentRoute);
     }
   }, [segments]);
 
   const storeTheme = useAuthStore((s) => s.theme);
+  const pendingPostSignupPaywall = useUpgradeFlowStore((s) => s.pendingPostSignupPaywall);
+
+  // Show onboarding_trigger paywall once right after a new free user completes save-study-plan signup
+  useEffect(() => {
+    if (!pendingPostSignupPaywall || !user || isGuest || !onboardingComplete) return;
+    if (segments[0] !== '(drawer)') return;
+
+    const isFreeUser =
+      !user.is_premium && (!user.plan_name || user.plan_name === 'free');
+    if (!isFreeUser) {
+      useUpgradeFlowStore.getState().consumePostSignupPaywall();
+      return;
+    }
+
+    let cancelled = false;
+    const storageKey = `post_signup_paywall_shown_${user.id}`;
+    void (async () => {
+      const alreadyShown = await appStorage.getItem(storageKey);
+      if (cancelled) return;
+      if (!useUpgradeFlowStore.getState().consumePostSignupPaywall()) return;
+      if (alreadyShown) return;
+      await appStorage.setItem(storageKey, 'true');
+      if (cancelled) return;
+      router.push({
+        pathname: '/paywall' as any,
+        params: { fromOnboarding: 'true' },
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingPostSignupPaywall, user, isGuest, onboardingComplete, segments, router]);
   const effectiveScheme = useColorScheme();
   const isDark = effectiveScheme === 'dark';
 
@@ -269,7 +304,8 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: rootBg }}>
       <View style={{ flex: 1, backgroundColor: rootBg }}>
-        <SuperwallProviderWrapper>
+        <OptionalPostHogProvider>
+          <SuperwallProviderWrapper>
           <QueryProvider>
             <PollingSync user={user} />
             <ServiceHealthMonitor userId={user?.id ?? null} />
@@ -284,9 +320,19 @@ export default function RootLayout() {
 
               {/* High-Fidelity Animated Splash Overlay */}
               {!isAnimationFinished && (
-                <Animated.View exiting={FadeOut.duration(500)} style={{ position: 'absolute', zIndex: 99999, width: '100%', height: '100%' }}>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 99999,
+                  }}
+                >
                   <AnimatedSplash onFinish={finishSplashAnimation} />
-                </Animated.View>
+                </View>
               )}
 
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: rootBg } }}>
@@ -355,20 +401,6 @@ export default function RootLayout() {
                       To keep everything working properly, please update Skeeme to continue.
                     </Text>
 
-                    {updateMinVersion && (
-                      <Text
-                        style={{
-                          marginTop: 6,
-                          fontSize: 12,
-                          fontWeight: '700',
-                          color: tailwindScheme === 'dark' ? '#94A3B8' : '#64748B',
-                          textAlign: 'center',
-                        }}
-                      >
-                        Minimum required: {updateMinVersion}
-                      </Text>
-                    )}
-
                     <TouchableOpacity
                       activeOpacity={0.9}
                       onPress={() => {
@@ -404,6 +436,7 @@ export default function RootLayout() {
             </ThemeProvider>
           </QueryProvider>
         </SuperwallProviderWrapper>
+        </OptionalPostHogProvider>
       </View>
     </GestureHandlerRootView>
   );
@@ -446,28 +479,79 @@ function ServiceHealthMonitor({ userId }: { userId: number | null }) {
   const setGlobalError = useAuthStore((state) => state.setGlobalError);
 
   useEffect(() => {
-    if (connectionState === 'offline') return;
     let cancelled = false;
-    const probe = async () => {
-      try {
-        await api.get('system/app-version', { timeout: 5000, skipGlobalError: true } as any);
-        if (!cancelled) {
-          setConnectionState('online');
-          setGlobalError(null);
-        }
-      } catch {
-        // The API interceptor distinguishes an offline device from an unavailable server.
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const clearTimer = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
       }
     };
-    if (userId || connectionState === 'serverDown') {
-      probe();
+
+    const scheduleNextProbe = () => {
+      clearTimer();
+      if (cancelled || AppState.currentState !== 'active') return;
+      // Exponential backoff capped at 15s (3s -> 6s -> 12s -> 15s) while degraded/offline
+      const delayMs = Math.min(3000 * Math.pow(2, attempt), 15000);
+      attempt = Math.min(attempt + 1, 4);
+      retryTimer = setTimeout(() => {
+        void probe();
+      }, delayMs);
+    };
+
+    const probe = async () => {
+      if (cancelled) return;
+      try {
+        await api.get('system/app-version', {
+          timeout: 5000,
+          skipGlobalError: true,
+          noRetry: true,
+        } as any);
+        if (cancelled) return;
+        attempt = 0;
+        clearTimer();
+        const wasDisconnected = useAuthStore.getState().connectionState !== 'online';
+        setConnectionState('online');
+        setGlobalError(null);
+        if (wasDisconnected) {
+          void queryClient.refetchQueries({ type: 'active' });
+        }
+      } catch {
+        if (!cancelled && useAuthStore.getState().connectionState !== 'online') {
+          scheduleNextProbe();
+        }
+      }
+    };
+
+    if (connectionState !== 'online') {
+      scheduleNextProbe();
+    } else if (userId) {
+      void probe();
     }
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') probe();
+
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        attempt = 0;
+        void probe();
+      } else {
+        clearTimer();
+      }
     });
+
+    const unsubscribeNet = NetInfo.addEventListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) {
+        attempt = 0;
+        void probe();
+      }
+    });
+
     return () => {
       cancelled = true;
-      subscription.remove();
+      clearTimer();
+      appSub.remove();
+      unsubscribeNet();
     };
   }, [userId, connectionState, setConnectionState, setGlobalError]);
   return null;
@@ -568,7 +652,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         Something went wrong.
       </Text>
       <Text style={{ fontSize: 14, color: '#64748b', marginBottom: 24, textAlign: 'center' }}>
-        {error?.message || "We encountered an unexpected error. Our team has been notified."}
+        {__DEV__ && error?.message
+          ? error.message
+          : "We ran into an unexpected hiccup. Tap Try Again to reload."}
       </Text>
       <TouchableOpacity
         onPress={retry}

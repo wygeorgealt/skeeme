@@ -55,7 +55,7 @@ import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 import { haptics } from '@/lib/haptics';
 import { createDeckFromTopic } from '@/lib/flashcardsService';
-import { checkIsOffline } from '@/lib/api';
+import { checkIsOffline, getFriendlyErrorMessage } from '@/lib/api';
 import {
     AUTOSAVE_INTERVAL_MS,
     clampToWordLimit,
@@ -335,6 +335,35 @@ export default function NoteEditorScreen() {
         }, AUTOSAVE_INTERVAL_MS);
         return () => clearInterval(interval);
     }, [isDirty, hasContent, persistCurrentNote]);
+
+    // Flush unsaved note edits locally on unmount (e.g. session expiry / 401 redirect)
+    // so the user never loses in-progress work.
+    const latestDraftRef = useRef<{
+        isDirty: boolean;
+        hasContent: boolean;
+        payload: StudyNote;
+    } | null>(null);
+    latestDraftRef.current = {
+        isDirty,
+        hasContent,
+        payload: {
+            id: noteId,
+            title: title.trim(),
+            body,
+            images,
+            documents,
+            createdAt,
+            updatedAt: new Date().toISOString(),
+        },
+    };
+    useEffect(() => {
+        return () => {
+            const draft = latestDraftRef.current;
+            if (draft?.isDirty && draft.hasContent) {
+                void saveNote(draft.payload);
+            }
+        };
+    }, []);
 
     // Floating 3D Gold/Cobalt Save Capsule spring + Check morph animation
     const saveCapsuleVisible = (isDirty && hasContent) || saveMorphState === 'saved';
@@ -626,7 +655,10 @@ export default function NoteEditorScreen() {
             } catch (err: any) {
                 Alert.alert(
                     'Could not start generation',
-                    err?.message || 'Please check your connection and try again.',
+                    getFriendlyErrorMessage(
+                        err,
+                        'Please check your connection and try again.',
+                    ),
                 );
             } finally {
                 setStartingTransform(null);
@@ -712,7 +744,10 @@ export default function NoteEditorScreen() {
             } catch (err: any) {
                 Alert.alert(
                     'Extraction failed',
-                    err?.message || 'Could not extract text from this document.',
+                    getFriendlyErrorMessage(
+                        err,
+                        'Could not extract text from this document.',
+                    ),
                 );
             } finally {
                 setIsExtractingDocId(null);

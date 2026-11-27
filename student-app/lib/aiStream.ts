@@ -10,6 +10,8 @@
 
 import { useAuthStore } from '@/store/authStore';
 import { generateUUID } from '@/lib/utils';
+import { classifyError, type ErrorCategory } from '@/lib/errors';
+import { isProUser } from '@/lib/plan';
 import EventSource from 'react-native-sse';
 
 function getAIServiceBaseUrl(): string {
@@ -34,7 +36,7 @@ const AI_SERVICE_URL = getAIServiceBaseUrl();
 export interface StreamCallbacks {
     onToken?: (token: string) => void;
     onComplete?: (fullText: string) => void;
-    onError?: (error: string, isDailyLimitReached?: boolean) => void;
+    onError?: (error: string, isDailyLimitReached?: boolean, category?: ErrorCategory) => void;
     onStatus?: (message: string) => void;
     onDailyActivity?: (activity: unknown) => void;
 }
@@ -121,6 +123,27 @@ export function streamFromAI(
                 }
             }
 
+            const classified = classifyError(
+                errorData
+                    ? { ...errorData, status: event.xhrStatus }
+                    : { status: event.xhrStatus, message: event.message },
+                'Something went wrong while generating. Please try again.',
+                { defaultCategory: 'generation' },
+            );
+
+            if (classified.category === 'authentication') {
+                const { user, expireSession } = useAuthStore.getState();
+                if (user) void expireSession();
+                callbacks.onError?.(classified.message, false, 'authentication');
+                return;
+            }
+
+            if (classified.category === 'cooldown') {
+                useAuthStore.getState().toggleCooldownModal(true);
+                callbacks.onError?.(classified.message, true, 'cooldown');
+                return;
+            }
+
             if (errorData?.code === 'guest_limit_reached' || errorData?.error === 'guest_limit_reached') {
                 isDailyLimitReached = true;
                 import('expo-router').then(({ router }) => {
@@ -129,36 +152,42 @@ export function streamFromAI(
                 callbacks.onError?.(
                     errorData?.message || 'Create a free account to save your progress and keep generating.',
                     true,
+                    'usage_limit',
                 );
                 return;
             }
 
-            if (errorData?.code === 'daily_limit_reached' || errorData?.error === 'daily_limit_reached') {
-                isDailyLimitReached = true;
-                const endpointFeature: Record<string, 'scan' | 'quiz' | 'flashcard' | 'chat' | 'summary'> = {
-                    '/api/scan/solve': 'scan',
-                    '/api/scan/chat': 'chat',
-                    '/api/quizzes/generate': 'quiz',
-                    '/api/flashcards/generate': 'flashcard',
-                    '/api/summaries/generate': 'summary',
-                };
-                const responseFeature = errorData?.feature;
-                const validFeatures = ['scan', 'quiz', 'flashcard', 'chat', 'summary'];
-                const feature = validFeatures.includes(responseFeature)
-                    ? responseFeature
-                    : endpointFeature[endpoint];
-                useAuthStore.getState().togglePlanLimitModal(true, feature);
+            if (
+                classified.category === 'usage_limit' ||
+                errorData?.code === 'daily_limit_reached' ||
+                errorData?.error === 'daily_limit_reached'
+            ) {
+                const { user, isGuest } = useAuthStore.getState();
+                if (!isProUser(user, isGuest)) {
+                    isDailyLimitReached = true;
+                    const endpointFeature: Record<string, 'scan' | 'quiz' | 'flashcard' | 'chat' | 'summary'> = {
+                        '/api/scan/solve': 'scan',
+                        '/api/scan/chat': 'chat',
+                        '/api/quizzes/generate': 'quiz',
+                        '/api/flashcards/generate': 'flashcard',
+                        '/api/summaries/generate': 'summary',
+                    };
+                    const responseFeature = errorData?.feature;
+                    const validFeatures = ['scan', 'quiz', 'flashcard', 'chat', 'summary'];
+                    const feature = validFeatures.includes(responseFeature)
+                        ? responseFeature
+                        : endpointFeature[endpoint];
+                    useAuthStore.getState().togglePlanLimitModal(true, feature);
+                }
             }
 
             const rawErrorCode = typeof errorData?.error === 'string' ? errorData.error : '';
             const friendlyMsg =
-                typeof errorData?.message === 'string' && errorData.message.trim().length > 0
-                    ? errorData.message.trim()
-                    : rawErrorCode === 'non_educational'
-                      ? 'non_educational'
-                      : rawErrorCode === 'incomplete_response'
-                        ? 'incomplete_response'
-                        : 'Something went wrong while generating. Please try again.';
+                rawErrorCode === 'non_educational'
+                    ? 'non_educational'
+                    : rawErrorCode === 'incomplete_response'
+                      ? 'incomplete_response'
+                      : classified.message;
 
             // If the server explicitly emitted an error event (e.g. incomplete_response or stream_interrupted),
             // or if no text was received, report a clean user-facing error (never raw JSON).
@@ -166,7 +195,7 @@ export function streamFromAI(
                 if (__DEV__) {
                     console.warn(`[AI Stream] ❌ Stream error on ${endpoint}:`, event.data || event.message || rawErrorCode);
                 }
-                callbacks.onError?.(friendlyMsg, isDailyLimitReached);
+                callbacks.onError?.(friendlyMsg, isDailyLimitReached, classified.category);
             } else {
                 // If we have full text and connection simply closed without error event
                 callbacks.onComplete?.(fullText);

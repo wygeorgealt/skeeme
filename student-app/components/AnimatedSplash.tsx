@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Dimensions, Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
-    useSharedValue,
+    Easing,
     useAnimatedStyle,
-    withTiming,
-    withSpring,
     useReducedMotion,
+    useSharedValue,
+    withDelay,
+    withSequence,
+    withSpring,
+    withTiming,
 } from 'react-native-reanimated';
-import { AnimatedMascot } from '@/components/AnimatedMascot';
+import { StatusBar } from 'expo-status-bar';
 
 let splashCompletedState = false;
 const splashListeners = new Set<() => void>();
@@ -19,7 +22,7 @@ function markSplashCompleted() {
 }
 
 /**
- * Returns true once the initial AnimatedSplash overlay has finished and started fading out.
+ * Returns true once the initial AnimatedSplash overlay has finished and started revealing the app.
  */
 export function useSplashCompleted(): boolean {
     const [completed, setCompleted] = useState(splashCompletedState);
@@ -43,50 +46,147 @@ interface AnimatedSplashProps {
     onFinish: () => void;
 }
 
+const SKEEMY_YELLOW = '#FBE930';
+
 /**
- * Shows Skeemy opening his eyes while the app finishes starting.
+ * Full-bleed Skeemy Yellow app-icon splash that seamlessly continues the native launch
+ * storyboard, pops playfully, and zooms forward into the Welcome / Home screen.
+ *
+ * NOTE (Reanimated 4 / Fabric): Never mix static layout styles (`flex: 1`, `width`, `height`)
+ * on the same `<Animated.View>` as a `useAnimatedStyle` hook — keep layout on plain `<View>`
+ * wrappers so the container never collapses to `y = 0` behind the Dynamic Island.
  */
 export default function AnimatedSplash({ onFinish }: AnimatedSplashProps) {
     const reduceMotion = useReducedMotion();
+    const { width, height } = useWindowDimensions();
+    const screen = Dimensions.get('screen');
+    const stageWidth = Math.max(width, screen.width);
+    const stageHeight = Math.max(height, screen.height);
 
-    const BG_COLOR = '#0057B8';
-
-    // Animation values
-    const logoOpacity = useSharedValue(reduceMotion ? 1 : 0);
-    const logoScale = useSharedValue(reduceMotion ? 1 : 0.9);
+    const faceScale = useSharedValue(1);
+    const faceOpacity = useSharedValue(1);
+    const backdropOpacity = useSharedValue(1);
 
     useEffect(() => {
-        if (!reduceMotion) {
-            logoOpacity.value = withTiming(1, { duration: 800 });
-            logoScale.value = withSpring(1, { damping: 15, stiffness: 100 });
+        if (reduceMotion) {
+            backdropOpacity.value = withDelay(
+                350,
+                withTiming(0, { duration: 260, easing: Easing.out(Easing.quad) }),
+            );
+            const revealTimer = setTimeout(() => {
+                markSplashCompleted();
+            }, 320);
+            const doneTimer = setTimeout(() => {
+                onFinish();
+            }, 640);
+            return () => {
+                clearTimeout(revealTimer);
+                clearTimeout(doneTimer);
+            };
         }
 
-        const timer = setTimeout(() => {
+        // 1. Hold briefly on the full-yellow icon screen -> playful spring pop -> Spark Zoom forward
+        faceScale.value = withSequence(
+            withDelay(
+                180,
+                withTiming(0.9, { duration: 130, easing: Easing.out(Easing.quad) }),
+            ),
+            withSpring(1.12, { damping: 11, stiffness: 240, mass: 0.75 }),
+            withDelay(
+                180,
+                withTiming(5.8, {
+                    duration: 520,
+                    easing: Easing.in(Easing.cubic),
+                }),
+            ),
+        );
+
+        // 2. Fade the zooming face and dissolve the yellow backdrop into Welcome / Home
+        faceOpacity.value = withDelay(
+            820,
+            withTiming(0, { duration: 340, easing: Easing.in(Easing.quad) }),
+        );
+        backdropOpacity.value = withDelay(
+            840,
+            withTiming(0, { duration: 400, easing: Easing.out(Easing.cubic) }),
+        );
+
+        // Trigger Welcome screen entrance right as the yellow splash begins opening
+        const revealTimer = setTimeout(() => {
             markSplashCompleted();
+        }, 900);
+
+        const doneTimer = setTimeout(() => {
             onFinish();
-        }, 5200);
+        }, 1260);
 
-        return () => clearTimeout(timer);
-    }, [logoOpacity, logoScale, onFinish, reduceMotion]);
+        return () => {
+            clearTimeout(revealTimer);
+            clearTimeout(doneTimer);
+        };
+    }, [backdropOpacity, faceOpacity, faceScale, onFinish, reduceMotion]);
 
-    const logoStyle = useAnimatedStyle(() => ({
-        opacity: logoOpacity.value,
-        transform: [{ scale: logoScale.value }],
+    const backdropAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: backdropOpacity.value,
+    }));
+
+    const faceAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: faceOpacity.value,
+        transform: [{ scale: faceScale.value }],
     }));
 
     return (
-        <View style={[styles.container, { backgroundColor: BG_COLOR }]}>
-            <Animated.View style={logoStyle}>
-                <AnimatedMascot animation="peacefully-opens" size={200} />
+        <View
+            pointerEvents="none"
+            style={[styles.outer, { width: stageWidth, height: stageHeight }]}
+        >
+            <StatusBar style="dark" />
+            <Animated.View style={backdropAnimatedStyle}>
+                <View
+                    style={[
+                        styles.yellowStage,
+                        { width: stageWidth, height: stageHeight },
+                    ]}
+                >
+                    <Animated.View style={faceAnimatedStyle}>
+                        <View style={styles.faceWrap}>
+                            <Image
+                                source={require('@/assets/images/splash-icon.png')}
+                                style={styles.face}
+                                resizeMode="contain"
+                                accessibilityLabel="Skeeme"
+                            />
+                        </View>
+                    </Animated.View>
+                </View>
             </Animated.View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
+    outer: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        overflow: 'hidden',
+    },
+    yellowStage: {
+        backgroundColor: SKEEMY_YELLOW,
         alignItems: 'center',
         justifyContent: 'center',
+        overflow: 'hidden',
+    },
+    faceWrap: {
+        width: 150,
+        height: 150,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    face: {
+        width: 150,
+        height: 150,
     },
 });

@@ -37,6 +37,7 @@ import {
     OFFLINE_ERROR_MESSAGE,
     api,
     checkIsOffline,
+    getFriendlyErrorMessage,
     isCurrentlyOffline,
     isNetworkUnavailableError,
 } from '@/lib/api';
@@ -337,8 +338,14 @@ export default function FlashcardDeckDetailScreen() {
                     setGenerationError(
                         isNetworkUnavailableError(errMsg)
                             ? OFFLINE_ERROR_MESSAGE
-                            : errMsg ||
-                                  'The study generation server encountered an issue. Please try again.',
+                            : errMsg === 'non_educational'
+                              ? 'Skeemy flashcards are for study subjects like maths, science, history, languages, and exam prep.'
+                              : errMsg === 'incomplete_response'
+                                ? 'The AI returned an incomplete deck. Please try again.'
+                                : getFriendlyErrorMessage(
+                                      errMsg,
+                                      'Could not generate flashcards right now. Please try again.',
+                                  ),
                     );
                 },
             },

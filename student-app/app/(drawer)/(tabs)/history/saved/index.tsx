@@ -18,6 +18,7 @@ import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
 import BookmarkDefault from '@/assets/icons/pikaicons/bookmark-default.svg';
 
 import { deleteSavedDeck, deleteSavedQuiz, getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
+import { isProUser } from '@/lib/plan';
 import { useAuthStore } from '@/store/authStore';
 
 
@@ -47,9 +48,10 @@ export default function SavedOfflineDashboard() {
 
   // Local storage makes saved material available without a connection, but the
   // Saved Materials library itself remains part of the paid plan.
+  const isGuest = useAuthStore((state) => state.isGuest);
   useEffect(() => {
-    if (user?.plan_name === 'free') router.replace('/paywall');
-  }, [user?.plan_name]);
+    if (user && !isProUser(user, isGuest)) router.replace('/paywall');
+  }, [user, isGuest]);
 
   const {
     data: savedDecks = [],

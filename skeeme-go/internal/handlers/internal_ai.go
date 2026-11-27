@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/redis/go-redis/v9"
+	"skeeme-go/internal/apierror"
 	"skeeme-go/internal/middleware"
 	dailyusage "skeeme-go/internal/usage"
 )
@@ -60,25 +62,21 @@ func (h *InternalAIHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 
 	reservation, err := dailyusage.Reserve(r.Context(), h.DB, user.ID, req.RequestID, feature, user.SubscriptionTier, time.Now())
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
 		if err == dailyusage.ErrDailyLimitReached {
-			w.WriteHeader(http.StatusTooManyRequests)
-			json.NewEncoder(w).Encode(map[string]any{
-				"success":  false,
-				"error":    "daily_limit_reached",
-				"code":     "daily_limit_reached",
-				"feature":  string(feature),
-				"limit":    reservation.Limit,
-				"used":     reservation.Limit,
-				"reset_at": dailyusage.NextResetUTC(time.Now()).Format(time.RFC3339),
-			})
+			apierror.Write(w, http.StatusTooManyRequests, apierror.UsageLimit, "daily_limit_reached", "",
+				map[string]any{
+					"success":  false,
+					"feature":  string(feature),
+					"limit":    reservation.Limit,
+					"used":     reservation.Limit,
+					"reset_at": dailyusage.NextResetUTC(time.Now()).Format(time.RFC3339),
+				})
 			return
 		}
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]any{
-			"success": false,
-			"message": "Daily usage authorization failed: " + err.Error(),
-		})
+		log.Printf("[internalAI] Daily usage authorization failed for user %d feature %s: %v", user.ID, feature, err)
+		apierror.Write(w, http.StatusServiceUnavailable, apierror.ServiceUnavailable, "usage_authorization_failed",
+			"We couldn't start this right now. Please try again in a moment.",
+			map[string]any{"success": false})
 		return
 	}
 
@@ -95,6 +93,7 @@ func (h *InternalAIHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		"user_id":   user.ID,
 		"feature":   string(feature),
 		"limit":     reservation.Limit,
+		"unlimited": reservation.Limit == dailyusage.UnlimitedDailyLimit,
 		"used":      reservation.Used,
 		"max_items": maxItems,
 		"message":   "Daily usage authorized",

@@ -23,6 +23,7 @@ import {
     type DashboardTheme,
 } from '@/components/dashboard/dashboardTokens';
 import { isSuperwallEnabled } from '@/lib/monetization';
+import { isProUser } from '@/lib/plan';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/store/authStore';
 import { formatTimeUntilMidnightUtc } from '@/store/upgradeFlowStore';
@@ -39,37 +40,32 @@ interface PlanLimitModalProps {
 
 const FEATURE_COPY: Record<
     PlanLimitFeature,
-    { freeTitle: string; freeBody: (resetIn: string) => string; proLimit: string }
+    { freeTitle: string; freeBody: (resetIn: string) => string }
 > = {
     quiz: {
         freeTitle: "You used today's free quiz",
         freeBody: (resetIn) =>
-            `Nice work showing up today. Your next free quiz unlocks in ${resetIn} — or go Pro for up to 30 quizzes a day.`,
-        proLimit: '30 quizzes per day',
+            `Nice work showing up today. Your next free quiz unlocks in ${resetIn} — or go Pro for unlimited quizzes.`,
     },
     flashcard: {
         freeTitle: "You used today's free deck",
         freeBody: (resetIn) =>
-            `Great momentum today. Your next free flashcard set unlocks in ${resetIn} — or go Pro for up to 30 sets a day.`,
-        proLimit: '30 flashcard sets per day',
+            `Great momentum today. Your next free flashcard set unlocks in ${resetIn} — or go Pro for unlimited flashcard decks.`,
     },
     summary: {
         freeTitle: "You used today's free summary",
         freeBody: (resetIn) =>
-            `Your next free summary unlocks in ${resetIn} — or go Pro for up to 30 summaries a day plus Recent Summaries history.`,
-        proLimit: '30 study summaries per day',
+            `Your next free summary unlocks in ${resetIn} — or go Pro for unlimited summaries plus full study history.`,
     },
     scan: {
         freeTitle: "You used today's free scan",
         freeBody: (resetIn) =>
-            `Your next free scan unlocks in ${resetIn} — or go Pro for up to 30 scans a day.`,
-        proLimit: '30 scans per day',
+            `Your next free scan unlocks in ${resetIn} — or go Pro for unlimited scans.`,
     },
     chat: {
         freeTitle: "You used today's free chats",
         freeBody: (resetIn) =>
-            `Your next free study chats unlock in ${resetIn} — or go Pro for up to 200 chats a day.`,
-        proLimit: '200 tutor chats per day',
+            `Your next free study chats unlock in ${resetIn} — or go Pro for unlimited study chats.`,
     },
 };
 
@@ -82,24 +78,25 @@ export default function PlanLimitModal({
     const styles = useMemo(() => createStyles(T), [T]);
     const user = useAuthStore((s) => s.user);
     const isGuest = useAuthStore((s) => s.isGuest);
-    const isPro =
-        !isGuest &&
-        (user?.plan_name === 'pro' ||
-            user?.plan_name === 'max' ||
-            user?.is_premium === true);
+    const isPro = isProUser(user, isGuest);
 
     const resetIn = formatTimeUntilMidnightUtc();
     const copy = FEATURE_COPY[featureAttempted] ?? FEATURE_COPY.quiz;
 
+    // Pro users have unlimited usage and never see limit or upgrade modals.
     // Route guests to Save Study Plan, and Free users directly to Superwall's contextual Feature Gate drawer.
     useEffect(() => {
         if (!visible) return;
+        if (isPro) {
+            onDismiss();
+            return;
+        }
         if (isGuest) {
             onDismiss();
             router.push('/(onboarding)/save-study-plan?reason=limit' as any);
             return;
         }
-        if (!isPro && isSuperwallEnabled) {
+        if (isSuperwallEnabled) {
             const gateFeature =
                 featureAttempted === 'quiz'
                     ? 'daily_quiz'
@@ -120,8 +117,8 @@ export default function PlanLimitModal({
         }
     }, [visible, isGuest, isPro, featureAttempted, resetIn, onDismiss]);
 
-    // When Superwall handles Free users (or Guests redirect), render nothing natively.
-    if (!visible || isGuest || (!isPro && isSuperwallEnabled)) {
+    // When Pro, Guest, or handled by Superwall, render nothing natively.
+    if (!visible || isPro || isGuest || isSuperwallEnabled) {
         return null;
     }
 
@@ -176,47 +173,27 @@ export default function PlanLimitModal({
                             <View style={styles.mascotWrap}>
                                 <AnimatedMascot size={118} animation="encourages" />
                             </View>
-                            <Text style={styles.title}>
-                                {isPro
-                                    ? 'You hit today’s Pro fair-use cap'
-                                    : copy.freeTitle}
-                            </Text>
-                            <Text style={styles.message}>
-                                {isPro
-                                    ? `You’ve used today’s ${copy.proLimit}. Your allowance refreshes in ${resetIn}.`
-                                    : copy.freeBody(resetIn)}
-                            </Text>
+                            <Text style={styles.title}>{copy.freeTitle}</Text>
+                            <Text style={styles.message}>{copy.freeBody(resetIn)}</Text>
                             <View style={styles.actions}>
-                                {!isPro ? (
-                                    <>
-                                        <TouchableOpacity
-                                            activeOpacity={0.85}
-                                            onPress={handleUpgrade}
-                                            style={styles.goldCta}
-                                        >
-                                            <Text style={styles.goldCtaText}>
-                                                Keep studying with Pro
-                                            </Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            activeOpacity={0.75}
-                                            onPress={onDismiss}
-                                            style={styles.ghostBtn}
-                                        >
-                                            <Text style={styles.ghostBtnText}>
-                                                I&apos;ll wait for tomorrow
-                                            </Text>
-                                        </TouchableOpacity>
-                                    </>
-                                ) : (
-                                    <TouchableOpacity
-                                        onPress={onDismiss}
-                                        activeOpacity={0.85}
-                                        style={styles.goldCta}
-                                    >
-                                        <Text style={styles.goldCtaText}>Got it</Text>
-                                    </TouchableOpacity>
-                                )}
+                                <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={handleUpgrade}
+                                    style={styles.goldCta}
+                                >
+                                    <Text style={styles.goldCtaText}>
+                                        Keep studying with Pro
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    onPress={onDismiss}
+                                    style={styles.ghostBtn}
+                                >
+                                    <Text style={styles.ghostBtnText}>
+                                        I&apos;ll wait for tomorrow
+                                    </Text>
+                                </TouchableOpacity>
                             </View>
                         </View>
                     </View>

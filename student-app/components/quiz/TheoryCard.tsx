@@ -2,7 +2,7 @@ import { Text } from '@/components/ui/Text';
 import React, { useState } from 'react';
 import { View, TouchableOpacity, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { api } from '@/lib/api';
+import { api, getFriendlyErrorMessage } from '@/lib/api';
 import { Question, TheoryResult } from './QuizTypes';
 import { MathText } from '../ui/MathText';
 import { AnimatedButton } from 'react-native-3d-animated-buttons';
@@ -39,7 +39,12 @@ export function TheoryCard({
             setResult(data);
             onGraded(qi, data.passed);
         } catch (e: any) {
-            Alert.alert('Grading Error', e.response?.data?.message || 'Could not grade answer.');
+            if (e?.response?.data?.code !== 'daily_limit_reached') {
+                Alert.alert(
+                    'Grading Error',
+                    getFriendlyErrorMessage(e, 'Could not grade your answer right now. Please try again.'),
+                );
+            }
         } finally {
             setGrading(false);
         }

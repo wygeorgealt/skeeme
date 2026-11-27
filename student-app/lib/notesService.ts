@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { appStorage } from '@/lib/storage';
 import { api } from '@/lib/api';
+import { posthog } from '@/lib/posthog';
 import { useAuthStore } from '@/store/authStore';
 
 export const FREE_NOTE_WORD_LIMIT = 200;
@@ -225,12 +226,17 @@ export async function saveNote(note: StudyNote): Promise<StudyNote> {
         updatedAt: now,
         createdAt: note.createdAt || now,
     };
+    const isNew = !notes.some((n) => n.id === note.id);
     const next = [updatedNote, ...notes.filter((n) => n.id !== note.id)];
     const nextDeleted = deletedIds.filter((id) => id !== note.id);
     await Promise.all([
         appStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next)),
         appStorage.setItem(NOTES_DELETED_STORAGE_KEY, JSON.stringify(nextDeleted)),
     ]);
+    posthog.capture('note_saved', {
+        is_new: isNew,
+        word_count: countWords(updatedNote.body),
+    });
     void syncNotesToCloud(next, nextDeleted);
     return updatedNote;
 }

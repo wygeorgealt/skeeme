@@ -1,6 +1,15 @@
 import axios from 'axios';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { useAuthStore } from '../store/authStore';
+import {
+    classifyError,
+    OFFLINE_ERROR_MESSAGE,
+    type ClassifiedError,
+    type ErrorCategory,
+} from './errors';
+import { isProUser } from './plan';
+
+export { classifyError, OFFLINE_ERROR_MESSAGE, type ClassifiedError, type ErrorCategory };
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL as string;
 
@@ -19,9 +28,9 @@ export const api = axios.create({
     },
 });
 
-// Retry configuration
-const MAX_RETRIES = 1;
-const RETRY_DELAY = 1000; // 1s
+// Retry configuration: exponential backoff with jitter for transient mobile packet loss
+const MAX_RETRIES = 2;
+const RETRY_BASE_DELAY_MS = 1200;
 
 // P0: Cache network state with a listener instead of fetching per-request.
 // NetInfo.fetch() is a native bridge call (~100-300ms). Calling it on every API
@@ -29,9 +38,6 @@ const RETRY_DELAY = 1000; // 1s
 let cachedNetInfo: NetInfoState | null = null;
 let serviceFailureNotified = false;
 let lastDismissedAt = 0;
-
-export const OFFLINE_ERROR_MESSAGE =
-    "You're offline. Connect to the internet and try again.";
 
 export function resetServiceFailureNotification() {
     serviceFailureNotified = false;
@@ -85,6 +91,10 @@ export function isNetworkUnavailableError(err: unknown): boolean {
         }
     }
     return false;
+}
+
+export function getFriendlyErrorMessage(err: unknown, fallback: string): string {
+    return classifyError(err, fallback, { isOffline: isCurrentlyOffline() }).message;
 }
 
 function handleNetInfoChange(state: NetInfoState) {
@@ -161,7 +171,7 @@ api.interceptors.response.use(
     async (error) => {
         const { config, response } = error;
         const url = config?.url;
-        const { user, logout } = useAuthStore.getState();
+        const { user, isGuest, expireSession } = useAuthStore.getState();
 
         if (response) {
             serviceFailureNotified = false;
@@ -172,33 +182,42 @@ api.interceptors.response.use(
             console.warn(`[API] ❌ ${status} ${config?.method?.toUpperCase()} ${url}:`, error?.response?.data?.message || error?.message || error);
         }
 
-        // 1. Handle 401 Unauthorized
-        if (response?.status === 401) {
+        const classified = classifyError(error, 'Something went wrong. Please try again.', {
+            isOffline: isCurrentlyOffline(),
+        });
+
+        // 1. Handle authentication failure (401) without losing local user data
+        if (classified.category === 'authentication') {
             if (user && !url?.includes('logout')) {
-                if (__DEV__) console.warn(`[API] 401 Unauthorized on ${url} - triggering logout`);
-                logout();
+                if (__DEV__) console.warn(`[API] 401 Unauthorized on ${url} - expiring session safely`);
+                void expireSession();
             }
             return Promise.reject(error);
         }
 
-        if (error.response?.status === 429) {
-            if (error.response.data?.code === 'guest_limit_reached') {
+        // 2. Handle usage limits (Free / Guest only — Pro users have unlimited usage)
+        if (classified.category === 'usage_limit') {
+            if (classified.code === 'guest_limit_reached' || isGuest) {
                 import('expo-router').then(({ router }) => {
                     router.push('/(onboarding)/save-study-plan?reason=limit' as any);
                 }).catch(() => {});
                 return Promise.reject(error);
             }
-            if (error.response.data?.code === 'daily_limit_reached') {
-                const feature = error.response.data?.feature;
+            if (!isProUser(user, isGuest)) {
+                const feature = classified.feature;
                 const validFeatures = ['scan', 'quiz', 'flashcard', 'chat', 'summary'];
                 useAuthStore.getState().togglePlanLimitModal(
                     true,
-                    validFeatures.includes(feature) ? feature : null
+                    feature && validFeatures.includes(feature) ? (feature as any) : null,
                 );
-                return Promise.reject(error);
             }
+            return Promise.reject(error);
+        }
+
+        // 3. Handle burst rate-limit cooldown
+        if (classified.category === 'cooldown') {
             const aiRoutes = ['generate', 'stream', 'flashcards/decks', 'solve'];
-            if (aiRoutes.some(r => url?.includes(r))) {
+            if (aiRoutes.some((r) => url?.includes(r))) {
                 useAuthStore.getState().toggleCooldownModal(true);
             }
             return Promise.reject(error);
@@ -210,12 +229,24 @@ api.interceptors.response.use(
         const isNetworkError = !response;
         const isIdempotent = config.method === 'get'; // Safest to retry GETs
         
-        if (isNetworkError && isIdempotent && config.retryCount < MAX_RETRIES && cachedNetInfo?.isConnected !== false) {
+        if (
+            isNetworkError &&
+            isIdempotent &&
+            config.retryCount < MAX_RETRIES &&
+            !(config as any)?.noRetry &&
+            cachedNetInfo?.isConnected !== false
+        ) {
             config.retryCount += 1;
-            if (__DEV__) console.warn(`[API] Network error on ${url}. Retrying (${config.retryCount}/${MAX_RETRIES})...`);
-            
-            // Backoff delay
-            await new Promise(resolve => setTimeout(resolve, RETRY_DELAY * Math.pow(2, config.retryCount - 1)));
+            if (__DEV__) {
+                console.warn(
+                    `[API] Network error on ${url}. Retrying (${config.retryCount}/${MAX_RETRIES})...`,
+                );
+            }
+
+            // Exponential backoff + jitter (e.g. ~1.2s, ~2.6s)
+            const jitter = Math.floor(Math.random() * 350);
+            const delay = RETRY_BASE_DELAY_MS * Math.pow(2, config.retryCount - 1) + jitter;
+            await new Promise((resolve) => setTimeout(resolve, delay));
             return api(config);
         }
 
@@ -242,7 +273,13 @@ api.interceptors.response.use(
             useAuthStore.getState().setGlobalError(null);
         } else if (isNetworkError) {
             const store = useAuthStore.getState();
-            store.setConnectionState('offline');
+            const radioDisconnected =
+                cachedNetInfo?.isConnected === false ||
+                cachedNetInfo?.isInternetReachable === false;
+            // Only mark hard 'offline' when the OS radio reports no link; if Wi-Fi/cellular
+            // is connected but packets timed out (e.g. hotspot handoff), mark 'serverDown'
+            // so the recovery probe keeps checking and brings the app back online automatically.
+            store.setConnectionState(radioDisconnected ? 'offline' : 'serverDown');
             store.setGlobalError(null);
         }
 

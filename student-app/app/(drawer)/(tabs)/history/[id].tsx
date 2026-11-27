@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
     ActivityIndicator,
     Alert,
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
     Platform,
     Pressable,
     ScrollView,
@@ -11,20 +9,11 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import Animated, {
-    Extrapolation,
-    FadeInDown,
-    ZoomIn,
-    interpolate,
-    useAnimatedStyle,
-    useReducedMotion,
-    useSharedValue,
-} from 'react-native-reanimated';
+import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useQuery } from '@tanstack/react-query';
-import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
@@ -35,9 +24,7 @@ import ValidationIcon from '@/assets/icons/streamline-stickies-duo/Validation-1-
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import RecycleIcon from '@/assets/icons/streamline-stickies-duo/Recycle--Streamline-Stickies.svg';
-import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
 import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
-import TimeIcon from '@/assets/icons/streamline-stickies-duo/Time--Streamline-Stickies.svg';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { MathText, formatMathPlainText } from '@/components/ui/MathText';
@@ -98,37 +85,19 @@ type QuizSessionDetail = {
     questions: QuizQuestionItem[];
 };
 
-function formatDuration(seconds?: number | null): string | null {
-    if (!seconds || seconds <= 0) return null;
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.round(seconds % 60);
-    if (mins === 0) return `${secs}s`;
-    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-}
-
 function HistoryQuestionCard({
     q,
     index,
     T,
     styles,
-    forceExpanded,
-    isHighlighted,
 }: {
     q: QuizQuestionItem;
     index: number;
     T: DashboardTheme;
     styles: ReturnType<typeof createStyles>;
-    forceExpanded: boolean | null;
-    isHighlighted: boolean;
 }) {
     const isTheory = q.type === 'essay' || q.type === 'theory';
     const [showExplanation, setShowExplanation] = useState(!q.is_correct);
-
-    useEffect(() => {
-        if (forceExpanded !== null) {
-            setShowExplanation(forceExpanded);
-        }
-    }, [forceExpanded]);
 
     const parsedOptions: string[] = useMemo(() => {
         const raw: unknown = q.options;
@@ -146,49 +115,21 @@ function HistoryQuestionCard({
     const statusBg = q.is_correct ? T.successBg : T.destructiveBg;
 
     return (
-        <View
-            style={[
-                styles.questionCard,
-                isHighlighted && {
-                    borderColor: T.primarySolid,
-                    borderWidth: 2,
-                },
-            ]}
-        >
-            {/* Left Vertical Status Spine */}
-            <View
-                style={[
-                    styles.questionSpine,
-                    { backgroundColor: statusColor },
-                ]}
-            />
-
+        <View style={styles.questionCard}>
             {/* Header Row */}
             <View style={styles.questionHeaderRow}>
                 <View style={styles.questionHeaderLeft}>
                     <View style={styles.qIndexBadge}>
-                        <Text style={styles.qIndexText}>
-                            Q{String(index + 1).padStart(2, '0')}
-                        </Text>
+                        <Text style={styles.qIndexText}>Q{index + 1}</Text>
                     </View>
 
-                    <View
-                        style={[
-                            styles.statusPill,
-                            { backgroundColor: statusBg },
-                        ]}
-                    >
+                    <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
                         {q.is_correct ? (
                             <ValidationIcon width={14} height={14} />
                         ) : (
                             <CancelIcon width={14} height={14} />
                         )}
-                        <Text
-                            style={[
-                                styles.statusPillText,
-                                { color: statusColor },
-                            ]}
-                        >
+                        <Text style={[styles.statusPillText, { color: statusColor }]}>
                             {q.is_correct ? 'Correct' : 'Missed'}
                         </Text>
                     </View>
@@ -216,27 +157,24 @@ function HistoryQuestionCard({
                                 showExplanation && styles.whyToggleTextActive,
                             ]}
                         >
-                            {showExplanation ? 'Hide Why' : 'Why?'}
+                            {showExplanation ? 'Hide' : 'Why'}
                         </Text>
                     </Pressable>
                 ) : null}
             </View>
 
             {/* Question Stem */}
-            <View style={styles.questionStemWrap}>
-                <MathText
-                    content={q.question}
-                    color={T.ink}
-                    fontSize={15.5}
-                    fontWeight="700"
-                    containerStyle={{ width: '100%' }}
-                />
-            </View>
+            <MathText
+                content={q.question}
+                color={T.ink}
+                fontSize={15.5}
+                fontWeight="700"
+                containerStyle={{ width: '100%' }}
+            />
 
             {/* Options / Theory Answer */}
             {isTheory ? (
                 <View style={styles.theoryAnswerBox}>
-                    <Text style={styles.theoryAnswerLabel}>MODEL ANSWER</Text>
                     <MathText
                         content={q.correct_answer}
                         color={T.ink}
@@ -307,17 +245,8 @@ function HistoryQuestionCard({
                                 </View>
 
                                 {isCorrectOpt ? (
-                                    <View style={styles.optionTagCorrect}>
-                                        <Check size={11} color="#FFFFFF" strokeWidth={3} />
-                                        <Text style={styles.optionTagTextLight}>
-                                            {isSelected ? 'YOUR PICK' : 'CORRECT'}
-                                        </Text>
-                                    </View>
-                                ) : isSelected ? (
-                                    <View style={styles.optionTagWrong}>
-                                        <Text style={styles.optionTagTextLight}>
-                                            YOUR PICK
-                                        </Text>
+                                    <View style={styles.optionIconDotCorrect}>
+                                        <Check size={12} color="#FFFFFF" strokeWidth={3} />
                                     </View>
                                 ) : null}
                             </View>
@@ -326,15 +255,9 @@ function HistoryQuestionCard({
                 </View>
             )}
 
-            {/* Illuminated Skeemy Explanation Box */}
+            {/* Explanation Box */}
             {q.explanation && showExplanation ? (
                 <View style={styles.explanationBox}>
-                    <View style={styles.explanationHeader}>
-                        <WandIcon width={15} height={15} />
-                        <Text style={styles.explanationLabel}>
-                            SKEEMY’S BREAKDOWN
-                        </Text>
-                    </View>
                     <MathText
                         content={q.explanation}
                         color={T.ink}
@@ -351,24 +274,14 @@ export default function QuizHistoryDetailScreen() {
     const T = useDashboardTheme();
     const styles = useMemo(() => createStyles(T), [T]);
     const insets = useSafeAreaInsets();
-    const reduceMotion = useReducedMotion();
 
     const [isSharing, setIsSharing] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
     const [reviewFilter, setReviewFilter] = useState<'all' | 'missed' | 'correct'>('all');
-    const [forceExplainAll, setForceExplainAll] = useState<boolean | null>(null);
-    const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
     const [cachedSession, setCachedSession] = useState<QuizSessionDetail | null>(null);
     const [retakePressed, setRetakePressed] = useState(false);
-    const [flashcardsPressed, setFlashcardsPressed] = useState(false);
-    const [isScrolled, setIsScrolled] = useState(false);
 
     const viewShotRef = useRef<View>(null);
-    const scrollRef = useRef<ScrollView>(null);
-    const questionOffsetsRef = useRef<Record<number, number>>({});
-    const questionsSectionYRef = useRef(0);
-    const isScrolledRef = useRef(false);
-    const scrollY = useSharedValue(0);
 
     useEffect(() => {
         const hydrate = async () => {
@@ -394,43 +307,6 @@ export default function QuizHistoryDetailScreen() {
     });
 
     const session = remoteSession || cachedSession;
-
-    const handleScroll = useCallback(
-        (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-            const y = Math.max(0, event.nativeEvent.contentOffset.y);
-            scrollY.value = y;
-            if (!isScrolledRef.current && y > 8) {
-                isScrolledRef.current = true;
-                setIsScrolled(true);
-            } else if (isScrolledRef.current && y <= 2) {
-                isScrolledRef.current = false;
-                setIsScrolled(false);
-            }
-        },
-        [scrollY],
-    );
-
-    const dockFadeAnimatedStyle = useAnimatedStyle(() => ({
-        opacity: reduceMotion
-            ? 1
-            : interpolate(scrollY.value, [0, 32], [0.74, 1], Extrapolation.CLAMP),
-    }));
-
-    const dockFadeColors = useMemo(
-        () =>
-            T.isDark
-                ? ([
-                      'rgba(0, 0, 0, 0)',
-                      'rgba(0, 0, 0, 0.56)',
-                      'rgba(0, 0, 0, 0.94)',
-                  ] as const)
-                : ([
-                      'rgba(247, 249, 252, 0)',
-                      'rgba(247, 249, 252, 0.54)',
-                      'rgba(247, 249, 252, 0.94)',
-                  ] as const),
-        [T.isDark],
-    );
 
     const handleGoBack = useCallback(() => {
         void haptics.selectionAsync();
@@ -480,24 +356,6 @@ export default function QuizHistoryDetailScreen() {
         }
     };
 
-    const handleJumpToQuestion = useCallback((qIdx: number) => {
-        void haptics.selectionAsync();
-        setReviewFilter('all');
-        setHighlightedIndex(qIdx);
-        setTimeout(() => {
-            const yOffset = questionOffsetsRef.current[qIdx];
-            if (yOffset !== undefined && scrollRef.current) {
-                (scrollRef.current as any).scrollTo({
-                    y: Math.max(0, questionsSectionYRef.current + yOffset - 16),
-                    animated: true,
-                });
-            }
-        }, 60);
-        setTimeout(() => {
-            setHighlightedIndex((curr) => (curr === qIdx ? null : curr));
-        }, 1800);
-    }, []);
-
     if (isLoading && !session) {
         return (
             <View style={[styles.root, { backgroundColor: T.surface }]}>
@@ -514,14 +372,12 @@ export default function QuizHistoryDetailScreen() {
                     </TouchableOpacity>
                 </View>
                 <View style={styles.loadingStage}>
-                    <SkeletonLoader width={140} height={140} borderRadius={70} style={{ marginBottom: 18 }} />
-                    <SkeletonLoader width={150} height={38} style={{ marginBottom: 10 }} />
-                    <SkeletonLoader width="64%" height={18} style={{ marginBottom: 24 }} />
+                    <SkeletonLoader width={160} height={160} borderRadius={80} style={{ marginBottom: 24 }} />
                     {[1, 2, 3].map((i) => (
                         <SkeletonLoader
                             key={i}
                             width="100%"
-                            height={110}
+                            height={104}
                             borderRadius={24}
                             style={{ marginBottom: 14 }}
                         />
@@ -542,7 +398,6 @@ export default function QuizHistoryDetailScreen() {
     const cleanTopic = formatMathPlainText(
         formatTopicTitle(session.topic || 'Study Quiz'),
     );
-    const durationLabel = formatDuration(session.time_spent_seconds);
 
     const isHighScore = scorePct >= 75;
     const isMidScore = scorePct >= 50 && scorePct < 75;
@@ -551,39 +406,6 @@ export default function QuizHistoryDetailScreen() {
         : isMidScore
           ? 'encourages'
           : 'error';
-
-    const diagnostic =
-        scorePct >= 90
-            ? {
-                  tier: 'FULL WATTAGE · A+',
-                  headline: 'Brilliant Mastery',
-                  whisper: 'You lit up every corner of this topic with surgical recall.',
-                  accent: T.success,
-                  pillBg: T.successBg,
-              }
-            : scorePct >= 75
-              ? {
-                    tier: 'BRIGHT SPARK · B+',
-                    headline: 'Strong Command',
-                    whisper: 'Your core concepts are glowing — review the final slips below.',
-                    accent: T.primary,
-                    pillBg: T.primarySoft,
-                }
-              : scorePct >= 50
-                ? {
-                      tier: 'WARMING UP · C',
-                      headline: 'Building Momentum',
-                      whisper: 'Halfway to full glow — check Skeemy’s breakdowns below and run it back.',
-                      accent: '#D97706',
-                      pillBg: T.accentSubtle,
-                  }
-                : {
-                      tier: 'FILAMENT RECHARGE',
-                      headline: 'Needs a Fresh Spark',
-                      whisper: 'Tap any red circuit node below to inspect what tripped you up, then retake.',
-                      accent: T.destructive,
-                      pillBg: T.destructiveBg,
-                  };
 
     const allQuestions = (session.questions ?? []).map((q, index) => ({ q, index }));
     const filteredQuestions = allQuestions.filter(({ q }) => {
@@ -595,13 +417,15 @@ export default function QuizHistoryDetailScreen() {
     const filterTabs: Array<{
         key: 'all' | 'missed' | 'correct';
         label: string;
-        count: number;
-        dotColor?: string;
     }> = [
-        { key: 'all', label: 'All', count: totalQ },
-        { key: 'missed', label: 'Missed', count: missedQ, dotColor: T.destructive },
-        { key: 'correct', label: 'Correct', count: correctQ, dotColor: T.success },
+        { key: 'all', label: `All (${totalQ})` },
+        { key: 'missed', label: `Missed (${missedQ})` },
+        { key: 'correct', label: `Correct (${correctQ})` },
     ];
+
+    const bottomFadeColors: readonly [string, string, string] = T.isDark
+        ? ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.78)', '#000000']
+        : ['rgba(247, 249, 252, 0)', 'rgba(247, 249, 252, 0.84)', '#F7F9FC'];
 
     return (
         <View style={[styles.root, { backgroundColor: T.surface }]}>
@@ -613,7 +437,7 @@ export default function QuizHistoryDetailScreen() {
                 viewShotRef={viewShotRef}
             />
 
-            {/* Floating Minimal Top Bar */}
+            {/* Minimal Top Bar */}
             <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
                 <TouchableOpacity
                     activeOpacity={0.78}
@@ -662,203 +486,45 @@ export default function QuizHistoryDetailScreen() {
             </View>
 
             <ScrollView
-                ref={scrollRef as any}
                 style={styles.scroll}
                 contentContainerStyle={[
                     styles.scrollContent,
-                    { paddingBottom: Math.max(insets.bottom, 16) + 128 },
+                    { paddingBottom: Math.max(insets.bottom, 16) + 104 },
                 ]}
-                onScroll={handleScroll}
-                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
             >
-                {/* 1. Wattage Diagnostic Hero Card */}
+                {/* 1. Centralized Mascot Stage (No card box, no percentage clutter) */}
                 <Animated.View
-                    entering={FadeInDown.springify().damping(16).stiffness(180)}
+                    entering={ZoomIn.springify().damping(15).stiffness(170)}
+                    style={styles.mascotCenterStage}
                 >
-                    <View style={styles.heroCard}>
-                        {/* Top Tier Pill & Topic */}
-                        <View style={styles.heroTopMetaRow}>
-                            <View
-                                style={[
-                                    styles.tierPill,
-                                    { backgroundColor: diagnostic.pillBg },
-                                ]}
-                            >
-                                <View
-                                    style={[
-                                        styles.tierDot,
-                                        { backgroundColor: diagnostic.accent },
-                                    ]}
-                                />
-                                <Text
-                                    style={[
-                                        styles.tierPillText,
-                                        { color: diagnostic.accent },
-                                    ]}
-                                >
-                                    {diagnostic.tier}
-                                </Text>
-                            </View>
-
-                            {durationLabel ? (
-                                <View style={styles.durationChip}>
-                                    <TimeIcon width={13} height={13} />
-                                    <Text style={styles.durationChipText}>
-                                        {durationLabel}
-                                    </Text>
-                                </View>
-                            ) : null}
-                        </View>
-
-                        {/* Split Hero Stage: Score & Verdict Left, Animated Skeemy Right */}
-                        <View style={styles.heroMainRow}>
-                            <View style={styles.heroCopyCol}>
-                                <Text numberOfLines={2} style={styles.topicOverline}>
-                                    {cleanTopic}
-                                </Text>
-                                <View style={styles.scoreBaselineRow}>
-                                    <Text style={styles.giantScoreText}>{scorePct}%</Text>
-                                </View>
-                                <Text style={styles.verdictHeadline}>
-                                    {diagnostic.headline}
-                                </Text>
-                                <Text style={styles.verdictWhisper}>
-                                    {diagnostic.whisper}
-                                </Text>
-                            </View>
-
-                            <Animated.View
-                                entering={ZoomIn.delay(60).springify().damping(15).stiffness(170)}
-                                style={styles.heroMascotCol}
-                            >
-                                <AnimatedMascot
-                                    size={132}
-                                    animation={mascotAnimation}
-                                    stopAfterMs={mascotAnimation === 'error' ? 4800 : undefined}
-                                    playbackKey={`report-${session.id}-${scorePct}`}
-                                />
-                            </Animated.View>
-                        </View>
-
-                        {/* Proportional Accuracy Bar */}
-                        <View style={styles.masteryMeterTrack}>
-                            {correctQ > 0 ? (
-                                <View
-                                    style={[
-                                        styles.masteryMeterCorrect,
-                                        { flex: Math.max(0.08, correctQ) },
-                                    ]}
-                                />
-                            ) : null}
-                            {missedQ > 0 ? (
-                                <View
-                                    style={[
-                                        styles.masteryMeterMissed,
-                                        { flex: Math.max(0.08, missedQ) },
-                                    ]}
-                                />
-                            ) : null}
-                        </View>
-
-                        {/* Interactive Question Circuit Strip (Tap any node to jump) */}
-                        {allQuestions.length > 0 ? (
-                            <View style={styles.circuitBlock}>
-                                <View style={styles.circuitHeaderRow}>
-                                    <Text style={styles.circuitTitle}>
-                                        QUESTION CIRCUIT
-                                    </Text>
-                                    <Text style={styles.circuitHint}>
-                                        Tap any node to inspect
-                                    </Text>
-                                </View>
-                                <ScrollView
-                                    horizontal
-                                    showsHorizontalScrollIndicator={false}
-                                    contentContainerStyle={styles.circuitNodesRow}
-                                >
-                                    {allQuestions.map(({ q, index }) => {
-                                        const isFocused = highlightedIndex === index;
-                                        return (
-                                            <Pressable
-                                                key={q.id || index}
-                                                accessibilityRole="button"
-                                                accessibilityLabel={`Jump to Question ${index + 1}, ${q.is_correct ? 'correct' : 'missed'}`}
-                                                onPress={() => handleJumpToQuestion(index)}
-                                                style={[
-                                                    styles.circuitNode,
-                                                    q.is_correct
-                                                        ? styles.circuitNodeCorrect
-                                                        : styles.circuitNodeMissed,
-                                                    isFocused && styles.circuitNodeFocused,
-                                                ]}
-                                            >
-                                                <Text
-                                                    style={[
-                                                        styles.circuitNodeText,
-                                                        {
-                                                            color: q.is_correct
-                                                                ? T.success
-                                                                : T.destructive,
-                                                        },
-                                                    ]}
-                                                >
-                                                    {index + 1}
-                                                </Text>
-                                            </Pressable>
-                                        );
-                                    })}
-                                </ScrollView>
-                            </View>
-                        ) : null}
-                    </View>
+                    <AnimatedMascot
+                        size={208}
+                        animation={mascotAnimation}
+                        stopAfterMs={mascotAnimation === 'error' ? 4800 : undefined}
+                        playbackKey={`report-${session.id}-${scorePct}`}
+                    />
                 </Animated.View>
 
-                {/* 2. 3-Column Tactile Bento Telemetry Strip */}
+                {/* 2. 3-Column Bento Strip */}
                 <Animated.View
-                    entering={FadeInDown.delay(80).springify().damping(16).stiffness(180)}
+                    entering={FadeInDown.delay(60).springify().damping(16).stiffness(180)}
                 >
                     <View style={styles.bentoRow}>
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Filter by ${correctQ} correct questions`}
-                            onPress={() => {
-                                void haptics.selectionAsync();
-                                setReviewFilter(
-                                    reviewFilter === 'correct' ? 'all' : 'correct',
-                                );
-                            }}
-                            style={[
-                                styles.bentoTile,
-                                reviewFilter === 'correct' && styles.bentoTileActiveCorrect,
-                            ]}
-                        >
+                        <View style={styles.bentoTile}>
                             <ValidationIcon width={24} height={24} />
                             <Text style={styles.bentoValue}>
                                 {correctQ}
                                 <Text style={styles.bentoValueDenom}>/{totalQ}</Text>
                             </Text>
                             <Text style={styles.bentoLabel}>Correct</Text>
-                        </Pressable>
+                        </View>
 
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Filter by ${missedQ} missed questions`}
-                            onPress={() => {
-                                void haptics.selectionAsync();
-                                setReviewFilter(
-                                    reviewFilter === 'missed' ? 'all' : 'missed',
-                                );
-                            }}
-                            style={[
-                                styles.bentoTile,
-                                reviewFilter === 'missed' && styles.bentoTileActiveMissed,
-                            ]}
-                        >
+                        <View style={styles.bentoTile}>
                             <CancelIcon width={24} height={24} />
                             <Text style={styles.bentoValue}>{missedQ}</Text>
                             <Text style={styles.bentoLabel}>Missed</Text>
-                        </Pressable>
+                        </View>
 
                         <View style={styles.bentoTile}>
                             <EducationDegreeIcon width={24} height={24} />
@@ -870,214 +536,96 @@ export default function QuizHistoryDetailScreen() {
                     </View>
                 </Animated.View>
 
-                {/* 3. Segmented Filter Pills + 1-Tap Explain All Toggle */}
+                {/* 3. Single-Row Segmented Filter Track */}
                 <Animated.View
-                    entering={FadeInDown.delay(140).springify().damping(16).stiffness(180)}
+                    entering={FadeInDown.delay(110).springify().damping(16).stiffness(180)}
                 >
-                    <View style={styles.filterHeaderBar}>
-                        <View style={styles.filterPillsRow}>
-                            {filterTabs.map((tab) => {
-                                const active = reviewFilter === tab.key;
-                                return (
-                                    <Pressable
-                                        key={tab.key}
-                                        accessibilityRole="tab"
-                                        accessibilityState={{ selected: active }}
-                                        onPress={() => {
-                                            void haptics.selectionAsync();
-                                            setReviewFilter(tab.key);
-                                        }}
+                    <View style={styles.segmentedTrack}>
+                        {filterTabs.map((tab) => {
+                            const active = reviewFilter === tab.key;
+                            return (
+                                <Pressable
+                                    key={tab.key}
+                                    accessibilityRole="tab"
+                                    accessibilityState={{ selected: active }}
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        setReviewFilter(tab.key);
+                                    }}
+                                    style={[
+                                        styles.segmentedTab,
+                                        active && styles.segmentedTabActive,
+                                    ]}
+                                >
+                                    <Text
+                                        numberOfLines={1}
                                         style={[
-                                            styles.filterPill,
-                                            active && styles.filterPillActive,
+                                            styles.segmentedTabLabel,
+                                            active && styles.segmentedTabLabelActive,
                                         ]}
                                     >
-                                        {tab.dotColor ? (
-                                            <View
-                                                style={[
-                                                    styles.filterDot,
-                                                    {
-                                                        backgroundColor: active
-                                                            ? '#FFFFFF'
-                                                            : tab.dotColor,
-                                                    },
-                                                ]}
-                                            />
-                                        ) : null}
-                                        <Text
-                                            style={[
-                                                styles.filterPillText,
-                                                active && styles.filterPillTextActive,
-                                            ]}
-                                        >
-                                            {tab.label} ({tab.count})
-                                        </Text>
-                                    </Pressable>
-                                );
-                            })}
-                        </View>
-
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Toggle all explanations"
-                            onPress={() => {
-                                void haptics.selectionAsync();
-                                setForceExplainAll((prev) => (prev === true ? false : true));
-                            }}
-                            style={styles.explainAllBtn}
-                        >
-                            <WandIcon width={13} height={13} />
-                            <Text style={styles.explainAllText}>
-                                {forceExplainAll === true ? 'Collapse' : 'Explain all'}
-                            </Text>
-                        </Pressable>
+                                        {tab.label}
+                                    </Text>
+                                </Pressable>
+                            );
+                        })}
                     </View>
                 </Animated.View>
 
-                {/* 4. Question Breakdown List */}
-                <View
-                    onLayout={(e) => {
-                        questionsSectionYRef.current = e.nativeEvent.layout.y;
-                    }}
-                >
-                    {filteredQuestions.length === 0 ? (
-                        <View style={styles.emptyFilterCard}>
-                            <ValidationIcon width={32} height={32} />
-                            <Text style={styles.emptyFilterTitle}>
-                                {reviewFilter === 'missed'
-                                    ? 'Zero missed questions!'
-                                    : 'No questions in this filter'}
-                            </Text>
-                            <Text style={styles.emptyFilterSub}>
-                                {reviewFilter === 'missed'
-                                    ? 'You got every single question right on this run.'
-                                    : 'Switch back to All to inspect the full quiz.'}
-                            </Text>
-                        </View>
-                    ) : (
-                        filteredQuestions.map(({ q, index }) => (
-                            <View
-                                key={q.id || index}
-                                onLayout={(e) => {
-                                    questionOffsetsRef.current[index] =
-                                        e.nativeEvent.layout.y;
-                                }}
-                            >
-                                <HistoryQuestionCard
-                                    q={q}
-                                    index={index}
-                                    T={T}
-                                    styles={styles}
-                                    forceExpanded={forceExplainAll}
-                                    isHighlighted={highlightedIndex === index}
-                                />
-                            </View>
-                        ))
-                    )}
-                </View>
+                {/* 4. Question Cards */}
+                {filteredQuestions.map(({ q, index }) => (
+                    <HistoryQuestionCard
+                        key={q.id || index}
+                        q={q}
+                        index={index}
+                        T={T}
+                        styles={styles}
+                    />
+                ))}
             </ScrollView>
 
-            {/* Progressive Frosted Blur & Soft Fade Behind Floating Action Capsules */}
-            <View
+            {/* Soft Bottom Fade + Centered 3D Tactile Retake Capsule (matches Reminders) */}
+            <LinearGradient
                 pointerEvents="none"
+                colors={bottomFadeColors}
+                locations={[0, 0.55, 1]}
                 style={[
-                    styles.bottomBlurBackdrop,
-                    { height: Math.max(insets.bottom, 16) + 116 },
+                    styles.bottomFade,
+                    { height: Math.max(insets.bottom, 12) + 86 },
                 ]}
-            >
-                <BlurView
-                    intensity={isScrolled ? (T.isDark ? 16 : 18) : T.isDark ? 8 : 10}
-                    tint={T.blurTint}
-                    style={styles.blurLayerFull}
-                />
-                <BlurView
-                    intensity={isScrolled ? (T.isDark ? 32 : 36) : T.isDark ? 18 : 22}
-                    tint={T.blurTint}
-                    style={styles.blurLayerMid}
-                />
-                <BlurView
-                    intensity={isScrolled ? (T.isDark ? 52 : 58) : T.isDark ? 32 : 38}
-                    tint={T.blurTint}
-                    style={styles.blurLayerBase}
-                />
-                <Animated.View style={dockFadeAnimatedStyle}>
-                    <View style={{ height: Math.max(insets.bottom, 16) + 116 }}>
-                        <LinearGradient
-                            colors={dockFadeColors}
-                            locations={[0, 0.52, 1]}
-                            style={StyleSheet.absoluteFill}
-                        />
-                    </View>
-                </Animated.View>
-            </View>
-
-            {/* Floating Dual 3D Tactile Capsule Dock: Retake Quiz & Make Flashcards */}
+            />
             <View
                 pointerEvents="box-none"
                 style={[
-                    styles.bottomDock,
-                    { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+                    styles.floatingPositioner,
+                    { bottom: Math.max(insets.bottom, 12) + 10 },
                 ]}
             >
-                <View style={styles.dualDockRow}>
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Retake this quiz"
-                        onPressIn={() => setRetakePressed(true)}
-                        onPressOut={() => setRetakePressed(false)}
-                        onPress={() => {
-                            void haptics.selectionAsync();
-                            router.push({
-                                pathname: '/(drawer)/generate',
-                                params: { topic: session.topic },
-                            });
-                        }}
-                        style={styles.dockFlex}
-                    >
-                        <View style={styles.capsulePrimaryBase}>
-                            <View
-                                style={[
-                                    styles.capsulePrimaryFace,
-                                    retakePressed && styles.capsuleFacePressed,
-                                ]}
-                            >
-                                <RecycleIcon width={20} height={20} />
-                                <Text style={styles.capsulePrimaryLabel}>
-                                    Retake Quiz
-                                </Text>
-                            </View>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Retake quiz"
+                    onPressIn={() => setRetakePressed(true)}
+                    onPressOut={() => setRetakePressed(false)}
+                    onPress={() => {
+                        void haptics.selectionAsync();
+                        router.push({
+                            pathname: '/(drawer)/generate',
+                            params: { topic: session.topic },
+                        });
+                    }}
+                >
+                    <View style={styles.capsuleBase}>
+                        <View
+                            style={[
+                                styles.capsuleFace,
+                                retakePressed && styles.capsuleFacePressed,
+                            ]}
+                        >
+                            <RecycleIcon width={20} height={20} />
+                            <Text style={styles.capsuleLabel}>Retake Quiz</Text>
                         </View>
-                    </Pressable>
-
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Make flashcards for this topic"
-                        onPressIn={() => setFlashcardsPressed(true)}
-                        onPressOut={() => setFlashcardsPressed(false)}
-                        onPress={() => {
-                            void haptics.selectionAsync();
-                            router.push({
-                                pathname: '/(drawer)/flashcards/create',
-                                params: { topic: session.topic },
-                            });
-                        }}
-                        style={styles.dockFlex}
-                    >
-                        <View style={styles.capsuleSecondaryBase}>
-                            <View
-                                style={[
-                                    styles.capsuleSecondaryFace,
-                                    flashcardsPressed && styles.capsuleFacePressed,
-                                ]}
-                            >
-                                <DrawerInboxIcon width={20} height={20} />
-                                <Text style={styles.capsuleSecondaryLabel}>
-                                    Flashcards
-                                </Text>
-                            </View>
-                        </View>
-                    </Pressable>
-                </View>
+                    </View>
+                </Pressable>
             </View>
         </View>
     );
@@ -1093,7 +641,7 @@ const createStyles = (T: DashboardTheme) =>
             alignItems: 'center',
             justifyContent: 'space-between',
             paddingHorizontal: 20,
-            paddingBottom: 10,
+            paddingBottom: 8,
         },
         backButton: {
             width: 42,
@@ -1151,183 +699,17 @@ const createStyles = (T: DashboardTheme) =>
         },
         scrollContent: {
             paddingHorizontal: 20,
-            paddingTop: 6,
         },
-        heroCard: {
-            backgroundColor: T.card,
-            borderRadius: 28,
-            borderCurve: 'continuous',
-            padding: 20,
-            borderWidth: 1,
-            borderColor: T.borderLight,
-            marginBottom: 14,
-            ...T.cardShadow,
-        },
-        heroTopMetaRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
-        },
-        tierPill: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            paddingHorizontal: 11,
-            paddingVertical: 5,
-            borderRadius: 999,
-        },
-        tierDot: {
-            width: 7,
-            height: 7,
-            borderRadius: 3.5,
-        },
-        tierPillText: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 11,
-            letterSpacing: 0.6,
-        },
-        durationChip: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 5,
-            paddingHorizontal: 10,
-            paddingVertical: 5,
-            borderRadius: 999,
-            backgroundColor: T.surfaceSubtle,
-        },
-        durationChipText: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 11.5,
-            color: T.textSecondary,
-        },
-        heroMainRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-        },
-        heroCopyCol: {
-            flex: 1,
-        },
-        topicOverline: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 13.5,
-            lineHeight: 18,
-            color: T.textSecondary,
-            marginBottom: 2,
-        },
-        scoreBaselineRow: {
-            flexDirection: 'row',
-            alignItems: 'baseline',
-        },
-        giantScoreText: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 54,
-            lineHeight: 60,
-            letterSpacing: -1.8,
-            color: T.ink,
-            fontVariant: ['tabular-nums'],
-        },
-        verdictHeadline: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 18,
-            lineHeight: 23,
-            color: T.ink,
-            marginTop: 2,
-        },
-        verdictWhisper: {
-            fontFamily: 'Allo-Medium',
-            fontSize: 13,
-            lineHeight: 18,
-            color: T.textSecondary,
-            marginTop: 3,
-        },
-        heroMascotCol: {
-            width: 132,
-            height: 132,
+        mascotCenterStage: {
             alignItems: 'center',
             justifyContent: 'center',
-        },
-        masteryMeterTrack: {
-            flexDirection: 'row',
-            height: 8,
-            borderRadius: 999,
-            backgroundColor: T.surfaceSubtle,
-            overflow: 'hidden',
-            gap: 4,
-            marginTop: 18,
-        },
-        masteryMeterCorrect: {
-            height: '100%',
-            borderRadius: 999,
-            backgroundColor: T.success,
-        },
-        masteryMeterMissed: {
-            height: '100%',
-            borderRadius: 999,
-            backgroundColor: T.destructive,
-        },
-        circuitBlock: {
-            marginTop: 16,
-            paddingTop: 14,
-            borderTopWidth: StyleSheet.hairlineWidth,
-            borderTopColor: T.borderLight,
-        },
-        circuitHeaderRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 10,
-        },
-        circuitTitle: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 10.5,
-            letterSpacing: 0.9,
-            color: T.textMuted,
-        },
-        circuitHint: {
-            fontFamily: 'Allo-Medium',
-            fontSize: 11.5,
-            color: T.textMuted,
-        },
-        circuitNodesRow: {
-            flexDirection: 'row',
-            gap: 8,
-            paddingRight: 4,
-        },
-        circuitNode: {
-            minWidth: 36,
-            height: 36,
-            paddingHorizontal: 10,
-            borderRadius: 12,
-            borderCurve: 'continuous',
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderWidth: 1.5,
-        },
-        circuitNodeCorrect: {
-            backgroundColor: T.successBg,
-            borderColor: T.success,
-        },
-        circuitNodeMissed: {
-            backgroundColor: T.destructiveBg,
-            borderColor: T.destructive,
-        },
-        circuitNodeFocused: {
-            transform: [{ scale: 1.08 }],
-            borderColor: T.primarySolid,
-            borderWidth: 2,
-        },
-        circuitNodeText: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 13.5,
-            fontVariant: ['tabular-nums'],
+            paddingVertical: 8,
+            marginBottom: 8,
         },
         bentoRow: {
             flexDirection: 'row',
             gap: 10,
-            marginBottom: 18,
+            marginBottom: 16,
         },
         bentoTile: {
             flex: 1,
@@ -1340,16 +722,6 @@ const createStyles = (T: DashboardTheme) =>
             borderColor: T.borderLight,
             gap: 6,
             ...T.cardShadow,
-        },
-        bentoTileActiveCorrect: {
-            borderColor: T.success,
-            borderWidth: 1.8,
-            backgroundColor: T.successBg,
-        },
-        bentoTileActiveMissed: {
-            borderColor: T.destructive,
-            borderWidth: 1.8,
-            backgroundColor: T.destructiveBg,
         },
         bentoValue: {
             fontFamily: 'Allo-Bold',
@@ -1377,108 +749,45 @@ const createStyles = (T: DashboardTheme) =>
             fontSize: 12,
             color: T.textSecondary,
         },
-        filterHeaderBar: {
+        segmentedTrack: {
             flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 14,
-            gap: 8,
-        },
-        filterPillsRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            flexWrap: 'wrap',
-            flex: 1,
-        },
-        filterPill: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            borderRadius: 999,
-            backgroundColor: T.card,
-            borderWidth: 1,
-            borderColor: T.borderLight,
-        },
-        filterPillActive: {
-            backgroundColor: T.primarySolid,
-            borderColor: T.primarySolid,
-        },
-        filterDot: {
-            width: 6,
-            height: 6,
-            borderRadius: 3,
-        },
-        filterPillText: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 12.5,
-            color: T.textSecondary,
-        },
-        filterPillTextActive: {
-            color: '#FFFFFF',
-        },
-        explainAllBtn: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 5,
-            paddingHorizontal: 11,
-            paddingVertical: 7,
-            borderRadius: 999,
-            backgroundColor: T.accentSubtle,
-            borderWidth: 1,
-            borderColor: T.accentBorder,
-        },
-        explainAllText: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 12,
-            color: T.accentInk,
-        },
-        emptyFilterCard: {
-            backgroundColor: T.card,
-            borderRadius: 24,
+            backgroundColor: T.surfaceSubtle,
+            borderRadius: 16,
             borderCurve: 'continuous',
-            padding: 28,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderWidth: 1,
-            borderColor: T.borderLight,
-            gap: 8,
+            padding: 4,
             marginBottom: 16,
         },
-        emptyFilterTitle: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 16,
-            color: T.ink,
-            marginTop: 4,
+        segmentedTab: {
+            flex: 1,
+            height: 38,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 8,
         },
-        emptyFilterSub: {
-            fontFamily: 'Allo-Medium',
-            fontSize: 13.5,
+        segmentedTabActive: {
+            backgroundColor: T.card,
+            ...T.cardShadow,
+        },
+        segmentedTabLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
             color: T.textSecondary,
-            textAlign: 'center',
+        },
+        segmentedTabLabelActive: {
+            color: T.primary,
         },
         questionCard: {
-            position: 'relative',
-            overflow: 'hidden',
             backgroundColor: T.card,
             borderRadius: 24,
             borderCurve: 'continuous',
             padding: 18,
-            paddingLeft: 22,
             borderWidth: 1,
             borderColor: T.borderLight,
             marginBottom: 14,
             gap: 12,
             ...T.cardShadow,
-        },
-        questionSpine: {
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 4.5,
         },
         questionHeaderRow: {
             flexDirection: 'row',
@@ -1537,23 +846,13 @@ const createStyles = (T: DashboardTheme) =>
         whyToggleTextActive: {
             color: T.accentInk,
         },
-        questionStemWrap: {
-            width: '100%',
-        },
         theoryAnswerBox: {
             backgroundColor: T.surfaceSubtle,
             borderRadius: 16,
             borderCurve: 'continuous',
             padding: 14,
-            gap: 6,
             borderWidth: 1,
             borderColor: T.borderLight,
-        },
-        theoryAnswerLabel: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 10.5,
-            letterSpacing: 0.9,
-            color: T.textMuted,
         },
         optionsList: {
             gap: 8,
@@ -1583,26 +882,13 @@ const createStyles = (T: DashboardTheme) =>
         optionContentCol: {
             flex: 1,
         },
-        optionTagCorrect: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 3,
-            paddingHorizontal: 8,
-            paddingVertical: 3.5,
-            borderRadius: 999,
+        optionIconDotCorrect: {
+            width: 20,
+            height: 20,
+            borderRadius: 10,
             backgroundColor: T.success,
-        },
-        optionTagWrong: {
-            paddingHorizontal: 8,
-            paddingVertical: 3.5,
-            borderRadius: 999,
-            backgroundColor: T.destructive,
-        },
-        optionTagTextLight: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 9.5,
-            letterSpacing: 0.4,
-            color: '#FFFFFF',
+            alignItems: 'center',
+            justifyContent: 'center',
         },
         explanationBox: {
             backgroundColor: T.accentSubtle,
@@ -1611,123 +897,52 @@ const createStyles = (T: DashboardTheme) =>
             padding: 14,
             borderWidth: 1,
             borderColor: T.accentBorder,
-            gap: 6,
         },
-        explanationHeader: {
-            flexDirection: 'row',
+        bottomFade: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+        },
+        floatingPositioner: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
             alignItems: 'center',
-            gap: 6,
+            justifyContent: 'center',
+            zIndex: 40,
         },
-        explanationLabel: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 10.5,
-            letterSpacing: 0.8,
-            color: T.accentInk,
-        },
-        bottomBlurBackdrop: {
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            overflow: 'hidden',
-        },
-        blurLayerFull: {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: '100%',
-        },
-        blurLayerMid: {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: '76%',
-        },
-        blurLayerBase: {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: '54%',
-        },
-        bottomDock: {
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            paddingTop: 12,
-            paddingHorizontal: 20,
-        },
-        dualDockRow: {
-            flexDirection: 'row',
-            gap: 12,
-        },
-        dockFlex: {
-            flex: 1,
-        },
-        capsulePrimaryBase: {
+        capsuleBase: {
             backgroundColor: T.primarySolid,
             borderRadius: 28,
             borderCurve: 'continuous',
             paddingBottom: 4,
             shadowColor: T.isDark ? '#000000' : '#101B54',
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: T.isDark ? 0.42 : 0.18,
-            shadowRadius: 14,
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: T.isDark ? 0.36 : 0.18,
+            shadowRadius: 12,
             elevation: 6,
         },
-        capsulePrimaryFace: {
+        capsuleFace: {
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 8,
+            gap: 10,
             height: 50,
-            paddingHorizontal: 18,
+            paddingHorizontal: 26,
             borderRadius: 26,
             borderCurve: 'continuous',
             backgroundColor: '#FFD500',
             borderWidth: 2,
             borderColor: T.primarySolid,
         },
-        capsulePrimaryLabel: {
+        capsuleFacePressed: {
+            transform: [{ translateY: 3 }],
+        },
+        capsuleLabel: {
             fontFamily: 'Allo-Bold',
             fontSize: 15.5,
             lineHeight: 20,
             color: T.goldCtaText,
-        },
-        capsuleSecondaryBase: {
-            backgroundColor: T.primarySolid,
-            borderRadius: 28,
-            borderCurve: 'continuous',
-            paddingBottom: 4,
-            shadowColor: T.isDark ? '#000000' : '#101B54',
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: T.isDark ? 0.36 : 0.14,
-            shadowRadius: 14,
-            elevation: 5,
-        },
-        capsuleSecondaryFace: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            height: 50,
-            paddingHorizontal: 18,
-            borderRadius: 26,
-            borderCurve: 'continuous',
-            backgroundColor: T.card,
-            borderWidth: 2,
-            borderColor: T.primarySolid,
-        },
-        capsuleSecondaryLabel: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 15.5,
-            lineHeight: 20,
-            color: T.ink,
-        },
-        capsuleFacePressed: {
-            transform: [{ translateY: 3 }],
         },
     });

@@ -10,9 +10,12 @@ export type PendingUpgradeAction =
 interface UpgradeFlowState {
     pendingAction: PendingUpgradeAction | null;
     completedAction: PendingUpgradeAction | null;
+    pendingPostSignupPaywall: boolean;
     setPendingAction: (action: PendingUpgradeAction | null) => void;
     markPurchased: () => void;
     clearPending: () => void;
+    requestPostSignupPaywall: () => void;
+    consumePostSignupPaywall: () => boolean;
     consumeCompletedAction: (
         matcher?: (action: PendingUpgradeAction) => boolean,
     ) => PendingUpgradeAction | null;
@@ -21,6 +24,7 @@ interface UpgradeFlowState {
 export const useUpgradeFlowStore = create<UpgradeFlowState>((set, get) => ({
     pendingAction: null,
     completedAction: null,
+    pendingPostSignupPaywall: false,
     setPendingAction: (action) =>
         set({ pendingAction: action, completedAction: null }),
     markPurchased: () => {
@@ -28,6 +32,12 @@ export const useUpgradeFlowStore = create<UpgradeFlowState>((set, get) => ({
         set({ pendingAction: null, completedAction: pending });
     },
     clearPending: () => set({ pendingAction: null }),
+    requestPostSignupPaywall: () => set({ pendingPostSignupPaywall: true }),
+    consumePostSignupPaywall: () => {
+        if (!get().pendingPostSignupPaywall) return false;
+        set({ pendingPostSignupPaywall: false });
+        return true;
+    },
     consumeCompletedAction: (matcher) => {
         const completed = get().completedAction;
         if (!completed) return null;

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ const (
 var ErrDailyLimitReached = errors.New("daily usage limit reached")
 var ErrGuestLimitReached = errors.New("guest trial limit reached")
 
+// UnlimitedDailyLimit marks paid tiers: usage is still recorded for analytics and
+// idempotency, but no daily cap is enforced.
+const UnlimitedDailyLimit = -1
+
 func IsGuestTier(tier string) bool {
 	return strings.EqualFold(strings.TrimSpace(tier), "guest")
 }
@@ -31,6 +36,11 @@ func IsGuestTier(tier string) bool {
 func IsFreeTier(tier string) bool {
 	tier = strings.TrimSpace(tier)
 	return tier == "" || strings.EqualFold(tier, "free")
+}
+
+// IsUnlimitedTier reports whether a tier has no daily AI caps (every paid plan).
+func IsUnlimitedTier(tier string) bool {
+	return !IsGuestTier(tier) && !IsFreeTier(tier)
 }
 
 type Reservation struct {
@@ -59,10 +69,7 @@ func DailyLimit(feature Feature, tier string) (int, error) {
 		}
 		return 1, nil
 	}
-	if feature == Chat {
-		return 200, nil
-	}
-	return 30, nil
+	return UnlimitedDailyLimit, nil
 }
 
 func FeatureForAction(action string) (Feature, error) {
@@ -95,6 +102,11 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 	}
 
 	date := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	// The SQL cap check needs a number; unlimited tiers use one that is never reached.
+	capValue := limit
+	if limit == UnlimitedDailyLimit {
+		capValue = math.MaxInt32
+	}
 	reservation := Reservation{
 		UserID:    userID,
 		Date:      date,
@@ -177,7 +189,7 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 			DO UPDATE SET used = ai_daily_usage.used + 1, updated_at = NOW()
 			WHERE ai_daily_usage.used < $4
 			RETURNING used
-		`, userID, string(feature), date, limit); err != nil {
+		`, userID, string(feature), date, capValue); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				if isGuest {
 					return reservation, ErrGuestLimitReached
@@ -212,7 +224,7 @@ func Reserve(ctx context.Context, db *sqlx.DB, userID int64, requestID string, f
 			DO UPDATE SET used = ai_daily_usage.used + 1, updated_at = NOW()
 			WHERE ai_daily_usage.used < $4
 			RETURNING used
-		`, userID, string(feature), date, limit)
+		`, userID, string(feature), date, capValue)
 		if errors.Is(err, sql.ErrNoRows) {
 			if isGuest {
 				return reservation, ErrGuestLimitReached

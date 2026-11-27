@@ -18,6 +18,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { haptics } from '@/lib/haptics';
+import { posthog } from '@/lib/posthog';
 import { resetOnboardingEntrances } from '@/components/onboarding/useOnboardingEntrance';
 import { Colors } from '@/constants/theme';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
@@ -286,6 +287,7 @@ export default function AuthSelectScreen() {
 
     const handleGetStarted = () => {
         haptics.selectionAsync();
+        posthog.capture('onboarding_started');
         resetOnboardingEntrances();
         router.push('/(onboarding)/name');
     };

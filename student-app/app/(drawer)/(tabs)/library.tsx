@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Text } from '@/components/ui/Text';
-import { Search, BookOpen, Layers, CheckCircle2, FileText, ArrowRight } from 'lucide-react-native';
+import { Search, BookOpen, Layers, CheckCircle2, FileText, ArrowRight, Lock } from 'lucide-react-native';
 import {
     useDashboardTheme,
     type DashboardTheme,
@@ -18,6 +18,8 @@ import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
 import { formatTopicTitle } from '@/lib/formatTopicTitle';
 
 type FilterType = 'all' | 'notes' | 'summaries' | 'flashcards' | 'quizzes';
+
+const FREE_RECENT_HISTORY_LIMIT = 5;
 
 function isFilterType(value: unknown): value is FilterType {
     return value === 'all' || value === 'notes' || value === 'summaries' ||
@@ -71,6 +73,13 @@ export default function LibraryScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const token = useAuthStore((s) => s.token);
+    const user = useAuthStore((s) => s.user);
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const isPro =
+        !isGuest &&
+        (user?.plan_name === 'pro' ||
+            user?.plan_name === 'max' ||
+            user?.is_premium === true);
     const { filter } = useLocalSearchParams<{ filter?: string }>();
     const [selectedFilter, setSelectedFilter] = useState<FilterType>('all');
     const activeFilter = isFilterType(filter) ? filter : selectedFilter;
@@ -253,6 +262,21 @@ export default function LibraryScreen() {
         });
     }, [items, activeFilter, searchQuery]);
 
+    // Free users can always revisit their notes and their 5 most recent AI study items;
+    // older AI study history (summaries, quizzes, flashcards) unlocks with Pro.
+    const unlockedHistoryIds = useMemo(() => {
+        const set = new Set<string>();
+        let count = 0;
+        for (const item of items) {
+            if (item.type === 'notes') continue;
+            if (count < FREE_RECENT_HISTORY_LIMIT) {
+                set.add(item.id);
+                count += 1;
+            }
+        }
+        return set;
+    }, [items]);
+
     const getTypeIcon = (type: LibraryItem['type']) => {
         switch (type) {
             case 'notes':
@@ -365,30 +389,68 @@ export default function LibraryScreen() {
                         </Text>
                     </View>
                 ) : (
-                    filteredItems.map((item) => (
-                        <TouchableOpacity
-                            key={item.id}
-                            activeOpacity={0.8}
-                            onPress={() => router.push(item.route as any)}
-                            style={styles.card}
-                        >
-                            <View style={styles.cardHeader}>
-                                <View style={styles.iconCircle}>{getTypeIcon(item.type)}</View>
-                                <View style={styles.tagWrap}>
-                                    <Text style={styles.tagText}>{item.typeLabel}</Text>
+                    filteredItems.map((item) => {
+                        const isLocked =
+                            !isPro &&
+                            item.type !== 'notes' &&
+                            !unlockedHistoryIds.has(item.id);
+
+                        return (
+                            <TouchableOpacity
+                                key={item.id}
+                                activeOpacity={0.8}
+                                onPress={() => {
+                                    if (isLocked) {
+                                        if (isGuest) {
+                                            router.push(
+                                                '/(onboarding)/save-study-plan?reason=upgrade' as any,
+                                            );
+                                        } else {
+                                            router.push({
+                                                pathname: '/paywall' as any,
+                                                params: {
+                                                    placement: 'feature_gate_trigger',
+                                                    feature: 'history',
+                                                },
+                                            });
+                                        }
+                                        return;
+                                    }
+                                    router.push(item.route as any);
+                                }}
+                                style={[styles.card, isLocked && styles.cardLocked]}
+                            >
+                                <View style={styles.cardHeader}>
+                                    <View style={styles.iconCircle}>{getTypeIcon(item.type)}</View>
+                                    <View style={styles.tagWrap}>
+                                        <Text style={styles.tagText}>{item.typeLabel}</Text>
+                                    </View>
+                                    <Text style={styles.dateText}>{item.date}</Text>
                                 </View>
-                                <Text style={styles.dateText}>{item.date}</Text>
-                            </View>
 
-                            <Text style={styles.itemTitle}>{item.title}</Text>
-                            <Text style={styles.itemMeta}>{item.metadata}</Text>
+                                <Text style={styles.itemTitle}>{item.title}</Text>
+                                <Text style={styles.itemMeta}>{item.metadata}</Text>
 
-                            <View style={styles.cardFooter}>
-                                <Text style={styles.openText}>Open</Text>
-                                <ArrowRight size={14} color={T.primary} strokeWidth={2.5} />
-                            </View>
-                        </TouchableOpacity>
-                    ))
+                                <View style={styles.cardFooter}>
+                                    {isLocked ? (
+                                        <>
+                                            <Lock size={13} color={T.primary} strokeWidth={2.5} />
+                                            <Text style={styles.openText}>Pro</Text>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Text style={styles.openText}>Open</Text>
+                                            <ArrowRight
+                                                size={14}
+                                                color={T.primary}
+                                                strokeWidth={2.5}
+                                            />
+                                        </>
+                                    )}
+                                </View>
+                            </TouchableOpacity>
+                        );
+                    })
                 )}
             </ScrollView>
         </View>
@@ -471,6 +533,9 @@ const createStyles = (T: DashboardTheme) =>
             borderWidth: 1,
             borderColor: T.borderLight,
             ...T.cardShadow,
+        },
+        cardLocked: {
+            opacity: 0.72,
         },
         cardHeader: {
             flexDirection: 'row',

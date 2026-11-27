@@ -38,6 +38,7 @@ import { getCompletedOnboardingAnswers } from '@/lib/onboardingAnswers';
 import { saveOnboardingToAccount } from '@/lib/saveOnboardingToAccount';
 import { openLegalLink, PRIVACY_URL, TERMS_URL } from '@/lib/legalLinks';
 import { useAuthStore } from '@/store/authStore';
+import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 
 const theme = {
     backgroundColor: '#0057B8',
@@ -250,6 +251,12 @@ export default function SaveStudyPlanScreen() {
         }
 
         const hadLocalAnswers = Boolean(getCompletedOnboardingAnswers(onboardingData));
+        const isFreeUser =
+            !result.user?.is_premium &&
+            (!result.user?.plan_name || result.user.plan_name === 'free');
+        if (isFreeUser) {
+            useUpgradeFlowStore.getState().requestPostSignupPaywall();
+        }
         await login(result.user, result.token);
         if (hadLocalAnswers) {
             try {
@@ -473,8 +480,9 @@ export default function SaveStudyPlanScreen() {
                                             onPress={() => void handleNativeSignIn('apple')}
                                         />
                                     )
-                                ) : null}
-                                {googleButton}
+                                ) : (
+                                    googleButton
+                                )}
 
                                 <Pressable
                                     accessibilityRole="button"

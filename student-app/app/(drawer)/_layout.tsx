@@ -46,6 +46,24 @@ export default function DrawerLayout() {
         <>
             <Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                <Stack.Screen
+                    name="settings"
+                    options={{
+                        headerShown: false,
+                        presentation: 'transparentModal',
+                        animation: 'fade',
+                        contentStyle: { backgroundColor: 'transparent' },
+                    }}
+                />
+                <Stack.Screen
+                    name="support"
+                    options={{
+                        headerShown: false,
+                        presentation: 'transparentModal',
+                        animation: 'fade',
+                        contentStyle: { backgroundColor: 'transparent' },
+                    }}
+                />
             </Stack>
         </>
     );

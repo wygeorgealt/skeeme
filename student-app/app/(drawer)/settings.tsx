@@ -11,12 +11,12 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { Easing, SlideInDown } from 'react-native-reanimated';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
-import * as Application from 'expo-application';
-import { ArrowLeft, Check, ChevronRight } from 'lucide-react-native';
+import { Check, ChevronRight, X } from 'lucide-react-native';
 import SunIcon from '@/assets/icons/streamline-stickies-duo/Sun--Streamline-Stickies.svg';
 import SunCloudIcon from '@/assets/icons/streamline-stickies-duo/Sun-Clound-Weather--Streamline-Stickies.svg';
 import AppWindowIcon from '@/assets/icons/streamline-stickies-duo/App-Window--Streamline-Stickies.svg';
@@ -24,7 +24,6 @@ import MobilePhoneIcon from '@/assets/icons/streamline-stickies-duo/Mobile-Phone
 import DateTimeIcon from '@/assets/icons/streamline-stickies-duo/Date-Time-Setting--Streamline-Stickies.svg';
 import MoneyCoinIcon from '@/assets/icons/streamline-stickies-duo/Money-Coin-2--Streamline-Stickies.svg';
 import RefundReceiptIcon from '@/assets/icons/streamline-stickies-duo/Refund-Product-Reciept--Streamline-Stickies.svg';
-import HelpIcon from '@/assets/icons/streamline-stickies-duo/Help--Streamline-Stickies.svg';
 import KeyIcon from '@/assets/icons/streamline-stickies-duo/Key--Streamline-Stickies.svg';
 import OnOffIcon from '@/assets/icons/streamline-stickies-duo/On-Off-1--Streamline-Stickies.svg';
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
@@ -168,33 +167,48 @@ export default function SettingsScreen() {
         }
     };
 
-    const appVersion = Application.nativeApplicationVersion || '1.2.2';
-
     return (
-        <View style={[styles.root, { backgroundColor: T.surface }]}>
-            <StatusBar style={T.statusBarStyle} />
+        <View style={styles.sheetRoot}>
+            <StatusBar style="light" />
 
-            {/* Top Header */}
-            <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
-                <TouchableOpacity
-                    activeOpacity={0.78}
-                    accessibilityRole="button"
-                    accessibilityLabel="Back"
-                    onPress={goBack}
-                    style={styles.backButton}
-                >
-                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Settings</Text>
-            </View>
+            {/* Blurred & Dimmed Superwall-style Backdrop */}
+            <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFill} />
+            <View style={styles.backdropScrim} />
+            <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close settings"
+                onPress={goBack}
+                style={StyleSheet.absoluteFill}
+            />
 
-            <ScrollView
-                contentContainerStyle={[
-                    styles.scrollContent,
-                    { paddingBottom: Math.max(insets.bottom + 40, 60) },
-                ]}
-                showsVerticalScrollIndicator={false}
+            {/* Floating Rounded Bottom Drawer Card */}
+            <Animated.View
+                entering={SlideInDown.duration(260).easing(Easing.out(Easing.cubic))}
+                style={{ width: '100%', maxHeight: '84%' }}
             >
+                <View
+                    style={[
+                        styles.sheetCard,
+                        { marginBottom: Math.max(insets.bottom, 10) },
+                    ]}
+                >
+                    <View style={styles.topChromeRow}>
+                        <View style={styles.grabberPill} />
+                        <TouchableOpacity
+                            activeOpacity={0.78}
+                            accessibilityRole="button"
+                            accessibilityLabel="Close settings"
+                            onPress={goBack}
+                            style={styles.closeButton}
+                        >
+                            <X size={17} color={T.textSecondary} strokeWidth={2.5} />
+                        </TouchableOpacity>
+                    </View>
+
+                    <ScrollView
+                        contentContainerStyle={styles.scrollContent}
+                        showsVerticalScrollIndicator={false}
+                    >
                 {/* 1. Theme / Appearance (3 Tactile Tiles) */}
                 <Text style={styles.sectionHeader}>THEME</Text>
                 <View style={styles.themeRow}>
@@ -397,37 +411,6 @@ export default function SettingsScreen() {
 
                     <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Help and support"
-                        onPress={() => {
-                            void haptics.selectionAsync();
-                            router.push('/(drawer)/support' as any);
-                        }}
-                        style={styles.pressableRow}
-                    >
-                        {({ pressed }) => (
-                            <View
-                                style={[
-                                    styles.groupRow,
-                                    pressed && styles.groupRowPressed,
-                                ]}
-                            >
-                                <View style={styles.bareRowIcon}>
-                                    <HelpIcon width={28} height={28} />
-                                </View>
-                                <Text style={styles.rowTitle}>Help & support</Text>
-                                <ChevronRight
-                                    size={18}
-                                    color={T.textMuted}
-                                    strokeWidth={2.3}
-                                />
-                            </View>
-                        )}
-                    </Pressable>
-
-                    <View style={styles.rowDivider} />
-
-                    <Pressable
-                        accessibilityRole="button"
                         accessibilityLabel="Privacy Policy"
                         onPress={() => {
                             void haptics.selectionAsync();
@@ -613,9 +596,9 @@ export default function SettingsScreen() {
                         </Pressable>
                     </View>
                 )}
-
-                <Text style={styles.versionText}>Skeeme v{appVersion}</Text>
-            </ScrollView>
+                    </ScrollView>
+                </View>
+            </Animated.View>
 
             {/* Delete Account Verification Modal */}
             <Modal
@@ -693,20 +676,46 @@ export default function SettingsScreen() {
 
 const createStyles = (T: DashboardTheme) =>
     StyleSheet.create({
-        root: {
+        sheetRoot: {
             flex: 1,
+            justifyContent: 'flex-end',
         },
-        header: {
-            flexDirection: 'row',
+        backdropScrim: {
+            ...StyleSheet.absoluteFill,
+            backgroundColor: T.isDark ? 'rgba(0, 0, 0, 0.56)' : 'rgba(16, 27, 84, 0.26)',
+        },
+        sheetCard: {
+            marginHorizontal: 8,
+            backgroundColor: T.surface,
+            borderRadius: 34,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            paddingBottom: 8,
+            ...T.cardShadow,
+        },
+        topChromeRow: {
+            position: 'relative',
             alignItems: 'center',
-            paddingHorizontal: 20,
-            paddingBottom: 16,
-            gap: 12,
+            justifyContent: 'center',
+            paddingTop: 12,
+            paddingBottom: 14,
+            minHeight: 44,
         },
-        backButton: {
-            width: 44,
-            height: 44,
-            borderRadius: 22,
+        grabberPill: {
+            width: 38,
+            height: 4.5,
+            borderRadius: 3,
+            backgroundColor: T.border,
+        },
+        closeButton: {
+            position: 'absolute',
+            top: 12,
+            right: 16,
+            width: 34,
+            height: 34,
+            borderRadius: 17,
             borderCurve: 'continuous',
             backgroundColor: T.card,
             alignItems: 'center',
@@ -715,16 +724,10 @@ const createStyles = (T: DashboardTheme) =>
             borderColor: T.borderLight,
             ...T.cardShadow,
         },
-        headerTitle: {
-            fontFamily: 'Allo-Bold',
-            fontSize: 23,
-            lineHeight: 28,
-            color: T.ink,
-            letterSpacing: -0.4,
-        },
         scrollContent: {
             paddingHorizontal: 20,
             paddingTop: 4,
+            paddingBottom: 24,
         },
         sectionHeader: {
             fontFamily: 'Allo-Bold',
@@ -843,14 +846,6 @@ const createStyles = (T: DashboardTheme) =>
             backgroundColor: T.borderLight,
             marginLeft: 62,
             marginRight: 16,
-        },
-        versionText: {
-            fontFamily: 'Allo-Medium',
-            fontSize: 12,
-            color: T.textMuted,
-            textAlign: 'center',
-            marginTop: 4,
-            fontVariant: ['tabular-nums'],
         },
         modalOverlay: {
             flex: 1,

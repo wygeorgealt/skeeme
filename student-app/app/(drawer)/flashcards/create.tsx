@@ -10,7 +10,9 @@ import {
     type FlashcardGeneratePayload,
 } from '@/components/flashcards/FlashcardEditor';
 import { createDeckFromTopic, createDeckFromExtraction } from '@/lib/flashcardsService';
-import { api } from '@/lib/api';
+import { api, getFriendlyErrorMessage } from '@/lib/api';
+import { isProUser } from '@/lib/plan';
+import { posthog } from '@/lib/posthog';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { Text } from '@/components/ui/Text';
@@ -101,10 +103,15 @@ export default function GenerateFlashcardScreen() {
                         setSelectedFile(null);
                     }
                 } catch (e: any) {
-                    Alert.alert(
-                        'Extraction Failed',
-                        e?.response?.data?.message || 'Could not extract text from document.',
-                    );
+                    if (e?.response?.data?.code !== 'daily_limit_reached') {
+                        Alert.alert(
+                            'Extraction Failed',
+                            getFriendlyErrorMessage(
+                                e,
+                                'Could not extract text from this document.',
+                            ),
+                        );
+                    }
                     setSelectedFile(null);
                 } finally {
                     setIsExtracting(false);
@@ -112,7 +119,10 @@ export default function GenerateFlashcardScreen() {
             }
         } catch (e: any) {
             setIsExtracting(false);
-            Alert.alert('Upload Error', e?.response?.data?.message || 'Failed to select document');
+            Alert.alert(
+                'Upload Error',
+                getFriendlyErrorMessage(e, 'Could not select this document. Please try again.'),
+            );
         }
     }, []);
 
@@ -182,6 +192,10 @@ export default function GenerateFlashcardScreen() {
                     },
                 };
             }
+            posthog.capture('flashcards_generated', {
+                mode,
+                card_count: count || 15,
+            });
         },
         [selectedFile, extractionId, isExtracting],
     );
@@ -218,14 +232,7 @@ export default function GenerateFlashcardScreen() {
                 isExtracting={isExtracting}
                 onClearFile={onClearFile}
                 initialTopic={prefilledTopic || params.topic}
-                maxCount={
-                    !isGuest &&
-                    user?.plan_name &&
-                    user.plan_name !== 'free' &&
-                    user.plan_name !== 'guest'
-                        ? 30
-                        : 10
-                }
+                maxCount={isProUser(user, isGuest) ? 30 : 10}
             />
         </View>
     );

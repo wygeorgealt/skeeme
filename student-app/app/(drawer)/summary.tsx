@@ -39,16 +39,19 @@ import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox
 import WandIcon from '@/assets/icons/streamline-stickies-duo/Wand--Streamline-Stickies.svg';
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import { FloatingSaveCapsule } from '@/components/dashboard/FloatingSaveCapsule';
+import { Glass } from '@/components/ui/Glass';
 import { SkeemyGenerationState } from '@/components/ui/SkeemyGenerationState';
 import { MathText, formatMathPlainText } from '@/components/ui/MathText';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
 import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
 import { haptics } from '@/lib/haptics';
+import { posthog } from '@/lib/posthog';
 import {
     OFFLINE_ERROR_MESSAGE,
     api,
     checkIsOffline,
+    getFriendlyErrorMessage,
     isCurrentlyOffline,
     isNetworkUnavailableError,
 } from '@/lib/api';
@@ -259,6 +262,13 @@ export default function SummaryScreen() {
                 minAnimDelay,
             ])
                 .then(async ([summary]) => {
+                    posthog.capture('summary_generated', {
+                        source: payload.extractionId
+                            ? 'file'
+                            : payload.content
+                              ? 'note'
+                              : 'topic',
+                    });
                     setOpenedFromCreator(true);
                     setActiveTab('notes');
                     setViewingSummary(summary);
@@ -459,8 +469,10 @@ export default function SummaryScreen() {
                 extractionId = res.data?.extraction_id || null;
             } catch (e: any) {
                 throw new Error(
-                    e?.response?.data?.message ||
+                    getFriendlyErrorMessage(
+                        e,
                         'We could not extract text from this file. Try a text-based PDF, DOCX or TXT.',
+                    ),
                 );
             }
             if (!extractionId) {
@@ -479,6 +491,9 @@ export default function SummaryScreen() {
                 mode === 'topic' ? noteContentRef.current : null,
             );
             pendingSummaryRef.current = summary;
+            posthog.capture('summary_generated', {
+                source: mode === 'file' ? 'file' : noteContentRef.current ? 'note' : 'topic',
+            });
             await loadSummaries();
         } catch (e: any) {
             if (e instanceof SummaryError && e.code === 'daily_limit_reached') {
@@ -908,74 +923,25 @@ export default function SummaryScreen() {
                     )}
                 </ScrollView>
 
-                {/* Progressive Frosted Blur & Soft Fade Behind Floating Action Capsules */}
-                <View
+                {/* Soft Bottom Fade + Floating Liquid Glass Pill (matches Note Editor) */}
+                <LinearGradient
                     pointerEvents="none"
+                    colors={
+                        T.isDark
+                            ? (['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.78)', '#000000'] as const)
+                            : (['rgba(247, 249, 252, 0)', 'rgba(247, 249, 252, 0.84)', '#F7F9FC'] as const)
+                    }
+                    locations={[0, 0.55, 1]}
                     style={[
-                        styles.bottomBlurBackdrop,
-                        { height: Math.max(insets.bottom, 16) + 116 },
+                        styles.bottomFade,
+                        { height: Math.max(insets.bottom, 12) + 86 },
                     ]}
-                >
-                    <BlurView
-                        intensity={
-                            isViewerScrolled
-                                ? T.isDark
-                                    ? 16
-                                    : 18
-                                : T.isDark
-                                  ? 8
-                                  : 10
-                        }
-                        tint={T.blurTint}
-                        style={styles.blurLayerFull}
-                    />
-                    <BlurView
-                        intensity={
-                            isViewerScrolled
-                                ? T.isDark
-                                    ? 32
-                                    : 36
-                                : T.isDark
-                                  ? 18
-                                  : 22
-                        }
-                        tint={T.blurTint}
-                        style={styles.blurLayerMid}
-                    />
-                    <BlurView
-                        intensity={
-                            isViewerScrolled
-                                ? T.isDark
-                                    ? 52
-                                    : 58
-                                : T.isDark
-                                  ? 32
-                                  : 38
-                        }
-                        tint={T.blurTint}
-                        style={styles.blurLayerBase}
-                    />
-                    <Animated.View style={dockFadeAnimatedStyle}>
-                        <View
-                            style={{
-                                height: Math.max(insets.bottom, 16) + 116,
-                            }}
-                        >
-                            <LinearGradient
-                                colors={dockFadeColors}
-                                locations={[0, 0.52, 1]}
-                                style={StyleSheet.absoluteFill}
-                            />
-                        </View>
-                    </Animated.View>
-                </View>
-
-                {/* Floating Dual 3D Tactile Capsule Dock */}
+                />
                 <View
                     pointerEvents="box-none"
                     style={[
-                        styles.bottomDock,
-                        { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+                        styles.floatingPillDock,
+                        { paddingBottom: Math.max(insets.bottom, 12) + 8 },
                     ]}
                 >
                     {isGuest ? (
@@ -1006,61 +972,53 @@ export default function SummaryScreen() {
                             </View>
                         </Pressable>
                     ) : (
-                        <View style={styles.dualDockRow}>
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Quiz me on this summary"
-                                onPressIn={() => setQuizBtnPressed(true)}
-                                onPressOut={() => setQuizBtnPressed(false)}
-                                onPress={() => {
-                                    void haptics.selectionAsync();
-                                    router.push({
-                                        pathname: '/(drawer)/generate',
-                                        params: { topic: viewingSummary.title },
-                                    });
-                                }}
-                                style={styles.dockFlex}
-                            >
-                                <View style={styles.capsulePrimaryBase}>
-                                    <View
-                                        style={[
-                                            styles.capsulePrimaryFace,
-                                            quizBtnPressed && styles.capsuleFacePressed,
-                                        ]}
-                                    >
-                                        <EducationDegreeIcon width={20} height={20} />
-                                        <Text style={styles.capsulePrimaryLabel}>Quiz Me</Text>
-                                    </View>
-                                </View>
-                            </Pressable>
+                        <Glass
+                            glassEffectStyle="regular"
+                            interactive
+                            fallbackColor={T.glassFallback}
+                            style={[
+                                styles.floatingPill,
+                                isViewerScrolled && { borderColor: T.glassBorderScrolled },
+                            ]}
+                        >
+                            <View style={styles.floatingPillRow}>
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Quiz me on this summary"
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        router.push({
+                                            pathname: '/(drawer)/generate',
+                                            params: { topic: viewingSummary.title },
+                                        });
+                                    }}
+                                    style={styles.floatingPillBtn}
+                                >
+                                    <EducationDegreeIcon width={19} height={19} />
+                                    <Text style={styles.floatingPillLabel}>Quiz Me</Text>
+                                </TouchableOpacity>
 
-                            <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Make flashcards from this summary"
-                                onPressIn={() => setFlashcardsBtnPressed(true)}
-                                onPressOut={() => setFlashcardsBtnPressed(false)}
-                                onPress={() => {
-                                    void haptics.selectionAsync();
-                                    router.push({
-                                        pathname: '/(drawer)/flashcards/create',
-                                        params: { topic: viewingSummary.title },
-                                    });
-                                }}
-                                style={styles.dockFlex}
-                            >
-                                <View style={styles.capsuleSecondaryBase}>
-                                    <View
-                                        style={[
-                                            styles.capsuleSecondaryFace,
-                                            flashcardsBtnPressed && styles.capsuleFacePressed,
-                                        ]}
-                                    >
-                                        <DrawerInboxIcon width={20} height={20} />
-                                        <Text style={styles.capsuleSecondaryLabel}>Flashcards</Text>
-                                    </View>
-                                </View>
-                            </Pressable>
-                        </View>
+                                <View style={styles.floatingPillDivider} />
+
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Make flashcards from this summary"
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        router.push({
+                                            pathname: '/(drawer)/flashcards/create',
+                                            params: { topic: viewingSummary.title },
+                                        });
+                                    }}
+                                    style={styles.floatingPillBtn}
+                                >
+                                    <DrawerInboxIcon width={19} height={19} />
+                                    <Text style={styles.floatingPillLabel}>Flashcards</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </Glass>
                     )}
                 </View>
             </View>
@@ -1840,48 +1798,52 @@ const createStyles = (T: DashboardTheme) =>
             color: T.ink,
             marginBottom: 6,
         },
-        bottomBlurBackdrop: {
+        bottomFade: {
             position: 'absolute',
-            bottom: 0,
             left: 0,
             right: 0,
-            overflow: 'hidden',
+            bottom: 0,
         },
-        blurLayerFull: {
+        floatingPillDock: {
             position: 'absolute',
             left: 0,
             right: 0,
             bottom: 0,
-            height: '100%',
-        },
-        blurLayerMid: {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: '76%',
-        },
-        blurLayerBase: {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: '54%',
-        },
-        bottomDock: {
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            paddingTop: 12,
+            alignItems: 'center',
+            paddingTop: 10,
             paddingHorizontal: 20,
+            backgroundColor: 'transparent',
         },
-        dualDockRow: {
+        floatingPill: {
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            overflow: 'hidden',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: T.glassBorder,
+        },
+        floatingPillRow: {
             flexDirection: 'row',
-            gap: 12,
+            alignItems: 'center',
+            height: 46,
+            paddingHorizontal: 4,
         },
-        dockFlex: {
-            flex: 1,
+        floatingPillBtn: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            height: 46,
+            paddingHorizontal: 15,
+        },
+        floatingPillDivider: {
+            width: StyleSheet.hairlineWidth,
+            height: 20,
+            backgroundColor: T.border,
+        },
+        floatingPillLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13.5,
+            color: T.ink,
         },
         capsulePrimaryBase: {
             backgroundColor: T.primarySolid,

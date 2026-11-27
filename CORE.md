@@ -1,6 +1,6 @@
 # Skeeme Core Project Memory
 
-Last compiled: 2026-11-24
+Last compiled: 2026-11-26
 
 This is the project handoff document for future agents and contributors. It records
 the main architecture, durable product/engineering decisions, completed work known
@@ -662,6 +662,111 @@ is pre-existing rather than silently broadening scope.
 Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
+
+### 2026-11-27 — Align Superwall paywalls and mobile copy with unlimited Pro daily usage
+
+- Updated `superwall/paywalls/pro/messages/en.ts` and `superwall/paywalls/feature-gate/messages/en.ts` to replace `"30 ... daily"` Pro daily-limit copy with `"Unlimited quizzes & flashcard decks"`, `"Unlimited AI summaries + study history"`, and `"unlimited"` gate copy (retaining `"up to 30 questions or cards per session"` for per-session depth).
+- Updated `student-app/components/PlanLimitModal.tsx` to match unlimited Pro copy and removed dead Pro-cap UI branches.
+- Validation: `tsc --noEmit` passed in both `student-app/` (0 errors in `PlanLimitModal.tsx`) and `superwall/`; `npx superwall publish` built, pushed, and promoted both `feature-gate` and `pro` (`296451`, `v4 → v5`) live (`2 paywalls live`); `git diff --check` passed cleanly.
+
+### 2026-11-27 — Unlimited Pro usage, shared error classification, duplicate-request guards, and session-expiry safety
+
+- **Unlimited Pro server-side:** Updated `skeeme-go/internal/usage/daily.go` (`UnlimitedDailyLimit = -1`, `IsUnlimitedTier`) and `daily_test.go` so paid/Pro tiers are uncapped on all AI features while usage is still logged for analytics and idempotency; Free (`1/day`, `2/day` chat) and Guest (`1` total trial) caps remain enforced server-side.
+- **Shared error classification:** Added `skeeme-go/internal/apierror/apierror.go` (`usage_limit`, `cooldown`, `validation`, `generation`, `network`, `service_unavailable`, `authentication`, `storage`, `unexpected`) wired into `ai.go`, `internal_ai.go`, and `middleware/auth.go`, mirrored on the mobile client in `student-app/lib/errors.ts` and wired into `student-app/lib/api.ts` and `student-app/lib/aiStream.ts`.
+- **Pro upgrade-prompt safety:** Added centralized `isProUser(user, isGuest)` in `student-app/lib/plan.ts`; updated `app/paywall.tsx`, `components/PlanLimitModal.tsx`, `lib/api.ts`, `lib/aiStream.ts`, `app/(drawer)/generate.tsx`, `app/(drawer)/flashcards/create.tsx`, and `app/(drawer)/(tabs)/history/saved/index.tsx` so Pro users never see usage-limit modals or upgrade paywalls.
+- **Input preservation & duplicate-request guards:** Added `inFlightRef` lock in `components/dashboard/FloatingSaveCapsule.tsx` (covering Summary & Flashcard creation) and `isGeneratingRef` lock in `app/(drawer)/generate.tsx` (covering Quiz generation); verified inputs (`topic`, `selectedFile`, settings) are preserved across failed generations.
+- **Non-destructive auth expiry:** Added `expireSession()` in `student-app/store/authStore.ts` (called on 401 instead of destructive `logout()`, preserving `storedEmail`, `onboardingComplete`, and all local notes/summaries/offline saved items) and added an unmount draft flush in `student-app/app/(drawer)/notes/[id].tsx` so unsaved edits survive sudden redirects.
+- **Validation:** `cd skeeme-go && go build ./... && go vet ./internal/... && go test ./...` passed; `tsc --noEmit` confirmed 0 new errors across all touched mobile files; `git diff --check` passed cleanly.
+- **Remaining:** Deploy `skeeme-go` to production so unlimited Pro usage and backend `category` fields are live; optionally update Superwall paywall copy from `"30 ... daily"` to `"Unlimited"` once deployed.
+
+### 2026-11-27 — Audit and sanitize raw error surfaces, usage-limit paywall placement, and Pro daily-limit messaging
+
+- Added `getFriendlyErrorMessage(err, fallback)` in `student-app/lib/api.ts` to filter out raw Axios/network/SQL/JSON/internal error codes (`Request failed with status code …`, `Network Error`, `non_educational`, `incomplete_response`, etc.) and return clean user-facing copy.
+- Fixed `student-app/app/(drawer)/(tabs)/library.tsx` to use Superwall's `feature_gate_trigger` placement (matching `notes/[id].tsx` and `PlanLimitModal.tsx`).
+- Polished Pro daily-limit messaging in `student-app/components/PlanLimitModal.tsx` (`"Daily Pro limit reached"` with reset countdown; Free users continue routing straight to Superwall `feature_gate_trigger`, Guests to `save-study-plan`).
+- Mapped `non_educational` / `incomplete_response` and sanitized stream/upload/grading/auth/save errors in `generate.tsx`, `flashcards/[id].tsx`, `flashcards/create.tsx`, `notes/[id].tsx`, `TheoryCard.tsx`, `FloatingSaveCapsule.tsx`, `socialAuth.ts` (removed Expo Go / `npx expo run:android` developer jargon), and `_layout.tsx` (`ErrorBoundary` hides raw JS `error.message` in production builds).
+- Validation: `tsc --noEmit` confirmed 0 new errors across all touched files; `git diff --check` passed cleanly.
+
+### 2026-11-27 — Gate Library study history to 5 recent AI items on Free vs. full history on Pro
+
+- Updated `student-app/app/(drawer)/(tabs)/library.tsx` so Free and Guest users can always open all their notes plus their 5 most recent AI study items (`FREE_RECENT_HISTORY_LIMIT = 5` across summaries, quizzes, and flashcards), while older AI history cards render subtly dimmed with a `Pro` lock indicator and open the Superwall `feature_gate` paywall (`feature: 'history'`) — or `save-study-plan` for guests — on tap.
+- Validation: `tsc --noEmit` confirmed 0 errors in `library.tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-27 — Update Superwall Pro paywall copy, remove mascot backdrop glow, and publish
+
+- Updated the Pro paywall subtitle and all 4 benefit items in `superwall/paywalls/pro/messages/en.ts`.
+- Removed `<div className="mascot-glow" />` from `superwall/components/SkeemyMascot.tsx` and the `.mascot-glow` rule from `superwall/design/base.css`.
+- Validation: `npx tsc --noEmit` in `superwall/` passed; `npx superwall publish` built, pushed, and promoted `pro` (`296451`, version `3 → 4`) and `feature-gate` live (`2 paywalls live`); `git diff --check` passed cleanly.
+
+### 2026-11-27 — Trigger `onboarding_trigger` paywall once right after `save-study-plan` signup
+
+- Added `pendingPostSignupPaywall` (`requestPostSignupPaywall` / `consumePostSignupPaywall`) to `student-app/store/upgradeFlowStore.ts`.
+- Requested the post-signup paywall for newly signed-up free users in `student-app/app/(onboarding)/save-study-plan.tsx` (Apple / Google Sign-In) and `student-app/app/otp.tsx` (Email verification).
+- Added a one-time presentation effect in `student-app/app/_layout.tsx` gated by `appStorage` (`post_signup_paywall_shown_${user.id}`) that pushes `/paywall?fromOnboarding=true` (firing Superwall's `onboarding_trigger` placement) once the user lands on `(drawer)`, and simplified `handleNavigation` in `student-app/app/paywall.tsx` so dismissing pops cleanly back to Home.
+- Validation: `tsc --noEmit` confirmed 0 errors across `upgradeFlowStore.ts`, `save-study-plan.tsx`, `otp.tsx`, `_layout.tsx`, and `paywall.tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-26 — Enable PostHog Session Replay, screen/touch tracking, and core product funnel events
+
+- Installed `posthog-react-native-session-replay@1.6.0` in `student-app/package.json` and linked the native iOS pods (`PostHog 3.58.3`, `posthog-react-native-session-replay 1.6.0`) via `pod install`.
+- Configured privacy-safe `sessionReplayConfig` (`maskAllTextInputs: true`, `maskAllImages: false`, `captureLog: true`, `captureNetworkTelemetry: true`, `throttleDelayMs: 1000`) and touch autocapture (`autocapture={{ captureScreens: false, captureTouches: true }}`) in `student-app/lib/posthog.tsx`.
+- Wrapped the root app tree in `<OptionalPostHogProvider>` and enabled automatic `posthog.screen(currentRoute)` tracking on `segments` changes in `student-app/app/_layout.tsx`.
+- Added 7 core product funnel events: `onboarding_started` (`app/(onboarding)/auth-select.tsx`), `onboarding_completed` (`app/(onboarding)/reminders.tsx`), `note_saved` (`lib/notesService.ts`), `summary_generated` (`app/(drawer)/summary.tsx`), `flashcards_generated` (`app/(drawer)/flashcards/create.tsx`), `quiz_completed` (`app/(drawer)/generate.tsx`), and `daily_glow_completed` (`lib/dailyBrightness.ts`).
+- Validation: `pod install` in `student-app/ios` exited 0 (178 pods); `tsc --noEmit` confirmed 0 new errors across all touched files; `git diff --check` passed cleanly.
+- Remaining: ensure `EXPO_PUBLIC_POSTHOG_API_KEY` is configured in EAS Environment Variables / Secrets before building for TestFlight, and verify Session Replay is toggled ON in PostHog Project Settings.
+
+### 2026-11-26 — Align iOS/Expo version to `2.0.0` (build `1`) across `app.json`, `Info.plist`, `project.pbxproj`, and `package.json`
+
+- Fixed the version/build-number mismatch (`1.2.5` / `6` vs `1.0` / `1`) by aligning all targets to `2.0.0` (build `1`): `student-app/app.json`, `student-app/ios/Skeeme/Info.plist`, `student-app/ios/Skeeme.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.0.0`, `CURRENT_PROJECT_VERSION = 1`), and `student-app/package.json`.
+- Validation: `plutil -lint student-app/ios/Skeeme/Info.plist student-app/ios/Skeeme.xcodeproj/project.pbxproj` passed (`OK`); JSON validation passed on `app.json` and `package.json`; `git diff --check` passed cleanly.
+
+### 2026-11-26 — Present Settings and Support as Superwall-style rounded bottom drawer sheets & disable secondary exit-discount paywall
+
+- Configured `settings` and `support` in `student-app/app/(drawer)/_layout.tsx` with `presentation: 'transparentModal'` and `animation: 'fade'`.
+- Restyled `student-app/app/(drawer)/settings.tsx` and `student-app/app/(drawer)/support.tsx` as floating rounded bottom-drawer cards (`borderRadius: 34`, `marginHorizontal: 8`, `maxHeight: '84%'`, top grabber pill, top-right circular `X` close button, smooth non-bouncy `SlideInDown.duration(260).easing(Easing.out(Easing.cubic))` entrance, and `BlurView` + dimmed tap-to-dismiss backdrop matching Superwall's feature-gate drawer sheet); removed the `"Settings"` header title, duplicate `"Help & support"` row, and `Skeeme v{appVersion}` version label from `settings.tsx` (and codified no user-facing version strings in `AGENTS.md`).
+- Removed the secondary `upgrade_discount_trigger` exit-offer trigger from `student-app/app/paywall.tsx` so dismissing a paywall returns directly to the app, added the `com.apple.developer.applesignin` (`Default`) entitlement to `student-app/ios/Skeeme/Skeeme.entitlements`, and updated `student-app/app/(onboarding)/save-study-plan.tsx` so iOS displays **Continue with Apple** only while Android displays **Continue with Google** only.
+- Validation: `tsc --noEmit` confirmed 0 errors in `app/(drawer)/_layout.tsx`, `app/(drawer)/settings.tsx`, `app/(drawer)/support.tsx`, `app/paywall.tsx`, and `app/(onboarding)/save-study-plan.tsx`; `plutil -lint student-app/ios/Skeeme/Skeeme.entitlements` passed (`OK`); `git diff --check` passed cleanly.
+
+### 2026-11-26 — Fix AnimatedSplash Reanimated 4 zero-height collapse behind Dynamic Island and storyboard yellow fallback
+
+- Fixed `student-app/components/AnimatedSplash.tsx` collapsing to `height: 0` at `y = 0` (leaving Skeemy's eyes peeking behind the Dynamic Island and no yellow backdrop): separated `backdropAnimatedStyle` and `faceAnimatedStyle` (`useAnimatedStyle`) onto dedicated `<Animated.View>` wrappers with explicit `stageWidth × stageHeight` plain `<View>` layout containers, and replaced the outer `<Animated.View exiting={FadeOut}>` wrapper in `student-app/app/_layout.tsx` with a plain full-screen `<View pointerEvents="none">`.
+- Updated `SplashScreenBackground` fallback color in `student-app/ios/Skeeme/SplashScreen.storyboard` and `student-app/ios/Skeeme/Images.xcassets/SplashScreenBackground.colorset/Contents.json` (`srgb`) to `#FBE930`.
+- Validation: `tsc --noEmit` confirmed 0 errors in `AnimatedSplash.tsx` and `app/_layout.tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-25 — Full-bleed Skeemy Yellow app-icon splash & Spark Zoom Reveal transition
+
+- Replaced both the native pre-splash and `AnimatedSplash` (`student-app/components/AnimatedSplash.tsx`) with a seamless full-bleed Skeemy Yellow (`#FBE930` / Display P3 `0.98560, 0.92784, 0.30960`) launch experience:
+  - Regenerated `student-app/assets/images/splash-icon.png` (512×512) and all 6 `student-app/ios/Skeeme/Images.xcassets/SplashScreenLogo.imageset/` PNGs (`150`, `300`, `450` light & dark) with the transparent Skeemy face crest only so the whole screen acts as the app icon.
+  - Updated `student-app/ios/Skeeme/Images.xcassets/SplashScreenBackground.colorset/Contents.json` and `student-app/app.json` (`expo-splash-screen` light & dark) to `#FBE930`.
+  - Rebuilt `AnimatedSplash.tsx` to hand off pixel-for-pixel from the native launch screen (`150×150` centered face on `#FBE930`), run a quick spring pop (`0.92 → 1.08`), then execute a Spark Zoom Reveal (`scale 1 → 6.5` + fade out over ~`1.1s` total, respecting `useReducedMotion()`) directly into the Welcome / Home screen.
+- Validation: `tsc --noEmit` confirmed 0 errors in `AnimatedSplash.tsx`; Swift asset generator succeeded (`YELLOW_SPLASH_FACE_OK`); `git diff --check` passed cleanly. Requires a native iOS rebuild (`npx expo run:ios`) for the native launch storyboard to pick up the new yellow background and face PNGs.
+
+### 2026-11-24 — Style Quiz Report Retake Quiz CTA as Reminders' floating 3D gold/cobalt capsule
+
+- Updated `student-app/app/(drawer)/(tabs)/history/[id].tsx` so the bottom **Retake Quiz** button matches `FloatingSaveCapsule` on Reminders (`reminders.tsx`): centered 3D `#FFD500` face with `T.primarySolid` border & 4px bottom lip (`capsuleBase`/`capsuleFace`, `height: 50`, `paddingHorizontal: 26`, press translateY `3px`) floating cleanly over a soft `LinearGradient` bottom fade.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `history/[id].tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-24 — Match Note Editor floating Liquid Glass pill on Quiz Report (Retake-only) and Summary
+
+- Fixed the squished/transparent bottom floating pill in `student-app/app/(drawer)/(tabs)/history/[id].tsx` and `student-app/app/(drawer)/summary.tsx` to match `notes/[id].tsx`'s exact floating Liquid Glass pill (`LinearGradient` soft bottom fade + `<Glass glassEffectStyle="regular" fallbackColor={T.glassFallback}>` with `borderRadius: T.radii.pill` and `TouchableOpacity` inside `floatingPillRow` so iOS 26 `GlassView` preserves crisp horizontal icon+label alignment).
+- Removed the `Flashcards` button from Quiz Report (`history/[id].tsx`) so the floating pill shows only **Retake Quiz**.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `history/[id].tsx` and 0 new errors in `summary.tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-24 — Standardize mobile network retry, reconnect refetching, and automatic recovery probe
+
+- Fixed offline recovery deadlock where a transient request timeout while Wi-Fi stayed connected set `connectionState = 'offline'`, causing `ServiceHealthMonitor` (`if (connectionState === 'offline') return`) to stop probing permanently:
+  - `student-app/lib/api.ts`: Increased GET retries to `MAX_RETRIES = 2` with exponential backoff + jitter (`~1.2s`, `~2.6s`) and `noRetry` opt-out for lightweight probes; only marks `connectionState = 'offline'` when `NetInfo` reports radio/reachability disconnected (`serverDown` otherwise).
+  - `student-app/components/QueryProvider.tsx`: Enabled `refetchOnReconnect: 'always'`, `refetchOnWindowFocus: true` wired to React Native `AppState` (`focusManager`), and 2-attempt exponential query retry on transient network drops.
+  - `student-app/app/_layout.tsx` (`ServiceHealthMonitor`): Added exponential-backoff recovery probing (`3s → 6s → 12s → 15s` cap while active and disconnected, plus instant probe on `NetInfo` reconnect or `AppState === 'active'`) that flips `connectionState` back to `'online'` and triggers `queryClient.refetchQueries({ type: 'active' })`.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `lib/api.ts`, `components/QueryProvider.tsx`, and `app/_layout.tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-24 — Simplify Quiz Report hero, switch bottom docks to regular `<Glass>` floating pill scroll blur, and codify no-subtext design rule
+
+- Codified permanent UI & Design Criteria in `AGENTS.md`: minimal component density with zero subtexts/helper hints, and centered borderless `<Glass>` floating pills whose blur strengthens on scroll (`glassEffectStyle="clear"` → `"regular"`) with **no** full-width blur rectangle behind controls.
+- Simplified `student-app/app/(drawer)/(tabs)/history/[id].tsx`:
+  - Removed the top hero wrapper card, percentage block, tier/duration badges, verdict subtexts, mastery bar, question circuit strip, `YOUR PICK`/`CORRECT` option subtext tags, and `Explain all` button.
+  - Left only the centralized `AnimatedMascot` above the 3 Bento tiles (`Correct`, `Missed`, `Difficulty`), a clean single-row `All / Missed / Correct` segmented track, and clean question cards.
+  - Replaced the bottom dock and smeared full-width `BlurView` rectangle with our regular centered `<Glass>` floating pill scroll blur (`Retake Quiz | Flashcards`) — and updated `student-app/app/(drawer)/summary.tsx` (`Quiz Me | Flashcards`) to use the same centered `<Glass>` floating pill scroll blur.
+- Validation: `tsc --noEmit` on `student-app/` confirmed 0 errors in `history/[id].tsx` and 0 new errors in `summary.tsx`; `git diff --check` passed cleanly.
 
 ### 2026-11-24 — Sync Notes to cloud (`ai_preferences.study_notes`) and redesign Quiz Report (`history/[id].tsx`)
 

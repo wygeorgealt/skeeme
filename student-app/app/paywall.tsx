@@ -1,15 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Platform, View, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import { useAuthStore } from '@/store/authStore';
 import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 import { router, useLocalSearchParams } from 'expo-router';
 import { posthog } from '@/lib/posthog';
-import { appStorage } from '@/lib/storage';
+import { isProUser } from '@/lib/plan';
 import { BlurView } from 'expo-blur';
-import { isSuperwallEnabled } from '@/lib/monetization';
-
-const LAST_DISCOUNT_OFFER_KEY = 'skeeme_last_discount_offer_at_v1';
-const DISCOUNT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // At most once every 7 days
 
 export default function PaywallScreen() {
     const { user, isGuest, checkAuth } = useAuthStore();
@@ -35,21 +31,18 @@ export default function PaywallScreen() {
             ? params.resetIn.trim()
             : undefined;
 
-    const [showDiscount, setShowDiscount] = useState(false);
     const [fallbackToUpgrade, setFallbackToUpgrade] = useState(false);
 
     // Dynamic import to avoid errors if Superwall is not installed
     const { Paywall } = require('@/lib/monetization');
 
-    const placement = showDiscount
-        ? 'upgrade_discount_trigger'
-        : fallbackToUpgrade
-          ? 'upgrade_trigger'
-          : requestedPlacement
-            ? requestedPlacement
-            : fromOnboarding
-              ? 'onboarding_trigger'
-              : 'upgrade_trigger';
+    const placement = fallbackToUpgrade
+        ? 'upgrade_trigger'
+        : requestedPlacement
+          ? requestedPlacement
+          : fromOnboarding
+            ? 'onboarding_trigger'
+            : 'upgrade_trigger';
 
     const placementParams = useMemo(() => {
         const next: Record<string, string | number> = {};
@@ -61,6 +54,8 @@ export default function PaywallScreen() {
         return next;
     }, [feature, parsedCount, resetIn]);
 
+    const isPro = isProUser(user, isGuest);
+
     useEffect(() => {
         // Never bind a RevenueCat / Superwall purchase to an anonymous guest ID.
         if (isGuest) {
@@ -68,28 +63,31 @@ export default function PaywallScreen() {
             router.replace('/(onboarding)/save-study-plan?reason=upgrade' as any);
             return;
         }
-        // If already subscribed and coming from onboarding, skip paywall
-        if (fromOnboarding && user && user.plan_name !== 'free') {
-            router.replace('/(drawer)/(tabs)');
+        // Pro users must never see upgrade paywalls.
+        if (isPro) {
+            useUpgradeFlowStore.getState().clearPending();
+            if (router.canGoBack()) {
+                router.back();
+            } else {
+                router.replace('/(drawer)/(tabs)');
+            }
         }
-    }, [user, isGuest, fromOnboarding]);
+    }, [isPro, isGuest]);
 
     useEffect(() => {
-        if (isGuest) return;
+        if (isGuest || isPro) return;
         posthog.capture('paywall_viewed', {
             placement,
             feature: feature ?? 'direct',
         });
-    }, [isGuest, placement, feature]);
+    }, [isGuest, isPro, placement, feature]);
 
-    if (isGuest) {
+    if (isGuest || isPro) {
         return null;
     }
 
     const handleNavigation = () => {
-        if (fromOnboarding) {
-            router.replace('/(drawer)/(tabs)');
-        } else if (router.canGoBack()) {
+        if (router.canGoBack()) {
             router.back();
         } else {
             router.replace('/(drawer)/(tabs)');
@@ -112,33 +110,7 @@ export default function PaywallScreen() {
         handleNavigation();
     };
 
-    const handleDismiss = async () => {
-        // Only consider the yearly discount offer when exiting the full upgrade paywall
-        // (never after a contextual feature-gate dismissal) and at most once every 7 days.
-        const eligibleForDiscount =
-            !showDiscount &&
-            !fromOnboarding &&
-            placement === 'upgrade_trigger' &&
-            Platform.OS === 'ios' &&
-            isSuperwallEnabled;
-
-        if (eligibleForDiscount) {
-            try {
-                const rawLast = await appStorage.getItem(LAST_DISCOUNT_OFFER_KEY);
-                const lastShownAt = rawLast ? Number(rawLast) : 0;
-                const cooledDown =
-                    !Number.isFinite(lastShownAt) ||
-                    Date.now() - lastShownAt >= DISCOUNT_COOLDOWN_MS;
-                if (cooledDown) {
-                    await appStorage.setItem(LAST_DISCOUNT_OFFER_KEY, String(Date.now()));
-                    setShowDiscount(true);
-                    return;
-                }
-            } catch {
-                // Ignore storage errors and dismiss calmly
-            }
-        }
-
+    const handleDismiss = () => {
         useUpgradeFlowStore.getState().clearPending();
         handleNavigation();
     };

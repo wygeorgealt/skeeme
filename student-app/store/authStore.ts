@@ -16,6 +16,7 @@ interface AuthState {
     startGuestSession: (firstName?: string) => Promise<{ user: User; token: string }>;
     updateUser: (user: Partial<User>) => Promise<void>;
     logout: () => void;
+    expireSession: () => Promise<void>;
     hydrate: () => Promise<void>;
     checkAuth: () => Promise<void>;
     theme: 'light' | 'dark' | 'system';
@@ -348,6 +349,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             } catch (e) { /* ignore */ }
         } catch (e) {
             if (__DEV__) console.error('Failed to clear auth state', e);
+        }
+    },
+
+    /**
+     * Non-destructive session expiry (401 Unauthorized): clears the invalid
+     * token/user while preserving storedEmail (for easy sign-in), onboarding
+     * progress, and all locally saved notes/summaries/offline study items.
+     */
+    expireSession: async () => {
+        const currentUser = get().user;
+        const emailToKeep =
+            currentUser?.email && !currentUser.is_guest ? currentUser.email : get().storedEmail;
+        set({
+            user: null,
+            token: null,
+            isGuest: false,
+            ...(emailToKeep ? { storedEmail: emailToKeep } : {}),
+        });
+        try {
+            if (emailToKeep) {
+                await standardStorage.setItem('stored_email', emailToKeep);
+            }
+            await secureStorage.deleteItem('auth_token');
+            await standardStorage.deleteItem('auth_user');
+        } catch (e) {
+            if (__DEV__) console.error('Failed to expire auth session', e);
         }
     },
 

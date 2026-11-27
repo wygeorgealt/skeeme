@@ -28,6 +28,7 @@ import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/store/authStore';
+import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 
 export default function OtpScreen() {
     const T = useDashboardTheme();
@@ -122,6 +123,12 @@ export default function OtpScreen() {
                 });
 
                 const { user: authedUser, token: authToken } = verifyRes.data;
+                const isFreeUser =
+                    !authedUser?.is_premium &&
+                    (!authedUser?.plan_name || authedUser.plan_name === 'free');
+                if (isFreeUser) {
+                    useUpgradeFlowStore.getState().requestPostSignupPaywall();
+                }
                 const { login } = useAuthStore.getState();
                 await login(authedUser, authToken);
                 router.replace(

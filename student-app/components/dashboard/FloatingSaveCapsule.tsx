@@ -26,6 +26,7 @@ import { Text } from '@/components/ui/Text';
 import {
     OFFLINE_ERROR_MESSAGE,
     checkIsOffline,
+    getFriendlyErrorMessage,
     isNetworkUnavailableError,
 } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
@@ -106,7 +107,11 @@ export function FloatingSaveCapsule({
         transform: [{ translateY: sheetTranslateY.value }],
     }));
 
+    const inFlightRef = useRef(false);
+
     const runSaveSequence = useCallback(async () => {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         const runId = activeRunRef.current + 1;
         activeRunRef.current = runId;
 
@@ -129,6 +134,7 @@ export function FloatingSaveCapsule({
         // If offline, skip the thumbs-up loading mascot completely and go straight
         // to the red sad mascot with a clear network error message.
         if (await checkIsOffline()) {
+            inFlightRef.current = false;
             if (activeRunRef.current !== runId) return;
             void haptics.notificationAsync(
                 ExpoHaptics.NotificationFeedbackType.Error,
@@ -179,13 +185,14 @@ export function FloatingSaveCapsule({
                 ExpoHaptics.NotificationFeedbackType.Error,
                 true,
             );
-            const message = isNetworkUnavailableError(err)
-                ? OFFLINE_ERROR_MESSAGE
-                : err instanceof Error && err.message
-                  ? err.message
-                  : 'Could not save your changes right now. Please try again.';
+            const message = getFriendlyErrorMessage(
+                err,
+                'Could not save your changes right now. Please try again.',
+            );
             setErrorText(message);
             setPhase('error');
+        } finally {
+            inFlightRef.current = false;
         }
     }, [
         onSave,

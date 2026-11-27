@@ -52,7 +52,6 @@ export function SkeemyMascot({ size = 148, alt }: SkeemyMascotProps) {
 
   return (
     <div className="mascot-stage" style={{ width: size, height: size }} aria-hidden="true">
-      <div className="mascot-glow" />
       {useAnimatedVideo ? (
         <video
           ref={videoRef}

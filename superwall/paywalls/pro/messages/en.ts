@@ -2,7 +2,7 @@ export default {
   paywall: {
     title: "Unlock Full Glow with Pro",
     subtitle:
-      "Turn every note, slide, and study session into active practice — without hitting pause.",
+      "Create more, practice deeper, and keep all your learning in one place.",
     mascotAlt: "Skeemy cheering you on",
     benefitsLabel: "Pro benefits",
     close: "Close",
@@ -18,14 +18,14 @@ export default {
     privacy: "Privacy",
   },
   benefits: {
-    notesTitle: "Unlimited notes, images & docs",
-    notesBody: "Write past 200 words and attach photos & multiple PDFs.",
-    practiceTitle: "30 quizzes & flashcard sets a day",
-    practiceBody: "Up to 30 questions or cards per session for deeper prep.",
-    summariesTitle: "30 summaries + Recent history",
-    summariesBody: "Distill long lectures and revisit past summaries anytime.",
-    flowTitle: "All your study tools, one calm space",
-    flowBody: "Stay in flow across notes, quizzes, flashcards & summaries.",
+    notesTitle: "Unlimited notes & document uploads",
+    notesBody: "Write longer notes, attach images and combine multiple PDFs without restrictions.",
+    practiceTitle: "Unlimited quizzes & flashcard decks",
+    practiceBody: "Generate up to 30 questions or cards per session for deeper practice.",
+    summariesTitle: "Unlimited AI summaries + study history",
+    summariesBody: "Turn lengthy lectures into clear summaries and revisit your recent work anytime.",
+    flowTitle: "Your entire study toolkit, unlocked",
+    flowBody: "Enjoy a seamless study experience across notes, quizzes, flashcards and summaries.",
   },
   plans: {
     groupLabel: "Choose a plan",

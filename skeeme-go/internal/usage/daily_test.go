@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"regexp"
 	"testing"
 	"time"
@@ -20,12 +21,15 @@ func TestDailyLimit(t *testing.T) {
 		want    int
 	}{
 		{"free chat", Chat, "free", 2},
-		{"paid chat", Chat, "pro", 200},
+		{"paid chat", Chat, "pro", UnlimitedDailyLimit},
 		{"free scan", Scan, "free", 1},
-		{"paid scan", Scan, "standard", 30},
+		{"paid scan", Scan, "standard", UnlimitedDailyLimit},
 		{"free quiz", Quiz, "free", 1},
-		{"paid flashcards", Flashcards, "elite", 30},
+		{"paid quiz", Quiz, "pro", UnlimitedDailyLimit},
+		{"paid flashcards", Flashcards, "elite", UnlimitedDailyLimit},
+		{"paid summary", Summary, "max", UnlimitedDailyLimit},
 		{"free summary", Summary, "free", 1},
+		{"empty tier is free", Summary, "", 1},
 	}
 
 	for _, tt := range tests {
@@ -190,6 +194,37 @@ func TestReserveDuplicateRequestDoesNotIncrementUsage(t *testing.T) {
 	}
 	if !reservation.AlreadyReserved || reservation.Used != 1 {
 		t.Fatalf("unexpected duplicate reservation: %+v", reservation)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReserveProTierIsUncapped(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	sqlxDB := sqlx.NewDb(db, "postgres")
+	date := time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC)
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO ai_daily_usage_requests")).
+		WithArgs(int64(11), "pro-request", "quiz", date).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	// Usage is still recorded, but the cap passed to SQL is never reachable.
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO ai_daily_usage")).
+		WithArgs(int64(11), "quiz", date, math.MaxInt32).
+		WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(250))
+	mock.ExpectCommit()
+
+	reservation, err := Reserve(context.Background(), sqlxDB, 11, "pro-request", Quiz, "pro", date)
+	if err != nil {
+		t.Fatalf("Reserve(pro) error = %v, want nil", err)
+	}
+	if reservation.Limit != UnlimitedDailyLimit || reservation.Used != 250 {
+		t.Fatalf("unexpected pro reservation: %+v", reservation)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

@@ -48,6 +48,13 @@ export const posthog: PostHog = isPostHogEnabled
     ? new PostHog(posthogApiKey!, {
           host: process.env.EXPO_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
           enableSessionReplay: sessionReplayEnabled,
+          sessionReplayConfig: {
+              maskAllTextInputs: true,
+              maskAllImages: false,
+              captureLog: true,
+              captureNetworkTelemetry: true,
+              throttleDelayMs: 1000,
+          },
           captureAppLifecycleEvents: true,
       })
     : createNoopPostHog();
@@ -57,7 +64,7 @@ export const OptionalPostHogProvider: React.FC<{ children: React.ReactNode }> = 
         return <>{children}</>;
     }
     return (
-        <PostHogProvider client={posthog} autocapture={{ captureScreens: false, captureTouches: false }}>
+        <PostHogProvider client={posthog} autocapture={{ captureScreens: false, captureTouches: true }}>
             {children}
         </PostHogProvider>
     );

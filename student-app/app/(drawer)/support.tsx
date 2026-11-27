@@ -12,11 +12,13 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import Animated, { Easing, SlideInDown } from 'react-native-reanimated';
+import { BlurView } from 'expo-blur';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { ArrowLeft } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import BugIcon from '@/assets/icons/streamline-stickies-duo/Bug--Streamline-Stickies.svg';
 import MoneyCoinIcon from '@/assets/icons/streamline-stickies-duo/Money-Coin-2--Streamline-Stickies.svg';
 import MailIcon from '@/assets/icons/streamline-stickies-duo/Mail--Streamline-Stickies.svg';
@@ -61,7 +63,7 @@ export default function SupportScreen() {
         if (router.canGoBack()) {
             router.back();
         } else {
-            router.replace('/(drawer)/settings' as any);
+            router.replace('/(drawer)/(tabs)' as any);
         }
     };
 
@@ -131,36 +133,57 @@ export default function SupportScreen() {
     };
 
     return (
-        <View style={[styles.root, { backgroundColor: T.surface }]}>
-            <StatusBar style={T.statusBarStyle} />
+        <View style={styles.sheetRoot}>
+            <StatusBar style="light" />
 
-            {/* Top Header matching Settings & Notes */}
-            <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
-                <TouchableOpacity
-                    activeOpacity={0.78}
-                    accessibilityRole="button"
-                    accessibilityLabel="Back"
-                    onPress={handleGoBack}
-                    style={styles.backButton}
-                >
-                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Support</Text>
-            </View>
+            {/* Blurred & Dimmed Superwall-style Backdrop */}
+            <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFill} />
+            <View style={styles.backdropScrim} />
+            <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close support"
+                onPress={handleGoBack}
+                style={StyleSheet.absoluteFill}
+            />
 
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                style={styles.flex1}
+                style={styles.keyboardWrap}
+                pointerEvents="box-none"
             >
-                <ScrollView
-                    style={styles.flex1}
-                    contentContainerStyle={[
-                        styles.scrollContent,
-                        { paddingBottom: Math.max(insets.bottom, 24) + 110 },
-                    ]}
-                    keyboardShouldPersistTaps="handled"
-                    showsVerticalScrollIndicator={false}
+                <Animated.View
+                    entering={SlideInDown.duration(260).easing(Easing.out(Easing.cubic))}
+                    style={{ width: '100%', maxHeight: '84%' }}
                 >
+                    <View
+                        style={[
+                            styles.sheetCard,
+                            { marginBottom: Math.max(insets.bottom, 10) },
+                        ]}
+                    >
+                        <View style={styles.grabberRow}>
+                            <View style={styles.grabberPill} />
+                        </View>
+
+                        {/* Top Sheet Header */}
+                        <View style={styles.header}>
+                            <Text style={styles.headerTitle}>Support</Text>
+                            <TouchableOpacity
+                                activeOpacity={0.78}
+                                accessibilityRole="button"
+                                accessibilityLabel="Close support"
+                                onPress={handleGoBack}
+                                style={styles.closeButton}
+                            >
+                                <X size={17} color={T.textSecondary} strokeWidth={2.5} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView
+                            contentContainerStyle={styles.scrollContent}
+                            keyboardShouldPersistTaps="handled"
+                            showsVerticalScrollIndicator={false}
+                        >
                     {/* 3-Column Tactile Topic Tiles */}
                     <Text style={styles.sectionHeader}>TOPIC</Text>
                     <View style={styles.topicRow}>
@@ -263,40 +286,72 @@ export default function SupportScreen() {
                             </View>
                         </Pressable>
                     )}
-                </ScrollView>
-            </KeyboardAvoidingView>
+                        </ScrollView>
 
-            {/* Appearing 3D Gold/Cobalt Floating Capsule */}
-            <FloatingSaveCapsule
-                visible={hasMessage}
-                label="Send"
-                loadingTitle="Sending to support..."
-                onSave={handleSubmit}
-                onSuccess={handleSendSuccess}
-            />
+                        {/* Appearing 3D Gold/Cobalt Floating Capsule */}
+                        <FloatingSaveCapsule
+                            visible={hasMessage}
+                            label="Send"
+                            loadingTitle="Sending to support..."
+                            onSave={handleSubmit}
+                            onSuccess={handleSendSuccess}
+                        />
+                    </View>
+                </Animated.View>
+            </KeyboardAvoidingView>
         </View>
     );
 }
 
 const createStyles = (T: DashboardTheme) =>
     StyleSheet.create({
-        root: {
+        sheetRoot: {
             flex: 1,
+            justifyContent: 'flex-end',
         },
-        flex1: {
-            flex: 1,
+        backdropScrim: {
+            ...StyleSheet.absoluteFill,
+            backgroundColor: T.isDark ? 'rgba(0, 0, 0, 0.56)' : 'rgba(16, 27, 84, 0.26)',
+        },
+        keyboardWrap: {
+            width: '100%',
+            justifyContent: 'flex-end',
+        },
+        sheetCard: {
+            position: 'relative',
+            marginHorizontal: 8,
+            backgroundColor: T.surface,
+            borderRadius: 34,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            paddingBottom: 8,
+            ...T.cardShadow,
+        },
+        grabberRow: {
+            alignItems: 'center',
+            paddingTop: 10,
+            paddingBottom: 2,
+        },
+        grabberPill: {
+            width: 38,
+            height: 4.5,
+            borderRadius: 3,
+            backgroundColor: T.border,
         },
         header: {
             flexDirection: 'row',
             alignItems: 'center',
+            justifyContent: 'space-between',
             paddingHorizontal: 20,
-            paddingBottom: 16,
-            gap: 12,
+            paddingTop: 6,
+            paddingBottom: 12,
         },
-        backButton: {
-            width: 44,
-            height: 44,
-            borderRadius: 22,
+        closeButton: {
+            width: 34,
+            height: 34,
+            borderRadius: 17,
             borderCurve: 'continuous',
             backgroundColor: T.card,
             alignItems: 'center',
@@ -308,14 +363,15 @@ const createStyles = (T: DashboardTheme) =>
         headerTitle: {
             flex: 1,
             fontFamily: 'Allo-Bold',
-            fontSize: 23,
-            lineHeight: 28,
+            fontSize: 21,
+            lineHeight: 26,
             color: T.ink,
             letterSpacing: -0.4,
         },
         scrollContent: {
             paddingHorizontal: 20,
             paddingTop: 4,
+            paddingBottom: 92,
         },
         sectionHeader: {
             fontFamily: 'Allo-Bold',

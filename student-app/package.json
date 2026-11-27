@@ -1,7 +1,7 @@
 {
   "name": "skeeme-app",
   "main": "expo-router/entry",
-  "version": "1.2.2",
+  "version": "2.0.0",
   "scripts": {
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
@@ -87,6 +87,7 @@
     "moti": "^0.30.0",
     "nativewind": "^4.2.2",
     "posthog-react-native": "^4.43.13",
+    "posthog-react-native-session-replay": "^1.6.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
