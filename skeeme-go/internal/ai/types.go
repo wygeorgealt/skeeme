@@ -40,6 +40,7 @@ type QuizRequest struct {
 	QuestionTypes []string `json:"question_types"`
 	ExtractionID  string   `json:"extraction_id"`
 	Provider      Provider `json:"provider"`
+	DomainHint    string   `json:"-"`
 }
 
 // FlashcardRequest holds parameters for generating flashcards
@@ -51,6 +52,7 @@ type FlashcardRequest struct {
 	DeckID       string   `json:"deck_id"`
 	ExtractionID string   `json:"extraction_id"`
 	Provider     Provider `json:"provider"`
+	DomainHint   string   `json:"-"`
 }
 
 // SummaryRequest holds parameters for generating a study summary
@@ -59,6 +61,7 @@ type SummaryRequest struct {
 	Content      string   `json:"content"`
 	ExtractionID string   `json:"extraction_id"`
 	Provider     Provider `json:"provider"`
+	DomainHint   string   `json:"-"`
 }
 
 // Client defines the interface for an AI model provider

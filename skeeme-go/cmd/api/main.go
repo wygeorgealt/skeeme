@@ -20,6 +20,7 @@ import (
 	"skeeme-go/internal/docparse"
 	"skeeme-go/internal/handlers"
 	"skeeme-go/internal/jobs"
+	"skeeme-go/internal/learnerprofile"
 	"skeeme-go/internal/middleware"
 	"skeeme-go/migrations"
 )
@@ -191,11 +192,13 @@ func main() {
 	} else {
 		log.Printf("[API] Structured document parser not configured (set LANDING_AI_API_KEY and/or DEEPREAD_API_KEY); using local fallback")
 	}
+	learnerProfileStore := learnerprofile.NewStore(database)
 	fileExtractHandler := &handlers.FileExtractHandler{
-		DB:        database,
-		Redis:     redisClient,
-		OCR:       ocrClient,
-		DocParser: docParser,
+		DB:             database,
+		Redis:          redisClient,
+		OCR:            ocrClient,
+		DocParser:      docParser,
+		LearnerProfile: learnerProfileStore,
 	}
 	userExamHandler := &handlers.UserExamHandler{DB: database}
 	billingHandler := &handlers.BillingHandler{DB: database}

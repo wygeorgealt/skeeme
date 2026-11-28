@@ -663,6 +663,20 @@ Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
 
+### 2026-11-28 — Silent backend adaptive learner profile with guardrails (`skeeme-go/internal/learnerprofile`)
+
+- Added a backend-only, invisible adaptive learner profile that infers a student's dominant academic discipline (Medicine, Life Sciences, Engineering, Computer Science, Physical Sciences, Business, Law, Humanities) from extracted documents and Summary/Quiz/Flashcard activity without any UI surface:
+  - Migration `skeeme-go/migrations/005_user_learner_profiles.sql` (`user_learner_profiles` table, auto-applied on boot; updated `skeeme-go/migrations/migrate_test.go`).
+  - Engine `skeeme-go/internal/learnerprofile/profile.go` & tests `profile_test.go` with all 3 guardrails: (1) **30-day exponential time decay** so changing semesters/courses adapts naturally, (2) **confidence threshold** (`>= 3` signals, `>= 2.5` decayed score, `>= 48%` share) so 1–2 uploads never lock in a domain, and (3) **source-material-always-wins suppression** — if the current document clearly belongs to a different domain (e.g., a med student uploading a Business PDF), the profile hint is completely suppressed.
+  - Zero-latency async background recording (`RecordAsync`) + tight 300ms-timeout prompt hint lookup (`GetPromptHint`) wired into `skeeme-go/internal/handlers/file_extract.go`, `ai.go` (`GenerateQuiz`, `GenerateFlashcards`), `ai_summary.go` (`GenerateSummary`), `skeeme-go/internal/ai/{types.go,service.go}`, and `skeeme-go/cmd/api/main.go`.
+- Validation: `cd skeeme-go && go test ./...` passed across all packages (`internal/learnerprofile`, `internal/handlers`, `internal/docparse`, `migrations`, `internal/usage`, `internal/credits`, `internal/ai`); `git diff --check` passed. Remaining: push to git so Brimble deploys and auto-runs migration `005_user_learner_profiles.sql`.
+
+### 2026-11-28 — Add automated version/build bump script (`npm run bump` / `npm run ship:ios`) & bump to `2.0.1 (5)`
+
+- Added `student-app/scripts/bump-version.js` and registered `bump` and `ship:ios` scripts in `student-app/package.json` to automatically increment app patch version (`X.Y.Z -> X.Y.(Z+1)`, e.g. `2.0.1`, `2.0.2`), `ios.buildNumber` by `+1`, and `android.versionCode` by `+1` across `student-app/app.json` and `student-app/package.json`.
+- Set current release to `2.0.1` (`ios.buildNumber: "5"`, `android.versionCode: 22`). Also verified live LandingAI ADE (`4.80s`, HTTP 200) and DeepRead (`3.46s`, HTTP 200) round-robin extraction against `https://skeeme.brimble.app/api/v2/student/files/extract`.
+- Updated `student-app/components/dashboard/HomeWeatherBackground.tsx`: moved evening (`sunset`) start time from 5 PM to **4 PM (`16:00`)**, scheduled exact boundary timers (5:00, 16:00, 18:00 + foreground refresh), and added a smooth 900ms Reanimated cross-fade when the sky period changes while the app is open (keeps the outgoing Rive scene mounted until the incoming `.riv` file finishes loading and fades in, then unmounts the old scene).
+
 ### 2026-11-28 — Inline moveable note images, LandingAI ADE + DeepRead document parser, and redesigned Billing screen
 
 - **Inline moveable images in Note Editor** (`student-app/lib/notesService.ts`, `student-app/app/(drawer)/notes/[id].tsx`): added `afterParagraph?: number` to `NoteImage` and replaced the fixed side/bottom thumbnail strip with full-width inline image blocks interleaved between editable paragraph segments. Inserting an image places it at the active paragraph; tapping `↑` / `↓` shifts the image across paragraph boundaries while reflowing text above/below automatically; tapping the image opens full-screen preview.

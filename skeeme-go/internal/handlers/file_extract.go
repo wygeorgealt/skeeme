@@ -19,14 +19,16 @@ import (
 	"github.com/redis/go-redis/v9"
 	"skeeme-go/internal/ai"
 	"skeeme-go/internal/docparse"
+	"skeeme-go/internal/learnerprofile"
 	"skeeme-go/internal/middleware"
 )
 
 type FileExtractHandler struct {
-	DB        *sqlx.DB
-	Redis     *redis.Client
-	OCR       ai.OCRClient
-	DocParser docparse.DocumentParser
+	DB             *sqlx.DB
+	Redis          *redis.Client
+	OCR            ai.OCRClient
+	DocParser      docparse.DocumentParser
+	LearnerProfile *learnerprofile.Store
 }
 
 type FileExtractResponse struct {
@@ -169,6 +171,11 @@ func (h *FileExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "Failed to cache extracted text", http.StatusInternalServerError)
 		return
+	}
+
+	// Silently learn academic domain signal from extracted document in the background.
+	if h.LearnerProfile != nil {
+		h.LearnerProfile.RecordAsync(user.ID, "file_extract", header.Filename, extractedText)
 	}
 
 	res := FileExtractResponse{

@@ -89,6 +89,11 @@ func (h *AIHandler) GenerateSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	defer stopHeartbeat()
 
+	if h.LearnerProfile != nil {
+		req.DomainHint = h.LearnerProfile.GetPromptHint(r.Context(), user.ID, req.Topic+"\n"+content)
+		h.LearnerProfile.RecordAsync(user.ID, "summary", req.Topic, content)
+	}
+
 	var accumulatedText strings.Builder
 	var streamMutex sync.Mutex
 

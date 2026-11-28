@@ -15,21 +15,24 @@ import (
 	"github.com/redis/go-redis/v9"
 	"skeeme-go/internal/ai"
 	"skeeme-go/internal/apierror"
+	"skeeme-go/internal/learnerprofile"
 	"skeeme-go/internal/middleware"
 	dailyusage "skeeme-go/internal/usage"
 )
 
 type AIHandler struct {
-	DB        *sqlx.DB
-	Redis     *redis.Client
-	AIService *ai.Service
+	DB             *sqlx.DB
+	Redis          *redis.Client
+	AIService      *ai.Service
+	LearnerProfile *learnerprofile.Store
 }
 
 func NewAIHandler(db *sqlx.DB, redisClient *redis.Client) *AIHandler {
 	return &AIHandler{
-		DB:        db,
-		Redis:     redisClient,
-		AIService: ai.NewService(redisClient),
+		DB:             db,
+		Redis:          redisClient,
+		AIService:      ai.NewService(redisClient),
+		LearnerProfile: learnerprofile.NewStore(db),
 	}
 }
 
@@ -380,6 +383,11 @@ func (h *AIHandler) GenerateQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 	defer stopHeartbeat()
 
+	if h.LearnerProfile != nil {
+		req.DomainHint = h.LearnerProfile.GetPromptHint(r.Context(), user.ID, content)
+		h.LearnerProfile.RecordAsync(user.ID, "quiz", req.Topic, content)
+	}
+
 	var accumulatedText strings.Builder
 	var streamMutex sync.Mutex
 
@@ -490,6 +498,11 @@ func (h *AIHandler) GenerateFlashcards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer stopHeartbeat()
+
+	if h.LearnerProfile != nil {
+		req.DomainHint = h.LearnerProfile.GetPromptHint(r.Context(), user.ID, content)
+		h.LearnerProfile.RecordAsync(user.ID, "flashcards", req.Topic, content)
+	}
 
 	var accumulatedText strings.Builder
 	var streamMutex sync.Mutex

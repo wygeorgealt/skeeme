@@ -47,6 +47,14 @@ func TestApplyRunsUnappliedMigrationsAndExcludesReferenceSchema(t *testing.T) {
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO skeeme_schema_migrations (migration_id) VALUES ($1)")).
 		WithArgs("004_guest_accounts.sql").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
+		WithArgs("005_user_learner_profiles.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectExec(`(?s)CREATE TABLE IF NOT EXISTS user_learner_profiles`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO skeeme_schema_migrations (migration_id) VALUES ($1)")).
+		WithArgs("005_user_learner_profiles.sql").
+		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
 	if err := Apply(context.Background(), database); err != nil {
@@ -79,6 +87,9 @@ func TestApplySkipsRecordedMigrations(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
 		WithArgs("004_guest_accounts.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (SELECT 1 FROM skeeme_schema_migrations WHERE migration_id = $1)")).
+		WithArgs("005_user_learner_profiles.sql").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectCommit()
 
