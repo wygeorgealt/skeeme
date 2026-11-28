@@ -58,7 +58,7 @@ func (h *WebhookHandler) RevenueCat(w http.ResponseWriter, r *http.Request) {
 		
 		if err == nil {
 			switch eventType {
-			case "INITIAL_PURCHASE", "RENEWAL", "NON_RENEWING_PURCHASE":
+			case "INITIAL_PURCHASE", "RENEWAL", "NON_RENEWING_PURCHASE", "UNCANCELLATION", "PRODUCT_CHANGE", "TRIAL_CONVERTED":
 				// Determine tier based on entitlements
 				tier := "free"
 				if entitlements, ok := eventData["entitlement_ids"].([]interface{}); ok {
@@ -69,10 +69,19 @@ func (h *WebhookHandler) RevenueCat(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 				}
-				h.DB.Exec("UPDATE users SET subscription_tier = $1 WHERE id = $2", tier, userID)
-			case "EXPIRATION", "CANCELLATION", "BILLING_ISSUE":
-				// Downgrade to free
-				h.DB.Exec("UPDATE users SET subscription_tier = 'free' WHERE id = $1", userID)
+				if _, execErr := h.DB.Exec("UPDATE users SET subscription_tier = $1 WHERE id = $2", tier, userID); execErr != nil {
+					log.Printf("RevenueCat webhook: failed to update user %d to %s: %v", userID, tier, execErr)
+				} else {
+					log.Printf("RevenueCat webhook: updated user %d to tier %s (event=%s)", userID, tier, eventType)
+				}
+			case "EXPIRATION":
+				// Downgrade to free only when the subscription actually expires
+				// (CANCELLATION only turns off auto-renew; access remains until EXPIRATION).
+				if _, execErr := h.DB.Exec("UPDATE users SET subscription_tier = 'free' WHERE id = $1", userID); execErr != nil {
+					log.Printf("RevenueCat webhook: failed to downgrade user %d: %v", userID, execErr)
+				} else {
+					log.Printf("RevenueCat webhook: downgraded user %d to free (event=%s)", userID, eventType)
+				}
 			}
 			
 			// Optional: log transaction
@@ -81,7 +90,7 @@ func (h *WebhookHandler) RevenueCat(w http.ResponseWriter, r *http.Request) {
 				VALUES ($1, 'subscription', 0, $2, $3, NOW(), NOW())
 			`, userID, "RevenueCat event: "+eventType, string(body))
 		} else {
-			log.Printf("RevenueCat webhook: User not found for app_user_id %s", appUserIDStr)
+			log.Printf("RevenueCat webhook: User not found for app_user_id %s (err=%v)", appUserIDStr, err)
 		}
 	}
 

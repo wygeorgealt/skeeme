@@ -213,9 +213,11 @@ func main() {
 	r.Get("/api/health", healthHandler.Check)
 	r.Head("/api/health", healthHandler.Check)
 
-	// Webhooks (public)
+	// Webhooks (public) — accept both /api/webhooks/* and /api/v2/webhooks/*
 	r.Post("/api/webhooks/paystack", webhookHandler.Paystack)
 	r.Post("/api/webhooks/revenuecat", webhookHandler.RevenueCat)
+	r.Post("/api/v2/webhooks/paystack", webhookHandler.Paystack)
+	r.Post("/api/v2/webhooks/revenuecat", webhookHandler.RevenueCat)
 
 	// Cron endpoints (for manual triggering, Brimble HTTP cron, or external webhooks)
 	r.Route("/api/cron", func(r chi.Router) {
