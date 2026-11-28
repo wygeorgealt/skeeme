@@ -8,7 +8,7 @@ import { isProUser } from '@/lib/plan';
 import { BlurView } from 'expo-blur';
 
 export default function PaywallScreen() {
-    const { user, isGuest, checkAuth } = useAuthStore();
+    const { user, isGuest, checkAuth, updateUser } = useAuthStore();
     const params = useLocalSearchParams<{
         fromOnboarding?: string;
         placement?: string;
@@ -94,19 +94,43 @@ export default function PaywallScreen() {
         }
     };
 
+    const syncEntitlementAndRefresh = async () => {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { isUnlimitedMember } = require('@/lib/monetization');
+            const sdkActive = await isUnlimitedMember();
+            if (sdkActive) {
+                await updateUser({ plan_name: 'pro', is_premium: true });
+            }
+        } catch {
+            // Fall through to backend sync
+        }
+
+        await checkAuth();
+
+        // RevenueCat's webhook to the Go backend is asynchronous (usually 1–4s).
+        // Poll /me briefly in the background if the backend hasn't reflected Pro yet.
+        setTimeout(() => {
+            void useAuthStore.getState().checkAuth();
+        }, 2500);
+        setTimeout(() => {
+            void useAuthStore.getState().checkAuth();
+        }, 6000);
+    };
+
     const handlePurchaseCompleted = async () => {
         posthog.capture('subscription_purchased', {
             placement,
             feature: feature ?? 'direct',
         });
         useUpgradeFlowStore.getState().markPurchased();
-        await checkAuth();
+        await syncEntitlementAndRefresh();
         handleNavigation();
     };
 
     const handleRestoreCompleted = async () => {
         useUpgradeFlowStore.getState().markPurchased();
-        await checkAuth();
+        await syncEntitlementAndRefresh();
         handleNavigation();
     };
 
@@ -146,6 +170,7 @@ export default function PaywallScreen() {
             <Paywall
                 key={placement}
                 placement={placement}
+                userId={user?.id ? String(user.id) : undefined}
                 params={placementParams}
                 style={s.paywall}
                 onPurchaseCompleted={handlePurchaseCompleted}

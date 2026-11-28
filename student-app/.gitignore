@@ -51,6 +51,8 @@ app-example
 !package-lock.json
 !tsconfig.json
 !eas.json
+!components/studyGlowDelivery.json
+!assets/images/Skeemy.icon/icon.json
 !babel.config.js
 !metro.config.js
 !tailwind.config.js

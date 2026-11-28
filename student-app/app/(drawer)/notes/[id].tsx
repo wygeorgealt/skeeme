@@ -38,7 +38,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as ExpoHaptics from 'expo-haptics';
-import { ArrowLeft, Check, Lock, Share, X } from 'lucide-react-native';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Lock, Share, X } from 'lucide-react-native';
 import PictureIcon from '@/assets/icons/streamline-stickies-duo/Picture--Streamline-Stickies.svg';
 import CloudDataTransferIcon from '@/assets/icons/streamline-stickies-duo/Cloud-Data-Transfer--Streamline-Stickies.svg';
 import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
@@ -225,6 +225,7 @@ export default function NoteEditorScreen() {
     const [isExtractingDocId, setIsExtractingDocId] = useState<string | null>(null);
     const [isExportingPdf, setIsExportingPdf] = useState(false);
     const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
+    const [activeParagraphIndex, setActiveParagraphIndex] = useState<number | null>(null);
     const [savePressed, setSavePressed] = useState(false);
     const [saveMorphState, setSaveMorphState] = useState<'idle' | 'saved'>('idle');
     const [loaded, setLoaded] = useState(isNewParam);
@@ -680,6 +681,139 @@ export default function NoteEditorScreen() {
         ],
     );
 
+    // Split note body into editable paragraphs so inline images can sit at any
+    // paragraph boundary and shift text smoothly above/below as the user moves them.
+    const bodyParagraphs = useMemo(() => {
+        if (!body) return [''];
+        const byBlankLine = body.split(/\n{2,}/);
+        if (byBlankLine.length > 1) return byBlankLine;
+        const byLine = body.split('\n');
+        return byLine.length > 1 ? byLine : [body];
+    }, [body]);
+
+    const paragraphJoiner = useMemo(() => {
+        if (!body) return '\n\n';
+        return /\n{2,}/.test(body) ? '\n\n' : '\n';
+    }, [body]);
+
+    const inlineBlocks = useMemo(() => {
+        const totalParagraphs = bodyParagraphs.length;
+        const normalizedImages = images.map((img) => ({
+            ...img,
+            resolvedPos:
+                typeof img.afterParagraph === 'number'
+                    ? Math.max(0, Math.min(totalParagraphs, img.afterParagraph))
+                    : totalParagraphs,
+        }));
+
+        // Collect unique paragraph cut points where images live.
+        const imagesByPos = new Map<number, typeof normalizedImages>();
+        for (const img of normalizedImages) {
+            const list = imagesByPos.get(img.resolvedPos) ?? [];
+            list.push(img);
+            imagesByPos.set(img.resolvedPos, list);
+        }
+
+        const cutPoints = Array.from(
+            new Set([0, totalParagraphs, ...Array.from(imagesByPos.keys())]),
+        ).sort((a, b) => a - b);
+
+        type EditorBlock =
+            | {
+                  kind: 'text';
+                  key: string;
+                  startIdx: number;
+                  endIdx: number;
+                  text: string;
+              }
+            | {
+                  kind: 'image';
+                  key: string;
+                  image: NoteImage;
+                  pos: number;
+              };
+
+        const blocks: EditorBlock[] = [];
+
+        for (let i = 0; i < cutPoints.length; i++) {
+            const pos = cutPoints[i];
+            const imgsAtPos = imagesByPos.get(pos);
+            if (imgsAtPos) {
+                for (const img of imgsAtPos) {
+                    blocks.push({
+                        kind: 'image',
+                        key: img.id,
+                        image: img,
+                        pos,
+                    });
+                }
+            }
+            if (i < cutPoints.length - 1) {
+                const nextPos = cutPoints[i + 1];
+                const slice = bodyParagraphs.slice(pos, nextPos).join(paragraphJoiner);
+                blocks.push({
+                    kind: 'text',
+                    key: `seg_${pos}_${nextPos}`,
+                    startIdx: pos,
+                    endIdx: nextPos,
+                    text: slice,
+                });
+            }
+        }
+
+        // Always keep an editable trailing slot if the last block is an image so
+        // the user can seamlessly continue writing below any image.
+        if (blocks.length > 0 && blocks[blocks.length - 1].kind === 'image') {
+            blocks.push({
+                kind: 'text',
+                key: `seg_tail_${totalParagraphs}`,
+                startIdx: totalParagraphs,
+                endIdx: totalParagraphs,
+                text: '',
+            });
+        }
+
+        return blocks;
+    }, [bodyParagraphs, paragraphJoiner, images]);
+
+    const handleSegmentChange = useCallback(
+        (startIdx: number, endIdx: number, nextSegmentText: string) => {
+            const before = bodyParagraphs.slice(0, startIdx);
+            const after = bodyParagraphs.slice(endIdx);
+            const nextParts: string[] = [...before];
+            if (nextSegmentText.length > 0 || (before.length === 0 && after.length === 0)) {
+                nextParts.push(nextSegmentText);
+            }
+            nextParts.push(...after);
+            const rebuilt = nextParts.join('\n\n').replace(/^\n+/, '');
+            handleBodyChange(rebuilt);
+        },
+        [bodyParagraphs, handleBodyChange],
+    );
+
+    const handleMoveImage = useCallback(
+        (imageId: string, direction: 'up' | 'down') => {
+            void haptics.selectionAsync();
+            const maxPos = bodyParagraphs.length;
+            setImages((prev) =>
+                prev.map((img) => {
+                    if (img.id !== imageId) return img;
+                    const currentPos =
+                        typeof img.afterParagraph === 'number'
+                            ? Math.max(0, Math.min(maxPos, img.afterParagraph))
+                            : maxPos;
+                    const nextPos =
+                        direction === 'up'
+                            ? Math.max(0, currentPos - 1)
+                            : Math.min(maxPos, currentPos + 1);
+                    return { ...img, afterParagraph: nextPos };
+                }),
+            );
+            setIsDirty(true);
+        },
+        [bodyParagraphs.length],
+    );
+
     const handleAddImage = useCallback(async () => {
         if (!isPro) {
             openPaywall('notes_image');
@@ -697,11 +831,18 @@ export default function NoteEditorScreen() {
                     asset.uri,
                     asset.fileName || 'note_image.jpg',
                 );
+                const insertPos =
+                    activeParagraphIndex !== null
+                        ? Math.max(0, Math.min(bodyParagraphs.length, activeParagraphIndex))
+                        : body.trim().length > 0
+                          ? bodyParagraphs.length
+                          : 0;
                 const newImg: NoteImage = {
                     id: `img_${Date.now()}`,
                     uri: savedUri,
                     width: asset.width,
                     height: asset.height,
+                    afterParagraph: insertPos,
                 };
                 setImages((prev) => [...prev, newImg]);
                 setIsDirty(true);
@@ -709,7 +850,7 @@ export default function NoteEditorScreen() {
         } catch {
             Alert.alert('Image error', 'Could not open your photo library.');
         }
-    }, [isPro, openPaywall]);
+    }, [isPro, openPaywall, activeParagraphIndex, bodyParagraphs.length, body]);
 
     const handleExtractDocument = useCallback(
         async (doc: NoteDocument) => {
@@ -1037,50 +1178,124 @@ export default function NoteEditorScreen() {
                     </Text>
                 ) : null}
 
-                {/* Body */}
-                <TextInput
-                    placeholder="Start organizing your ideas..."
-                    placeholderTextColor={T.textMuted}
-                    value={body}
-                    onChangeText={handleBodyChange}
-                    multiline
-                    textAlignVertical="top"
-                    style={styles.bodyInput}
-                />
-
-                {/* Attached Images Strip (Pro) */}
-                {images.length > 0 ? (
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.imagesRow}
-                    >
-                        {images.map((img) => (
-                            <View key={img.id} style={styles.imageThumbWrap}>
-                                <Pressable onPress={() => setPreviewImageUri(img.uri)}>
-                                    <Image
-                                        source={{ uri: img.uri }}
-                                        style={styles.imageThumb}
-                                        resizeMode="cover"
+                {/* Body + Inline Moveable Images */}
+                {images.length === 0 ? (
+                    <TextInput
+                        placeholder="Start organizing your ideas..."
+                        placeholderTextColor={T.textMuted}
+                        value={body}
+                        onChangeText={handleBodyChange}
+                        onFocus={() => setActiveParagraphIndex(bodyParagraphs.length)}
+                        multiline
+                        textAlignVertical="top"
+                        style={styles.bodyInput}
+                    />
+                ) : (
+                    <View style={styles.inlineFlow}>
+                        {inlineBlocks.map((block, blockIdx) => {
+                            if (block.kind === 'text') {
+                                const isFirstText = blockIdx === 0;
+                                const isLastBlock = blockIdx === inlineBlocks.length - 1;
+                                return (
+                                    <TextInput
+                                        key={block.key}
+                                        placeholder={
+                                            isFirstText && !body.trim()
+                                                ? 'Start organizing your ideas...'
+                                                : isLastBlock
+                                                  ? 'Continue writing...'
+                                                  : 'Add paragraph...'
+                                        }
+                                        placeholderTextColor={T.textMuted}
+                                        value={block.text}
+                                        onChangeText={(next) =>
+                                            handleSegmentChange(
+                                                block.startIdx,
+                                                block.endIdx,
+                                                next,
+                                            )
+                                        }
+                                        onFocus={() => setActiveParagraphIndex(block.endIdx)}
+                                        multiline
+                                        textAlignVertical="top"
+                                        style={[
+                                            styles.inlineTextSegment,
+                                            isLastBlock && styles.inlineTextSegmentTail,
+                                        ]}
                                     />
-                                </Pressable>
-                                <TouchableOpacity
-                                    activeOpacity={0.8}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Remove image"
-                                    onPress={() => {
-                                        void haptics.selectionAsync();
-                                        setImages((prev) => prev.filter((i) => i.id !== img.id));
-                                        setIsDirty(true);
-                                    }}
-                                    style={styles.thumbRemoveBtn}
-                                >
-                                    <X size={12} color="#FFFFFF" strokeWidth={2.8} />
-                                </TouchableOpacity>
-                            </View>
-                        ))}
-                    </ScrollView>
-                ) : null}
+                                );
+                            }
+
+                            const { image, pos } = block;
+                            const canMoveUp = pos > 0;
+                            const canMoveDown = pos < bodyParagraphs.length;
+                            const aspectRatio =
+                                image.width && image.height && image.height > 0
+                                    ? Math.max(0.75, Math.min(2.2, image.width / image.height))
+                                    : 4 / 3;
+
+                            return (
+                                <View key={block.key} style={styles.inlineImageCard}>
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Preview image"
+                                        onPress={() => setPreviewImageUri(image.uri)}
+                                    >
+                                        <Image
+                                            source={{ uri: image.uri }}
+                                            style={[styles.inlineImage, { aspectRatio }]}
+                                            resizeMode="cover"
+                                        />
+                                    </Pressable>
+
+                                    <View style={styles.inlineImageControls}>
+                                        <TouchableOpacity
+                                            activeOpacity={0.78}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Move image up"
+                                            disabled={!canMoveUp}
+                                            onPress={() => handleMoveImage(image.id, 'up')}
+                                            style={[
+                                                styles.inlineImgActionBtn,
+                                                !canMoveUp && styles.inlineImgActionBtnDisabled,
+                                            ]}
+                                        >
+                                            <ArrowUp size={13} color="#FFFFFF" strokeWidth={2.6} />
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            activeOpacity={0.78}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Move image down"
+                                            disabled={!canMoveDown}
+                                            onPress={() => handleMoveImage(image.id, 'down')}
+                                            style={[
+                                                styles.inlineImgActionBtn,
+                                                !canMoveDown && styles.inlineImgActionBtnDisabled,
+                                            ]}
+                                        >
+                                            <ArrowDown size={13} color="#FFFFFF" strokeWidth={2.6} />
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            activeOpacity={0.78}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Remove image"
+                                            onPress={() => {
+                                                void haptics.selectionAsync();
+                                                setImages((prev) =>
+                                                    prev.filter((i) => i.id !== image.id),
+                                                );
+                                                setIsDirty(true);
+                                            }}
+                                            style={styles.inlineImgActionBtn}
+                                        >
+                                            <X size={13} color="#FFFFFF" strokeWidth={2.6} />
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            );
+                        })}
+                    </View>
+                )}
 
                 {/* Attached Documents */}
                 {documents.length > 0 ? (
@@ -1579,32 +1794,58 @@ const createStyles = (T: DashboardTheme) =>
             minHeight: 360,
             padding: 0,
         },
-        imagesRow: {
-            gap: 10,
-            paddingVertical: 4,
+        inlineFlow: {
+            gap: 14,
+            minHeight: 360,
         },
-        imageThumbWrap: {
+        inlineTextSegment: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 16,
+            lineHeight: 24,
+            color: T.ink,
+            minHeight: 28,
+            padding: 0,
+        },
+        inlineTextSegmentTail: {
+            minHeight: 160,
+        },
+        inlineImageCard: {
             position: 'relative',
-        },
-        imageThumb: {
-            width: 112,
-            height: 112,
-            borderRadius: 18,
+            width: '100%',
+            borderRadius: 20,
             borderCurve: 'continuous',
+            overflow: 'hidden',
             backgroundColor: T.surfaceSubtle,
             borderWidth: 1,
             borderColor: T.borderLight,
         },
-        thumbRemoveBtn: {
+        inlineImage: {
+            width: '100%',
+            maxHeight: 340,
+            backgroundColor: T.surfaceSubtle,
+        },
+        inlineImageControls: {
             position: 'absolute',
-            top: 6,
-            right: 6,
-            width: 24,
-            height: 24,
-            borderRadius: 12,
+            top: 10,
+            right: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 6,
+            paddingVertical: 5,
+            borderRadius: 999,
             backgroundColor: 'rgba(16, 27, 84, 0.72)',
+        },
+        inlineImgActionBtn: {
+            width: 26,
+            height: 26,
+            borderRadius: 13,
             alignItems: 'center',
             justifyContent: 'center',
+            backgroundColor: 'rgba(255, 255, 255, 0.14)',
+        },
+        inlineImgActionBtnDisabled: {
+            opacity: 0.34,
         },
         docsList: {
             gap: 10,

@@ -250,9 +250,8 @@ export default function MainTabsLayout() {
                     options={{ title: 'Profile' }}
                 />
 
-                {/* Secondary tabs kept navigable without appearing in the custom tab bar */}
+                {/* Secondary tab kept navigable without appearing in the custom tab bar */}
                 <Tabs.Screen name="history" />
-                <Tabs.Screen name="chat" />
             </Tabs>
 
             {showPlusSpotlight ? (

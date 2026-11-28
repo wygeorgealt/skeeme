@@ -146,9 +146,11 @@ export function streamFromAI(
 
             if (errorData?.code === 'guest_limit_reached' || errorData?.error === 'guest_limit_reached') {
                 isDailyLimitReached = true;
-                import('expo-router').then(({ router }) => {
+                try {
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { router } = require('expo-router');
                     router.push('/(onboarding)/save-study-plan?reason=limit' as any);
-                }).catch(() => {});
+                } catch {}
                 callbacks.onError?.(
                     errorData?.message || 'Create a free account to save your progress and keep generating.',
                     true,

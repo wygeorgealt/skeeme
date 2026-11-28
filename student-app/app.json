@@ -12,7 +12,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.skeeme.app",
       "usesAppleSignIn": true,
-      "buildNumber": "1",
+      "buildNumber": "4",
       "infoPlist": {
         "NSCameraUsageDescription": "Skeeme uses the camera to scan questions or flashcard source material for AI solving.",
         "NSPhotoLibraryUsageDescription": "Skeeme accesses your photos to select existing question images for scanning.",
@@ -99,6 +99,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "./plugins/withRNRiveModuleMapFix",
       "expo-router",
       "expo-apple-authentication",
       [

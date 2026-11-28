@@ -1,6 +1,6 @@
 # Skeeme Core Project Memory
 
-Last compiled: 2026-11-26
+Last compiled: 2026-11-27
 
 This is the project handoff document for future agents and contributors. It records
 the main architecture, durable product/engineering decisions, completed work known
@@ -662,6 +662,63 @@ is pre-existing rather than silently broadening scope.
 Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
+
+### 2026-11-28 — Inline moveable note images, LandingAI ADE + DeepRead document parser, and redesigned Billing screen
+
+- **Inline moveable images in Note Editor** (`student-app/lib/notesService.ts`, `student-app/app/(drawer)/notes/[id].tsx`): added `afterParagraph?: number` to `NoteImage` and replaced the fixed side/bottom thumbnail strip with full-width inline image blocks interleaved between editable paragraph segments. Inserting an image places it at the active paragraph; tapping `↑` / `↓` shifts the image across paragraph boundaries while reflowing text above/below automatically; tapping the image opens full-screen preview.
+- **Fast structured document parsing with dual-provider round-robin + failover** (`skeeme-go/internal/docparse/parser.go`, `skeeme-go/internal/docparse/parser_test.go`, `skeeme-go/internal/handlers/file_extract.go`, `skeeme-go/cmd/api/main.go`):
+  - Implemented `DocumentParser` interface (extensible for Google Cloud Document AI later) with **LandingAI ADE v2** (`POST https://api.ade.landing.ai/v2/parse`, default `dpt-3-verity-latest`, markdown tables, no bulky atomic grounding) and **DeepRead** (`POST https://api.deepread.tech/v1/process` + polling `GET /v1/jobs/{id}` with `text_url` external fetch support).
+  - `MultiParser` alternates requests round-robin across configured providers (`LANDING_AI_API_KEY`, `DEEPREAD_API_KEY`) and automatically fails over on errors/rate limits/quota exhaustion, stripping HTML anchor comments and normalizing Markdown spacing.
+  - Added clean `word/document.xml` DOCX fallback parser (`extractDocxText`) in `file_extract.go` and raised `files/extract` timeout in `student-app/lib/notesService.ts` to `60000ms`.
+- **Redesigned Billing screen** (`student-app/app/billing.tsx`): replaced the legacy native `< (drawer)` header and old layout with Skeeme's `useDashboardTheme()` system, custom circular back button, crisp Plan card (`Skeeme Pro` / `Skeeme Free` via `isProUser` + `Upgrade` / store `Manage` pill), clean `RECEIPTS` list and empty state, zero subtext clutter, and full Light/Dark mode support.
+- Validation: `cd skeeme-go && go test ./...` passed (including new `internal/docparse` unit tests for LandingAI, DeepRead async polling + `text_url`, round-robin alternation, and automatic failover); `git diff --check` passed; `tsc --noEmit` confirmed 0 errors in `billing.tsx`, `notesService.ts`, and all new code in `notes/[id].tsx`. Remaining: set `LANDING_AI_API_KEY` and `DEEPREAD_API_KEY` on Brimble, push/deploy `skeeme-go`, and ship `2.0.0 (4)` to TestFlight.
+
+### 2026-11-28 — Restore designed Study History page, fix Superwall/RevenueCat `anon` identification & post-purchase Pro sync, harden RevenueCat webhook, bump iOS build to `4`
+
+- Restored the designed Study History screen (`student-app/app/(drawer)/(tabs)/history/index.tsx` from `HEAD`) and re-wired Profile's "Study history" card in `student-app/app/(drawer)/(tabs)/profile.tsx` back to `/(drawer)/(tabs)/history` (instead of the legacy `library` screen).
+- Fixed monetization user identification so Superwall and RevenueCat never receive a shared `'anon'` literal user ID:
+  - `student-app/app/_layout.tsx`: waits for `isLoading === false` and passes `undefined` instead of `'anon'` when logged out/guest.
+  - `student-app/lib/revenuecat.ts`: calls `Purchases.configure({ apiKey })` without `appUserID` when unauthenticated so RevenueCat uses a per-device anonymous ID until `Purchases.logIn(userId)`.
+  - `student-app/lib/monetization.tsx`: ignores `'anon'`, identifies authenticated user IDs before setting Superwall subscription status, awaits Superwall configuration in `identifyUser`, and identifies `userId` in `SuperwallTrigger` before `registerPlacement`.
+- Updated `student-app/app/paywall.tsx` to pass `userId` to `<Paywall />`, immediately check `isUnlimitedMember()` on purchase/restore completion to optimistically unlock Pro (`updateUser({ plan_name: 'pro', is_premium: true })`), and poll `checkAuth()` (immediately, +2.5s, +6s) so async RevenueCat webhooks sync into `authStore`.
+- Hardened `skeeme-go/internal/handlers/webhook.go` (`RevenueCat`): added `UNCANCELLATION`, `PRODUCT_CHANGE`, and `TRIAL_CONVERTED` as Pro-granting events, stopped `CANCELLATION` / `BILLING_ISSUE` from revoking Pro before `EXPIRATION`, and added error/success logging. Also registered `/api/v2/webhooks/revenuecat` and `/api/v2/webhooks/paystack` aliases alongside `/api/webhooks/*` in `skeeme-go/cmd/api/main.go`.
+- Bumped `expo.ios.buildNumber` from `"3"` to `"4"` in `student-app/app.json` (`2.0.0 (4)`).
+- Validation: verified live `POST https://skeeme.brimble.app/api/webhooks/revenuecat` returns `HTTP 200`; `cd skeeme-go && go test ./...` passed; `git diff --check` and TypeScript checks passed on all edited files. Remaining: verify RevenueCat webhook destination URL points to `https://skeeme.brimble.app/api/webhooks/revenuecat`, disable Superwall Test Mode for real Sandbox testing, deploy `skeeme-go`, and ship `2.0.0 (4)` to TestFlight.
+
+### 2026-11-28 — Fix TestFlight `Failed to install Nitro` startup crash (`react-native-nitro-modules` 0.37.2 + `@rive-app/react-native` 0.5.20), bump iOS build to `3`
+
+- Streamed live crash console output directly from the connected physical iPhone XS Max via `xcrun devicectl device process launch --console`, which revealed the exact fatal JS exception: `Error: Failed to install Nitro: installJSIBindingsWithRuntime: was not called - JSI Bindings could not be installed!`.
+- Root cause: React Native `0.88.1` (`RCTTurboModuleManager.mm:351`) strictly calls the two-argument selector `installJSIBindingsWithRuntime:callInvoker:`. Locally, `node_modules/react-native-nitro-modules@0.35.10` had been hand-patched on Nov 22 (so the Simulator worked), whereas EAS's fresh `npm ci` installed unpatched `0.35.10` from npm without that selector, crashing immediately when Expo Router loaded `HomeWeatherBackground` → `@rive-app/react-native`.
+- Upgraded `react-native-nitro-modules` (`^0.35.10` → `^0.37.2`, which ships the official RN 0.87/0.88 `installJSIBindingsWithRuntime:callInvoker:` hook in `apple/turbomodule/NativeNitroModules+NewArch.mm:37`) and `@rive-app/react-native` (`^0.5.16` → `^0.5.20`, peer-compatible with Nitro `<0.38`) in `student-app/package.json` and `student-app/package-lock.json`.
+- Bumped `expo.ios.buildNumber` from `"2"` to `"3"` in `student-app/app.json` for TestFlight `2.0.0 (3)`.
+- Validation: verified `installJSIBindingsWithRuntime:callInvoker:` exists in fresh npm `react-native-nitro-modules@0.37.2`, verified 0 TypeScript errors across `HomeWeatherBackground` / Rive / Nitro (`tsc --noEmit`), and verified `git diff --check`. Remaining: build and submit `2.0.0 (3)` via `EAS_NO_VCS=1 eas build --platform ios --profile production --auto-submit`.
+
+### 2026-11-27 — Fix TestFlight production JS async-chunk crash, harden PostHog init, fix RNGH 3 Swipeable & Profile history route, bump iOS build to `2`
+
+- Diagnosed the TestFlight `2.0.0 (1)` `ErrorRecovery.crash()` (`ErrorRecovery.swift:277`) by running the app against Metro in production JS mode (`--no-dev --minify`) on the `iPhone 17` simulator, which surfaced `Error: Unable to determine the production URL where additional JavaScript chunks are hosted because the global "location" variable is not defined.` whenever dynamic `await import(...)` executed in Expo SDK 58 production bundles.
+- Replaced all 17 dynamic `import(...)` calls with synchronous `require(...)` or static imports across `student-app/lib/monetization.tsx`, `student-app/lib/socialAuth.ts`, `student-app/store/authStore.ts`, `student-app/lib/storeReview.ts`, `student-app/lib/api.ts`, and `student-app/lib/aiStream.ts`.
+- Hardened `student-app/lib/posthog.tsx` by wrapping `new PostHog(...)` in `try/catch` with fallback to `createNoopPostHog()` and guarding `OptionalPostHogProvider` on `_posthogInitSucceeded` so analytics/session-replay cannot crash app startup.
+- Fixed two additional regressions surfaced by `tsc`: switched removed RNGH 3 `Swipeable` import in `student-app/app/(drawer)/(tabs)/history/saved/index.tsx` to `react-native-gesture-handler/ReanimatedSwipeable`, and updated the Profile "Study history" card route in `student-app/app/(drawer)/(tabs)/profile.tsx` from deleted `/(drawer)/(tabs)/history` to `/(drawer)/(tabs)/library`.
+- Bumped `expo.ios.buildNumber` from `"1"` to `"2"` in `student-app/app.json` for the next TestFlight upload (`2.0.0 (2)`).
+- Validation: verified zero remaining dynamic `import(` calls; confirmed `app.json` JSON validity, `git diff --check`, and 0 TypeScript errors across all 9 edited files; reloaded production JS (`--no-dev --minify`) on `iPhone 17` simulator and verified clean `Running "main"` + `[Superwall] Initialized listeners` with zero `"location"` / chunk errors in simulator JS logs. Remaining: build and submit `2.0.0 (2)` via `EAS_NO_VCS=1 eas build --platform ios --profile production --auto-submit`.
+
+### 2026-11-27 — Add `withRNRiveModuleMapFix` Expo config plugin for EAS prebuild and remove unused `expo-widgets`
+
+- Created `student-app/plugins/withRNRiveModuleMapFix.js` and registered it first in `student-app/app.json` `plugins` so EAS Build's fresh `expo prebuild` injects the `RNRive.modulemap` `post_install` rewrite (`${PODS_CONFIGURATION_BUILD_DIR}/RNRive.modulemap` → `${PODS_ROOT}/Headers/Public/RNRive/RNRive.modulemap`) that previously lived only in the gitignored local `student-app/ios/Podfile` (fixing `Umbrella for module 'RNRive' already covers this directory` on EAS).
+- Removed unused `expo-widgets` (which `expo install --fix` had auto-added, creating an empty `ExpoWidgetsTarget` extension) from `student-app/app.json` and `student-app/package.json`.
+- Validation: verified `applyRNRiveModuleMapFix` against a fresh `Podfile` template (`ruby -c` → `Syntax OK`); ran local `Release` `xcodebuild` check confirming 0 `RNRive`, `RevenueCat`, or `ExpoAppleAuthentication` errors; `npx expo config --json` resolved cleanly; `git diff --check` passed.
+
+### 2026-11-27 — Upgrade RevenueCat RN SDK to `11.1.0` for Xcode 27.1 / Swift 6.3 compatibility
+
+- Upgraded `react-native-purchases` and `react-native-purchases-ui` from `^9.15.2` to `^11.1.0` (`PurchasesHybridCommon` / `PurchasesHybridCommonUI` `20.15.0`, verified live on CocoaPods CDN; `12.0.0`'s `21.0.0` pod was not yet published to CocoaPods trunk) in `student-app/package.json` to fix the EAS iOS Release archive failure in `RevenueCat`'s `PaywallColor.swift` on Xcode 27.1 (`iPhoneOS27.1.sdk`).
+- Validation: verified `PurchasesHybridCommonUI 20.15.0` on `cdn.cocoapods.org`; `tsc --noEmit` confirmed 0 errors in `revenuecat.ts`, `monetization.tsx`, and `billing.tsx`; `git diff --check` passed cleanly.
+
+### 2026-11-27 — Fix EAS build missing JSON assets, add `.easignore`, wire Support categories, and remove unused screens
+
+- **EAS build fix & smaller archive:** Un-ignored `student-app/components/studyGlowDelivery.json` and `student-app/assets/images/Skeemy.icon/icon.json` in `student-app/.gitignore` (previously blocked by `*.json`, which caused `Unable to resolve "@/components/studyGlowDelivery.json"` during `expo export:embed`). Added root `.easignore` excluding non-mobile directories (`_dump/`, `skeeme-go/`, `ai-service/`, `web/`, `superwall/`, etc.) to shrink EAS uploads from 155 MB.
+- **Support categories end-to-end:** Updated `skeeme-go/internal/handlers/support.go` to normalize the `category` form field (`bug`, `error`, `billing`, `feedback`), tag ticket `subject` and `message` cleanly, and emit shared `apierror` responses. Updated `student-app/app/(drawer)/support.tsx` to send `category` explicitly and throw validation errors when `< 10` characters so `FloatingSaveCapsule` does not falsely show success.
+- **Removed 8 unused screens:** Deleted unreachable legacy screens (`referral.tsx`, `exams.tsx`, `account.tsx`, `scan.tsx`, `(tabs)/chat/*`, `welcome.tsx`, `(tabs)/history/index.tsx`) and removed `<Tabs.Screen name="chat" />` and `<Stack.Screen name="welcome" />` from layouts.
+- **Validation:** `cd skeeme-go && go test ./...` passed; `tsc --noEmit` confirmed 0 errors in `support.tsx`, layouts, and removed-route references; `git check-ignore` confirmed both JSON assets are un-ignored; `git diff --check` passed cleanly.
 
 ### 2026-11-27 — Align Superwall paywalls and mobile copy with unlimited Pro daily usage
 

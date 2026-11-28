@@ -33,7 +33,11 @@ const getSuperwallStore = async () => {
   if (!isSuperwallEnabled) return null;
   if (_swStore) return _swStore;
   try {
-    const mod = await import('expo-superwall');
+    // Use synchronous require() — Metro/Expo SDK 58 turns dynamic import() into
+    // web-style async chunks that throw "global 'location' variable is not defined"
+    // in production iOS/Android bundles.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('expo-superwall');
     _swStore = (mod as any).useSuperwallStore;
     return _swStore;
   } catch (e) {
@@ -50,19 +54,20 @@ const getSuperwallStore = async () => {
  * When Superwall is disabled, it falls back to RevenueCat imperative init.
  */
 export const initializeMonetization = async (userId?: string) => {
+  const validUserId = userId && userId !== 'anon' ? userId : undefined;
   // Always initialize RevenueCat since it processes the actual purchases
-  await initializeRevenueCat(userId);
+  await initializeRevenueCat(validUserId);
 
-  if (isSuperwallEnabled && userId) {
+  if (isSuperwallEnabled && validUserId) {
     // Don't call identify() here — SuperwallProvider hasn't finished configure() yet.
     // Instead, subscribe to the store and identify once configuration completes.
     const store = await getSuperwallStore();
     if (store) {
       const syncStatus = async (s: any) => {
         try {
+          await s.identify(validUserId);
           const isPro = await rcIsUnlimitedMember();
           await s.setSubscriptionStatus({ status: isPro ? 'ACTIVE' : 'INACTIVE' });
-          await s.identify(userId);
         } catch (e) {
           console.warn('[Superwall] identify sync error', e);
         }
@@ -71,13 +76,13 @@ export const initializeMonetization = async (userId?: string) => {
       const state = store.getState();
       if (state.isConfigured) {
         // Already configured (e.g. hot reload) — identify immediately
-        syncStatus(state);
+        await syncStatus(state);
       } else {
         // Wait for configuration to complete, then identify
         const unsubscribe = store.subscribe((s: any) => {
           if (s.isConfigured) {
             unsubscribe();
-            syncStatus(s);
+            void syncStatus(s);
           }
         });
       }
@@ -86,19 +91,37 @@ export const initializeMonetization = async (userId?: string) => {
 };
 
 export const identifyUser = async (userId: string) => {
+  if (!userId || userId === 'anon') return;
+  // Always ensure RevenueCat is initialized and logged in with the real user ID first
+  await initializeRevenueCat(userId);
+  await rcIdentify(userId);
+
   if (isSuperwallEnabled) {
     const store = await getSuperwallStore();
     if (store) {
       try {
-        await store.getState().identify(userId);
+        const state = store.getState();
+        if (state.isConfigured) {
+          await state.identify(userId);
+        } else {
+          await new Promise<void>((resolve) => {
+            const timeout = setTimeout(() => {
+              unsubscribe();
+              resolve();
+            }, 3000);
+            const unsubscribe = store.subscribe((s: any) => {
+              if (s.isConfigured) {
+                clearTimeout(timeout);
+                unsubscribe();
+                void s.identify(userId).catch(() => {}).finally(resolve);
+              }
+            });
+          });
+        }
       } catch (e) {
         console.warn('[Superwall] identify error', e);
       }
     }
-    // Also identify on RevenueCat since it processes the actual purchases
-    await rcIdentify(userId);
-  } else {
-    await rcIdentify(userId);
   }
 };
 
@@ -155,6 +178,7 @@ type PaywallCallback = () => void | Promise<void>;
 
 type SuperwallTriggerProps = {
     placement: string;
+    userId?: string;
     params?: Record<string, any>;
     onPurchaseCompleted?: PaywallCallback;
     onRestoreCompleted?: PaywallCallback;
@@ -169,6 +193,7 @@ type PaywallProps = SuperwallTriggerProps & {
 
 export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
     placement,
+    userId,
     params,
     onPurchaseCompleted,
     onRestoreCompleted,
@@ -227,6 +252,9 @@ export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
 
         hasRegisteredPlacement.current = true;
         const presentPlacement = async () => {
+            if (userId) {
+                await identifyUser(userId);
+            }
             let isPro: boolean | undefined;
             try {
                 isPro = await isUnlimitedMember();
@@ -254,7 +282,7 @@ export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
         void presentPlacement().catch((error) => {
             console.warn(`[Superwall] Could not register placement "${placement}"`, error);
         });
-    }, [isConfigured, registerPlacement, placement, params]);
+    }, [isConfigured, registerPlacement, placement, params, userId]);
 
     return (
         <View style={{ flex: 1 }} />
@@ -264,6 +292,7 @@ export const SuperwallTrigger: React.FC<SuperwallTriggerProps> = ({
 export const Paywall: React.FC<PaywallProps> = ({
   style,
   placement = "campaign_trigger",
+  userId,
   params,
   onPurchaseCompleted,
   onRestoreCompleted,
@@ -276,6 +305,7 @@ export const Paywall: React.FC<PaywallProps> = ({
     return (
         <SuperwallTrigger 
            placement={placement}
+           userId={userId}
            params={params}
            onPurchaseCompleted={onPurchaseCompleted} 
            onRestoreCompleted={onRestoreCompleted}

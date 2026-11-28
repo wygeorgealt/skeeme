@@ -1,24 +1,33 @@
-import { Text } from '@/components/ui/Text';
-import { View, ScrollView, TouchableOpacity, RefreshControl, Alert, StyleSheet } from 'react-native';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useCallback, useMemo, useState } from 'react';
+import {
+    Alert,
+    Linking,
+    Platform,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { Stack, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { Stack, router } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { GradientButton } from '@/components/ui/GradientButton';
-import { useAuthStore } from '@/store/authStore';
+import { ArrowLeft, Download } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import DangerTriangle from '@/assets/icons/pikaicons/troubleshoot.svg';
-import DocumentText from '@/assets/icons/pikaicons/file-default.svg';
-import Download from '@/assets/icons/pikaicons/download-down.svg';
-import Refresh from '@/assets/icons/pikaicons/arrow-down.svg';
-import RoundArrowUp from '@/assets/icons/pikaicons/arrow-up.svg';
-
-import RevenueCatUI from 'react-native-purchases-ui';
 import * as Sharing from 'expo-sharing';
-import { Colors } from '@/constants/theme';
-import { IosPillButton } from '@/components/ui/IosPillButton';
-
+import MoneyCoinIcon from '@/assets/icons/streamline-stickies-duo/Money-Coin-2--Streamline-Stickies.svg';
+import RefundReceiptIcon from '@/assets/icons/streamline-stickies-duo/Refund-Product-Reciept--Streamline-Stickies.svg';
+import { Text } from '@/components/ui/Text';
+import {
+    useDashboardTheme,
+    type DashboardTheme,
+} from '@/components/dashboard/dashboardTokens';
+import { useAuthStore } from '@/store/authStore';
+import { api } from '@/lib/api';
+import { isProUser } from '@/lib/plan';
+import { haptics } from '@/lib/haptics';
 
 interface Invoice {
     id: number;
@@ -29,29 +38,14 @@ interface Invoice {
     invoice_date: string;
 }
 
-function SkeletonCard({ isDark }: { isDark: boolean }) {
-    return (
-        <View style={[s.skeletonCard, isDark ? s.bgDarkCard : s.bgWhiteCard]}>
-            <View>
-                <View style={[s.skeletonLineSmall, isDark ? s.bgSlate800 : s.bgSlate100, { marginBottom: 16 }]} />
-                <View style={[s.skeletonLineMedium, isDark ? s.bgSlate800 : s.bgSlate100, { marginBottom: 16 }]} />
-                <View style={[s.skeletonLineTiny, isDark ? s.bgSlate800 : s.bgSlate100]} />
-            </View>
-            <View style={s.itemsEnd}>
-                <View style={[s.skeletonBoxSmall, isDark ? s.bgSlate800 : s.bgSlate100, { marginBottom: 20 }]} />
-                <View style={[s.skeletonLineTiny, isDark ? s.bgSlate800 : s.bgSlate100, { width: 48 }]} />
-            </View>
-        </View>
-    );
-}
-
 export default function BillingHistoryScreen() {
-    const { user } = useAuthStore();
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
-    const C = Colors[isDark ? 'dark' : 'light'];
-    const bgColor = isDark ? '#121212' : '#ffffff';
-    const tintColor = isDark ? '#fff' : '#121212';
+    const T = useDashboardTheme();
+    const styles = useMemo(() => createStyles(T), [T]);
+    const insets = useSafeAreaInsets();
+    const router = useRouter();
+    const user = useAuthStore((s) => s.user);
+    const isGuest = useAuthStore((s) => s.isGuest);
+    const isPro = isProUser(user, isGuest);
 
     const { data, isLoading, error, refetch } = useQuery({
         queryKey: ['billing-history'],
@@ -69,7 +63,32 @@ export default function BillingHistoryScreen() {
         setRefreshing(false);
     }, [refetch]);
 
+    const handleBack = () => {
+        void haptics.selectionAsync();
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(drawer)/(tabs)/profile' as any);
+        }
+    };
+
+    const handlePlanAction = () => {
+        void haptics.selectionAsync();
+        if (isPro) {
+            const manageUrl =
+                Platform.OS === 'ios'
+                    ? 'https://apps.apple.com/account/subscriptions'
+                    : 'https://play.google.com/store/account/subscriptions';
+            void Linking.openURL(manageUrl).catch(() => {
+                Alert.alert('Subscription', 'Manage your subscription in your device store settings.');
+            });
+            return;
+        }
+        router.push('/paywall' as any);
+    };
+
     const handleDownload = async (invoiceId: number) => {
+        void haptics.selectionAsync();
         try {
             const token = useAuthStore.getState().token;
             const baseUrl = api.defaults.baseURL;
@@ -87,207 +106,413 @@ export default function BillingHistoryScreen() {
                 if (await Sharing.isAvailableAsync()) {
                     await Sharing.shareAsync(downloadResult.uri);
                 } else {
-                    Alert.alert('Downloaded', 'Invoice saved to cache.');
+                    Alert.alert('Downloaded', 'Receipt saved to device.');
                 }
             } else {
-                Alert.alert('Download Error', 'Could not download the invoice. Please try again.');
+                Alert.alert('Download failed', 'Could not download this receipt.');
             }
         } catch {
-            Alert.alert('Download Error', 'Failed to download invoice. Please try again.');
+            Alert.alert('Download failed', 'Could not download this receipt.');
         }
     };
 
-    return (
-        <View style={[s.root, { backgroundColor: C.background }]}> 
-            <Stack.Screen
-                options={{
-                    title: 'Billing History',
-                    headerShown: true,
-                    headerShadowVisible: false,
-                    headerStyle: { backgroundColor: C.background },
-                    headerTintColor: C.primary,
-                }}
-            />
+    const invoices: Invoice[] = Array.isArray(data?.data) ? data.data : [];
+    const topPadding = Math.max(insets.top, 16) + 6;
 
-            {isLoading ? (
-                <View style={s.loadingContainer}>
-                    <Text style={s.loadingLabel}>Loading History</Text>
-                    <SkeletonCard isDark={isDark} />
-                    <SkeletonCard isDark={isDark} />
-                </View>
-            ) : error ? (
-                <View style={s.errorContainer}>
-                    <View style={[s.errorIconBox, isDark ? s.bgDarkCard : s.bgWhiteCard]}>
-                        <DangerTriangle width={40} height={40} color="#ef4444" />
-                    </View>
-                    <Text style={[s.errorTitle, isDark ? s.textWhite : s.textSlate900]}>Unable to load</Text>
-                    <Text style={s.errorSubtitle}>
-                        We couldn&apos;t retrieve your billing history. Please check your connection.
-                    </Text>
-                    <IosPillButton label="Try Again" onPress={() => refetch()} fullWidth style={s.retryBtn} />
-                </View>
-            ) : (
-                <ScrollView
-                    style={s.flex1}
-                    contentContainerStyle={s.scrollContent}
-                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isDark ? 'white' : '#121212'} />}
-                    showsVerticalScrollIndicator={false}
+    return (
+        <View style={styles.root}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <StatusBar style={T.statusBarStyle} />
+
+            {/* Top Bar */}
+            <View style={[styles.topBar, { paddingTop: topPadding }]}>
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    onPress={handleBack}
+                    style={styles.backBtn}
                 >
-                    {/* FileText Header */}
-                    <View style={s.pageHeader}>
-                        <Text style={[s.pageTitle, isDark ? s.textWhite : s.textSlate900]}>Billing</Text>
-                        <Text style={s.pageSubtitle}>
-                            Manage your subscription and view past receipts.
+                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
+                </TouchableOpacity>
+                <Text style={styles.topTitle}>Billing</Text>
+                <View style={styles.topSpacer} />
+            </View>
+
+            <ScrollView
+                style={styles.scroll}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    { paddingBottom: Math.max(insets.bottom, 24) + 28 },
+                ]}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={onRefresh}
+                        tintColor={T.primary}
+                    />
+                }
+                showsVerticalScrollIndicator={false}
+            >
+                {/* Subscription Card */}
+                <Text style={styles.sectionLabel}>PLAN</Text>
+                <View style={styles.planCard}>
+                    <View style={styles.planLeft}>
+                        <View style={styles.planIconWrap}>
+                            <MoneyCoinIcon width={26} height={26} />
+                        </View>
+                        <Text style={styles.planTitle}>
+                            {isPro ? 'Skeeme Pro' : 'Skeeme Free'}
                         </Text>
                     </View>
 
-                    {/* Current Plan Overview */}
-                    <Text style={s.sectionLabel}>Subscription Status</Text>
-                    <View style={[s.planCard, isDark ? s.bgDarkCard : s.bgWhiteCard]}>
-                        <View style={s.planHeaderRow}>
-                            <View style={[s.planIconBox, user?.plan_name !== 'free' ? { backgroundColor: C.primaryLight } : (isDark ? s.bgSlate800 : s.bgSlate100)]}>
-                                <RoundArrowUp width={18} height={18} color={user?.plan_name !== 'free' ? C.primary : C.icon} />
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={isPro ? 'Manage subscription' : 'Upgrade to Pro'}
+                        onPress={handlePlanAction}
+                        style={({ pressed }) => [
+                            styles.planActionPill,
+                            isPro ? styles.planActionManage : styles.planActionUpgrade,
+                            pressed && styles.pressed,
+                        ]}
+                    >
+                        <Text
+                            style={[
+                                styles.planActionText,
+                                isPro
+                                    ? styles.planActionTextManage
+                                    : styles.planActionTextUpgrade,
+                            ]}
+                        >
+                            {isPro ? 'Manage' : 'Upgrade'}
+                        </Text>
+                    </Pressable>
+                </View>
 
-                            </View>
-                            <TouchableOpacity
-                                onPress={async () => {
-                                    try {
-                                        router.push('/paywall');
-                                    } catch (e) {}
-                                }}
-                                style={[s.planBadge, { backgroundColor: C.primaryLight }]}
-                            >
-                                <Text style={[s.planBadgeText, { color: C.primary }]}>Plans</Text>
-                            </TouchableOpacity>
+                {/* Receipts Section */}
+                <Text style={styles.sectionLabel}>RECEIPTS</Text>
 
-                        </View>
-                        <Text style={[s.planTitle, isDark ? s.textWhite : s.textSlate900]}>
-                            {(user?.plan_name && user.plan_name !== 'free') ? 'Skeeme Pro' : 'Skeeme Free'}
-                            </Text>
-                            <Text style={[s.planSubtitle, { marginTop: 4 }]}>
-                                {user?.plan_name && user.plan_name !== 'free'
-                                    ? 'Higher daily limits for your study tools.'
-                                    : 'Core study tools with daily usage limits.'}
-                            </Text>
-
+                {isLoading ? (
+                    <View style={styles.skeletonList}>
+                        <View style={styles.skeletonCard} />
+                        <View style={styles.skeletonCard} />
                     </View>
-
-                    <Text style={s.sectionLabel}>Payment History</Text>
-
-                    {data?.data?.length === 0 ? (
-                        <View style={[s.emptyContainer, isDark ? s.bgDarkCardSoft : s.bgWhite, !isDark && s.borderSlate100]}>
-                            <View style={[s.emptyIconBox, isDark ? s.bgSlate800 : s.bgSlate50]}>
-                                <DocumentText width={32} height={32} color={isDark ? '#cbd5e1' : '#64748b'} />
-                            </View>
-                            <Text style={[s.emptyTitle, isDark ? s.textWhite : s.textSlate900]}>No Invoices</Text>
-                            <Text style={s.emptySubtitle}>
-                                Once you start a subscription, your receipts will appear here.
-                            </Text>
+                ) : error ? (
+                    <View style={styles.emptyCard}>
+                        <Text style={styles.emptyTitle}>Unable to load receipts</Text>
+                        <Pressable
+                            accessibilityRole="button"
+                            onPress={() => refetch()}
+                            style={({ pressed }) => [
+                                styles.retryPill,
+                                pressed && styles.pressed,
+                            ]}
+                        >
+                            <Text style={styles.retryPillText}>Try Again</Text>
+                        </Pressable>
+                    </View>
+                ) : invoices.length === 0 ? (
+                    <View style={styles.emptyCard}>
+                        <View style={styles.emptyIconWrap}>
+                            <RefundReceiptIcon width={32} height={32} />
                         </View>
-                    ) : (
-                        data?.data?.map((invoice: Invoice) => (
-                            <View key={invoice.id} style={[s.invoiceCard, isDark ? s.bgDarkCard : s.bgWhiteCard]}>
-                                <View style={s.flex1}>
-                                    <View style={s.invoiceTopRow}>
-                                        <Text style={[s.invoiceAmount, isDark ? s.textWhite : s.textSlate900]}>
-                                            {invoice.currency} {Number(invoice.amount).toLocaleString()}
-                                        </Text>
-                                        <View style={[s.statusBadge, invoice.status === 'paid' ? s.statusPaid : s.statusOther]}>
-                                            <Text style={[s.statusText, invoice.status === 'paid' ? s.statusTextPaid : s.statusTextOther]}>
-                                                {invoice.status}
+                        <Text style={styles.emptyTitle}>No receipts yet</Text>
+                    </View>
+                ) : (
+                    <View style={styles.invoiceList}>
+                        {invoices.map((invoice) => {
+                            const isPaid = invoice.status?.toLowerCase() === 'paid';
+                            const formattedDate = new Date(
+                                invoice.invoice_date,
+                            ).toLocaleDateString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric',
+                            });
+                            return (
+                                <View key={invoice.id} style={styles.invoiceCard}>
+                                    <View style={styles.invoiceLeft}>
+                                        <View style={styles.invoiceTopRow}>
+                                            <Text style={styles.invoiceAmount}>
+                                                {invoice.currency}{' '}
+                                                {Number(invoice.amount).toLocaleString()}
                                             </Text>
+                                            <View
+                                                style={[
+                                                    styles.statusPill,
+                                                    isPaid
+                                                        ? styles.statusPaid
+                                                        : styles.statusNeutral,
+                                                ]}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.statusText,
+                                                        isPaid
+                                                            ? styles.statusTextPaid
+                                                            : styles.statusTextNeutral,
+                                                    ]}
+                                                >
+                                                    {invoice.status}
+                                                </Text>
+                                            </View>
                                         </View>
+                                        <Text style={styles.invoiceMeta}>
+                                            {formattedDate} · #{invoice.invoice_number}
+                                        </Text>
                                     </View>
-                                    <Text style={s.invoiceDate}>
-                                        {new Date(invoice.invoice_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                                    </Text>
-                                    <Text style={s.invoiceNumber}>#{invoice.invoice_number}</Text>
-                                </View>
 
-                                <TouchableOpacity
-                                    onPress={() => handleDownload(invoice.id)}
-                                    activeOpacity={0.7}
-                                    style={[s.downloadBtn, isDark ? s.bgDarkCardSoft : s.bgSlate50, !isDark && s.borderSlate200]}
-                                >
-                                    <Download width={18} height={18} color={isDark ? 'white' : '#121212'} />
-                                </TouchableOpacity>
-                            </View>
-                        ))
-                    )}
-                    <View style={{ height: 40 }} />
-                </ScrollView>
-            )}
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Download receipt ${invoice.invoice_number}`}
+                                        onPress={() => handleDownload(invoice.id)}
+                                        style={styles.downloadBtn}
+                                    >
+                                        <Download
+                                            size={18}
+                                            color={T.ink}
+                                            strokeWidth={2.2}
+                                        />
+                                    </TouchableOpacity>
+                                </View>
+                            );
+                        })}
+                    </View>
+                )}
+            </ScrollView>
         </View>
     );
 }
 
-const s = StyleSheet.create({
-    root: { flex: 1 },
-    flex1: { flex: 1 },
-    loadingContainer: { flex: 1, paddingHorizontal: 24, paddingTop: 32 },
-    loadingLabel: { fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: '700', color: '#94a3b8', marginBottom: 24, marginLeft: 4 },
-    
-    skeletonCard: { padding: 24, borderRadius: 24, borderWidth: 1, marginBottom: 16, flexDirection: 'row', justifyContent: 'space-between' },
-    skeletonLineSmall: { height: 12, width: 96, borderRadius: 99 },
-    skeletonLineMedium: { height: 24, width: 128, borderRadius: 99 },
-    skeletonLineTiny: { height: 12, width: 80, borderRadius: 99 },
-    skeletonBoxSmall: { height: 32, width: 80, borderRadius: 8 },
-    
-    bgDarkCard: { backgroundColor: '#13151B', borderColor: 'transparent' },
-    bgDarkCardSoft: { backgroundColor: 'rgba(0,0,0,0.2)', borderColor: 'transparent' },
-    bgWhiteCard: { backgroundColor: 'white', borderColor: '#f1f5f9', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
-    bgWhite: { backgroundColor: 'white' },
-    bgSlate800: { backgroundColor: '#1e293b' },
-    bgSlate100: { backgroundColor: '#f1f5f9' },
-    bgSlate50: { backgroundColor: '#f8fafc' },
-    bgSlate950: { backgroundColor: '#020617' },
-    bgBrandSoft: { backgroundColor: 'rgba(139, 92, 246, 0.2)' },
-    
-    textWhite: { color: 'white' },
-    textSlate900: { color: '#0f172a' },
-    
-    errorContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-    errorIconBox: { width: 96, height: 96, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 24, borderWidth: 1 },
-    errorTitle: { fontWeight: '700', marginBottom: 12, fontSize: 20, letterSpacing: -0.5 },
-    errorSubtitle: { color: '#64748b', textAlign: 'center', marginBottom: 32, fontWeight: '500', fontSize: 14, lineHeight: 22 },
-    retryBtn: { maxWidth: 240 },
-    retryBtnText: { color: 'white', fontWeight: '700', fontSize: 15, marginLeft: 8 },
-    
-    scrollContent: { paddingHorizontal: 20, paddingBottom: 60, paddingTop: 16 },
-    pageHeader: { marginBottom: 28, marginTop: 4, paddingHorizontal: 0 },
-    pageTitle: { fontSize: 34, fontWeight: '700', letterSpacing: -0.8, marginBottom: 6 },
-    pageSubtitle: { color: '#6D6D72', fontWeight: '400', fontSize: 15 },
-    
-    sectionLabel: { fontSize: 13, fontWeight: '600', color: '#6D6D72', marginBottom: 8, marginLeft: 16 },
-    
-    planCard: { borderRadius: 16, padding: 20, borderWidth: StyleSheet.hairlineWidth, marginBottom: 28 },
-    planHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-    planIconBox: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    planBadge: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18 },
-    planBadgeText: { fontWeight: '600', fontSize: 15 },
-    planTitle: { fontWeight: '700', fontSize: 20, letterSpacing: -0.4, marginBottom: 4 },
-    planSubtitle: { color: '#6D6D72', fontWeight: '400', fontSize: 15 },
-    topUpButton: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18 },
-    
-    emptyContainer: { alignItems: 'center', paddingVertical: 80, borderRadius: 24, borderWidth: 2, borderStyle: 'dashed' },
-    emptyIconBox: { width: 64, height: 64, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
-    emptyTitle: { fontWeight: '700', fontSize: 18, letterSpacing: -0.5, marginBottom: 8 },
-    emptySubtitle: { color: '#64748b', fontWeight: '500', fontSize: 13, textAlign: 'center', paddingHorizontal: 48, lineHeight: 20 },
-    
-    invoiceCard: { padding: 18, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    invoiceTopRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-    invoiceAmount: { fontWeight: '700', fontSize: 16, letterSpacing: -0.5, marginRight: 12 },
-    statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, borderWidth: 1 },
-    statusPaid: { borderColor: 'rgba(16, 185, 129, 0.2)', backgroundColor: 'rgba(16, 185, 129, 0.1)' },
-    statusOther: { borderColor: '#1e293b', backgroundColor: 'rgba(30, 41, 59, 0.2)' },
-    statusText: { fontSize: 9, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1.5 },
-    statusTextPaid: { color: '#10b981' },
-    statusTextOther: { color: '#64748b' },
-    invoiceDate: { color: '#64748b', fontWeight: '700', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 16 },
-    invoiceNumber: { fontSize: 10, fontWeight: '700', color: 'rgba(148, 163, 184, 0.6)', textTransform: 'uppercase', letterSpacing: 1.5 },
-    
-    downloadBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-    borderSlate100: { borderColor: '#f1f5f9' },
-    borderSlate200: { borderColor: '#e2e8f0' },
-    itemsEnd: { alignItems: 'flex-end' },
-});
+function createStyles(T: DashboardTheme) {
+    return StyleSheet.create({
+        root: {
+            flex: 1,
+            backgroundColor: T.surface,
+        },
+        topBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 20,
+            paddingBottom: 14,
+        },
+        backBtn: {
+            width: 42,
+            height: 42,
+            borderRadius: 21,
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...T.cardShadow,
+        },
+        topTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 19,
+            letterSpacing: -0.3,
+            color: T.ink,
+        },
+        topSpacer: {
+            width: 42,
+        },
+        scroll: {
+            flex: 1,
+        },
+        scrollContent: {
+            paddingHorizontal: 20,
+            paddingTop: 10,
+        },
+        sectionLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 12,
+            letterSpacing: 0.9,
+            color: T.textMuted,
+            marginBottom: 10,
+            marginLeft: 4,
+        },
+        planCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            paddingHorizontal: 18,
+            paddingVertical: 16,
+            marginBottom: 28,
+            ...T.cardShadow,
+        },
+        planLeft: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            flex: 1,
+        },
+        planIconWrap: {
+            width: 44,
+            height: 44,
+            borderRadius: 14,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        planTitle: {
+            fontFamily: 'Allo-Black',
+            fontSize: 19,
+            letterSpacing: -0.3,
+            color: T.ink,
+        },
+        planActionPill: {
+            paddingHorizontal: 16,
+            paddingVertical: 10,
+            borderRadius: 999,
+        },
+        planActionUpgrade: {
+            backgroundColor: T.accent,
+        },
+        planActionManage: {
+            backgroundColor: T.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        planActionText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14,
+        },
+        planActionTextUpgrade: {
+            color: T.accentInk,
+        },
+        planActionTextManage: {
+            color: T.ink,
+        },
+        pressed: {
+            opacity: 0.82,
+            transform: [{ scale: 0.97 }],
+        },
+        skeletonList: {
+            gap: 10,
+        },
+        skeletonCard: {
+            height: 76,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            opacity: 0.65,
+        },
+        emptyCard: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: T.card,
+            borderRadius: T.radii.card,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            paddingVertical: 44,
+            paddingHorizontal: 24,
+            gap: 14,
+            ...T.cardShadow,
+        },
+        emptyIconWrap: {
+            width: 56,
+            height: 56,
+            borderRadius: 18,
+            borderCurve: 'continuous',
+            backgroundColor: T.surfaceSubtle,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        emptyTitle: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            color: T.ink,
+        },
+        retryPill: {
+            paddingHorizontal: 20,
+            paddingVertical: 10,
+            borderRadius: 999,
+            backgroundColor: T.primary,
+        },
+        retryPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14,
+            color: '#FFFFFF',
+        },
+        invoiceList: {
+            gap: 10,
+        },
+        invoiceCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: T.card,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            ...T.cardShadow,
+        },
+        invoiceLeft: {
+            flex: 1,
+            gap: 4,
+            paddingRight: 12,
+        },
+        invoiceTopRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+        },
+        invoiceAmount: {
+            fontFamily: 'Allo-Black',
+            fontSize: 16,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
+        },
+        statusPill: {
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 999,
+        },
+        statusPaid: {
+            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+        },
+        statusNeutral: {
+            backgroundColor: T.surfaceSubtle,
+        },
+        statusText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 11,
+            textTransform: 'capitalize',
+        },
+        statusTextPaid: {
+            color: '#10B981',
+        },
+        statusTextNeutral: {
+            color: T.textMuted,
+        },
+        invoiceMeta: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            color: T.textMuted,
+        },
+        downloadBtn: {
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: T.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+    });
+}

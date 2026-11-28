@@ -18,6 +18,8 @@ export interface NoteImage {
     uri: string;
     width?: number;
     height?: number;
+    /** 0-based paragraph index after which this image renders inline (0 = top of note). */
+    afterParagraph?: number;
 }
 
 export interface NoteDocument {
@@ -311,6 +313,7 @@ export async function extractDocumentTextForNote(doc: {
 
     const res = await api.post('files/extract', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60000,
         skipGlobalError: true,
     } as any);
 

@@ -44,23 +44,36 @@ function createNoopPostHog(): PostHog {
     }) as unknown as PostHog;
 }
 
-export const posthog: PostHog = isPostHogEnabled
-    ? new PostHog(posthogApiKey!, {
-          host: process.env.EXPO_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
-          enableSessionReplay: sessionReplayEnabled,
-          sessionReplayConfig: {
-              maskAllTextInputs: true,
-              maskAllImages: false,
-              captureLog: true,
-              captureNetworkTelemetry: true,
-              throttleDelayMs: 1000,
-          },
-          captureAppLifecycleEvents: true,
-      })
-    : createNoopPostHog();
+let _posthogClient: PostHog | null = null;
+let _posthogInitSucceeded = false;
+
+if (isPostHogEnabled) {
+    try {
+        _posthogClient = new PostHog(posthogApiKey!, {
+            host: process.env.EXPO_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
+            enableSessionReplay: sessionReplayEnabled,
+            sessionReplayConfig: {
+                maskAllTextInputs: true,
+                maskAllImages: false,
+                captureLog: true,
+                captureNetworkTelemetry: true,
+                throttleDelayMs: 1000,
+            },
+            captureAppLifecycleEvents: true,
+        });
+        _posthogInitSucceeded = true;
+    } catch (error) {
+        if (__DEV__) console.warn('[PostHog] Initialization failed; falling back to noop client', error);
+        _posthogClient = createNoopPostHog();
+    }
+} else {
+    _posthogClient = createNoopPostHog();
+}
+
+export const posthog: PostHog = _posthogClient!;
 
 export const OptionalPostHogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    if (!isPostHogEnabled) {
+    if (!isPostHogEnabled || !_posthogInitSucceeded) {
         return <>{children}</>;
     }
     return (

@@ -17,6 +17,7 @@ import (
 	"skeeme-go/internal/ai"
 	"skeeme-go/internal/cache"
 	"skeeme-go/internal/db"
+	"skeeme-go/internal/docparse"
 	"skeeme-go/internal/handlers"
 	"skeeme-go/internal/jobs"
 	"skeeme-go/internal/middleware"
@@ -184,7 +185,18 @@ func main() {
 	if ocrErr != nil {
 		log.Printf("[API] OCR provider configuration error: %v", ocrErr)
 	}
-	fileExtractHandler := &handlers.FileExtractHandler{DB: database, Redis: redisClient, OCR: ocrClient}
+	docParser := docparse.NewFromEnv()
+	if docParser != nil {
+		log.Printf("[API] Structured document parser enabled: %s", docParser.Name())
+	} else {
+		log.Printf("[API] Structured document parser not configured (set LANDING_AI_API_KEY and/or DEEPREAD_API_KEY); using local fallback")
+	}
+	fileExtractHandler := &handlers.FileExtractHandler{
+		DB:        database,
+		Redis:     redisClient,
+		OCR:       ocrClient,
+		DocParser: docParser,
+	}
 	userExamHandler := &handlers.UserExamHandler{DB: database}
 	billingHandler := &handlers.BillingHandler{DB: database}
 	webhookHandler := &handlers.WebhookHandler{DB: database}

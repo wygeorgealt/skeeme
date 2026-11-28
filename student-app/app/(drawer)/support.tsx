@@ -88,24 +88,20 @@ export default function SupportScreen() {
     const handleSubmit = async (): Promise<void> => {
         const trimmed = message.trim();
         if (!trimmed) {
-            Alert.alert('Required', 'Please describe what happened so we can help.');
-            return;
+            throw new Error('Please describe what happened so we can help.');
         }
 
         if (trimmed.length < 10) {
-            Alert.alert(
-                'Add a little more detail',
+            throw new Error(
                 'Please write at least 10 characters so our team can assist you.',
             );
-            return;
         }
 
         Keyboard.dismiss();
 
-        const topicLabel =
-            SUPPORT_TOPICS.find((t) => t.id === category)?.label ?? 'Support';
         const formData = new FormData();
-        formData.append('message', `[${topicLabel}] ${trimmed}`);
+        formData.append('category', category);
+        formData.append('message', trimmed);
 
         if (screenshot) {
             const filename = screenshot.split('/').pop() || 'screenshot.jpg';

@@ -8,7 +8,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { haptics } from '@/lib/haptics';
-import { Swipeable } from 'react-native-gesture-handler';
+import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import AltArrowRight from '@/assets/icons/pikaicons/arrow-right.svg';
 import TrashBinTrash from '@/assets/icons/pikaicons/delete-dustbin-01.svg';
 import DocumentText from '@/assets/icons/pikaicons/file-default.svg';

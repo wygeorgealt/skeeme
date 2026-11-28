@@ -159,7 +159,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     fetchPricingConfig: async () => {
         try {
-            const { api } = await import('@/lib/api');
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { api } = require('@/lib/api');
             const response = await api.get('system/pricing');
             set({ pricingConfig: response.data });
         } catch (e) {
@@ -234,7 +235,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await standardStorage.deleteItem('notifications_enabled');
             await standardStorage.deleteItem('auth_user');
             await secureStorage.deleteItem('auth_token');
-            const { useGuestWalkthroughStore } = await import('./guestWalkthroughStore');
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { useGuestWalkthroughStore } = require('./guestWalkthroughStore');
             await useGuestWalkthroughStore.getState().resetWalkthrough();
         } catch (e) {}
     },
@@ -245,7 +247,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             deviceId = generateUUID();
             await secureStorage.setItem('guest_device_id', deviceId);
         }
-        const { api } = await import('@/lib/api');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const { api } = require('@/lib/api');
         const response = await api.post('guest', {
             device_id: deviceId,
             device_name: `${Platform.OS}_app_guest`,
@@ -299,7 +302,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     });
                 } catch (e) { /* ignore */ }
                 try {
-                    const { useGuestWalkthroughStore } = await import('./guestWalkthroughStore');
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { useGuestWalkthroughStore } = require('./guestWalkthroughStore');
                     await useGuestWalkthroughStore.getState().completeWalkthrough();
                 } catch (e) { /* ignore */ }
             }
@@ -344,7 +348,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await standardStorage.deleteItem('onboarding_data');
             try { posthog.reset(); } catch (e) { /* ignore */ }
             try {
-                const { useGuestWalkthroughStore } = await import('./guestWalkthroughStore');
+                // eslint-disable-next-line @typescript-eslint/no-var-requires
+                const { useGuestWalkthroughStore } = require('./guestWalkthroughStore');
                 await useGuestWalkthroughStore.getState().resetWalkthrough();
             } catch (e) { /* ignore */ }
         } catch (e) {
@@ -449,9 +454,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                         });
                     } catch (e) { /* ignore */ }
                 } else {
-                    const { DEV_RESET_WALKTHROUGH_ON_RELOAD } = await import(
-                        './guestWalkthroughStore'
-                    );
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { DEV_RESET_WALKTHROUGH_ON_RELOAD } = require('./guestWalkthroughStore');
                     if (DEV_RESET_WALKTHROUGH_ON_RELOAD) {
                         // TEMPORARY DEV RESET: issue a fresh guest device/session on reload
                         // so the 1-trial guest quota resets while polishing the walkthrough.
@@ -467,7 +471,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
                 // C5: Validate token in background — if expired, force logout
                 try {
-                    const { apiStandard } = await import('../lib/api');
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { apiStandard } = require('../lib/api');
                     const data = await apiStandard.get('me');
                     if (data && get().token) {
                         const refreshedUser = data.user || data;
@@ -532,8 +537,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     checkAuth: async () => {
         if (!get().token) return;
         try {
-            // Import api dynamically to avoid circular dependency
-            const { apiStandard } = await import('../lib/api');
+            // Use lazy require() to avoid circular dependency without Metro async chunks
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { apiStandard } = require('../lib/api');
             const data = await apiStandard.get('me');
             if (data && get().token) {
                 const refreshedUser = data.user || data;

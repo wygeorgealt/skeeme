@@ -1,0 +1,198 @@
+{
+  "deliverySchemaVersion": 1,
+  "playerContract": 1,
+  "requires": [],
+  "target": "apple",
+  "mode": "selected",
+  "runtimeGraph": {
+    "name": "Skeemy",
+    "edges": [
+      {
+        "id": "5839d724-f8ab-47cc-8b6e-0d7fdd7281a1",
+        "name": "Idle",
+        "speed": 1,
+        "isLoop": true,
+        "source": "5b4742d6-2564-431a-89ac-8289e622169a",
+        "target": "5b4742d6-2564-431a-89ac-8289e622169a",
+        "videos": {},
+        "duration": 5,
+        "conditions": []
+      },
+      {
+        "id": "aeb14f73-38b9-4d2c-93b4-0ab021274dc4",
+        "name": "Reading",
+        "speed": 1,
+        "isLoop": true,
+        "source": "d6052651-334c-41ed-8ccc-6f33414edc72",
+        "target": "d6052651-334c-41ed-8ccc-6f33414edc72",
+        "videos": {},
+        "duration": 5,
+        "conditions": []
+      },
+      {
+        "id": "f8ca81b1-68b3-40af-a133-5dfdf2a1e348",
+        "name": "Idle -> Reading",
+        "speed": 1.05,
+        "isLoop": false,
+        "source": "5b4742d6-2564-431a-89ac-8289e622169a",
+        "target": "d6052651-334c-41ed-8ccc-6f33414edc72",
+        "videos": {},
+        "duration": 5,
+        "conditions": [
+          {
+            "op": "==",
+            "input": "behavior::focus",
+            "value": true
+          }
+        ]
+      },
+      {
+        "id": "aae7c2d7-ce62-4f69-b607-74adc3caa711",
+        "name": "Encourages",
+        "isLoop": true,
+        "source": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "target": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "videos": {},
+        "duration": 4
+      },
+      {
+        "id": "1a5eb2e4-7aa5-4ab4-9f08-400813f926ea",
+        "name": "Idle -> Encourages",
+        "speed": 0.85,
+        "isLoop": false,
+        "source": "5b4742d6-2564-431a-89ac-8289e622169a",
+        "target": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "videos": {},
+        "duration": 2,
+        "conditions": [
+          {
+            "op": "==",
+            "input": "action::encourage",
+            "value": true
+          }
+        ]
+      },
+      {
+        "id": "bd130473-0eb7-434d-ae6b-f40708562418",
+        "name": "Encourages -> Idle",
+        "speed": 1,
+        "isLoop": false,
+        "source": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "target": "5b4742d6-2564-431a-89ac-8289e622169a",
+        "videos": {},
+        "duration": 2,
+        "conditions": [
+          {
+            "op": "==",
+            "input": "action::encourage",
+            "value": false
+          }
+        ]
+      },
+      {
+        "id": "c79cb06c-053d-4d43-949a-47d87dabbea4",
+        "name": "Celebrates",
+        "isLoop": true,
+        "source": "c73ff52c-53cc-40d0-9e6e-c4e976d056b8",
+        "target": "c73ff52c-53cc-40d0-9e6e-c4e976d056b8",
+        "videos": {},
+        "duration": 5
+      },
+      {
+        "id": "b3b7cf9b-ce36-4928-b507-9bc838dfa120",
+        "name": "Encourages -> Celebrates",
+        "isLoop": false,
+        "source": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "target": "c73ff52c-53cc-40d0-9e6e-c4e976d056b8",
+        "videos": {},
+        "duration": 5,
+        "conditions": [
+          {
+            "op": "==",
+            "input": "behavior::celebrate",
+            "value": true
+          }
+        ]
+      },
+      {
+        "id": "703e8d1f-97b3-4dd3-93b7-4a64420cb596",
+        "name": "Celebrates → Encourages",
+        "isLoop": false,
+        "source": "c73ff52c-53cc-40d0-9e6e-c4e976d056b8",
+        "target": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "videos": {},
+        "reverse": true,
+        "duration": 5,
+        "conditions": [
+          {
+            "op": "==",
+            "input": "behavior::celebrate",
+            "value": false
+          }
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "5b4742d6-2564-431a-89ac-8289e622169a",
+        "name": "Idle"
+      },
+      {
+        "id": "d6052651-334c-41ed-8ccc-6f33414edc72",
+        "name": "Reading"
+      },
+      {
+        "id": "c8342f3f-b2ac-4d5f-884a-43608590e47f",
+        "name": "Encourages"
+      },
+      {
+        "id": "c73ff52c-53cc-40d0-9e6e-c4e976d056b8",
+        "name": "Celebrates"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "behavior::focus",
+        "type": "boolean",
+        "system": true,
+        "default": false
+      },
+      {
+        "name": "node::loopCount",
+        "type": "number",
+        "system": true,
+        "default": 0
+      },
+      {
+        "name": "node::nodeTime",
+        "type": "number",
+        "system": true,
+        "default": 0
+      },
+      {
+        "name": "action::encourage",
+        "type": "boolean",
+        "system": true,
+        "default": false
+      },
+      {
+        "name": "behavior::celebrate",
+        "type": "boolean",
+        "system": true,
+        "default": false
+      }
+    ],
+    "version": "2.1",
+    "autoPlay": true,
+    "canvasName": "Study Glow",
+    "initialNode": "5b4742d6-2564-431a-89ac-8289e622169a",
+    "presentation": {
+      "naturalFacing": "neutral"
+    },
+    "runtimeGraphSchemaVersion": 1,
+    "target": "apple"
+  },
+  "release": {
+    "id": "sha256:540f381f5edb9e82af575d3be8baa9cbab3597d5b88ac05dda8c1e17f09e83c3"
+  }
+}

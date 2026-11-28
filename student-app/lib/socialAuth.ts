@@ -17,7 +17,8 @@ async function initGoogleSignIn() {
     if (googleSignInInitialized) return;
     googleSignInInitialized = true;
     try {
-        const GoogleAuthModule = await import('@react-native-google-signin/google-signin');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const GoogleAuthModule = require('@react-native-google-signin/google-signin') as GoogleSignInPackage;
         GoogleSignin = GoogleAuthModule.GoogleSignin;
         statusCodes = GoogleAuthModule.statusCodes;
 
@@ -107,7 +108,8 @@ export async function signInWithApple(firstName = ''): Promise<{
         throw new Error('Apple Sign-In is available on Apple devices.');
     }
 
-    const appleAuth = await import('expo-apple-authentication');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const appleAuth = require('expo-apple-authentication') as typeof import('expo-apple-authentication');
     if (!(await appleAuth.isAvailableAsync())) {
         throw new Error('Apple Sign-In is not available on this device.');
     }

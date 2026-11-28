@@ -1,0 +1,34 @@
+# Exclude non-mobile repo directories and build artifacts from EAS uploads.
+# Note: .easignore overrides .gitignore for EAS archives, so bundled assets like
+# student-app/components/studyGlowDelivery.json and Skeemy.icon/icon.json are included.
+
+.git/
+.DS_Store
+*.log
+
+# Sibling projects not needed by the Expo mobile build
+_dump/
+skeeme-go/
+ai-service/
+web/
+skeeme-logger/
+superwall/
+Skeeme Admin.xcworkspace/
+
+# Mobile build/dev artifacts & local secrets
+student-app/node_modules/
+student-app/.expo/
+student-app/dist/
+student-app/web-build/
+student-app/ios/
+student-app/android/
+student-app/.maestro/
+student-app/.env
+student-app/.env*.local
+student-app/*.jks
+student-app/*.p8
+student-app/*.p12
+student-app/*.key
+student-app/*.mobileprovision
+student-app/*.pem
+student-app/create_tester.php

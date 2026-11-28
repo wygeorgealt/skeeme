@@ -1,0 +1,24 @@
+# EAS Build ignore file (must live in the Expo project root: student-app/.easignore)
+# Overrides .gitignore for EAS archives so bundled JSON assets (studyGlowDelivery.json,
+# Skeemy.icon/icon.json) are ALWAYS included, while large build/dev artifacts are excluded.
+
+node_modules/
+.expo/
+dist/
+web-build/
+ios/
+android/
+.maestro/
+.DS_Store
+*.log
+.env
+.env*.local
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+create_tester.php
+temp_rc*.md
+bold_icons.txt

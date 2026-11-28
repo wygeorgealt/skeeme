@@ -299,7 +299,7 @@ export default function ProfileScreen() {
                                 accessibilityLabel={`${label}: ${value}`}
                                 onPress={() => {
                                     void haptics.selectionAsync();
-                                    router.push(route);
+                                    router.push(route as any);
                                 }}
                                 style={styles.actionCard}
                             >

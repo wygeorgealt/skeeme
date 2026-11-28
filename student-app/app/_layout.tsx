@@ -115,12 +115,14 @@ export default function RootLayout() {
 
   useQuickActionHandler(fontsLoaded && !isLoading, Boolean(user && onboardingComplete));
 
-  // Initialize monetization SDK (Superwall when configured, otherwise RevenueCat),
-  // then re-configure with the real user ID once authenticated (never identify guest IDs).
+  // Initialize monetization SDK (Superwall when configured, otherwise RevenueCat).
+  // Wait for auth hydration and only identify real authenticated user IDs —
+  // never pass a shared 'anon' string or guest ID to Superwall/RevenueCat.
   useEffect(() => {
-    const stableUserId = user && !isGuest ? user.id.toString() : 'anon';
-    initializeMonetization(stableUserId);
-  }, [user?.id, isGuest]);
+    if (isLoading) return;
+    const authenticatedUserId = user && !isGuest ? user.id.toString() : undefined;
+    initializeMonetization(authenticatedUserId);
+  }, [isLoading, user?.id, isGuest]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -337,7 +339,6 @@ export default function RootLayout() {
 
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: rootBg } }}>
                 <Stack.Screen name="(onboarding)" options={{ headerShown: false, animation: 'fade' }} />
-                <Stack.Screen name="welcome" options={{ headerShown: false, animation: 'fade' }} />
                 <Stack.Screen name="login" options={{ headerShown: false, animation: 'fade' }} />
                 <Stack.Screen name="signup" options={{ headerShown: false, animation: 'fade' }} />
                 <Stack.Screen name="forgot-password" options={{ headerShown: false, animation: 'slide_from_right' }} />

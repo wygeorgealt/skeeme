@@ -198,9 +198,11 @@ api.interceptors.response.use(
         // 2. Handle usage limits (Free / Guest only — Pro users have unlimited usage)
         if (classified.category === 'usage_limit') {
             if (classified.code === 'guest_limit_reached' || isGuest) {
-                import('expo-router').then(({ router }) => {
+                try {
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { router } = require('expo-router');
                     router.push('/(onboarding)/save-study-plan?reason=limit' as any);
-                }).catch(() => {});
+                } catch {}
                 return Promise.reject(error);
             }
             if (!isProUser(user, isGuest)) {

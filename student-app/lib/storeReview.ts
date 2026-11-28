@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as StoreReview from 'expo-store-review';
 import { posthog } from '@/lib/posthog';
 
@@ -27,11 +28,10 @@ const standardStorage = {
     getItem: async (key: string): Promise<string | null> => {
         if (Platform.OS === 'web') return localStorage.getItem(key);
         try {
-            const { documentDirectory, getInfoAsync, readAsStringAsync } = (await import('expo-file-system/legacy')) as any;
-            const path = `${documentDirectory}${key}.json`;
-            const info = await getInfoAsync(path);
+            const path = `${FileSystem.documentDirectory}${key}.json`;
+            const info = await FileSystem.getInfoAsync(path);
             if (!info.exists) return null;
-            return await readAsStringAsync(path);
+            return await FileSystem.readAsStringAsync(path);
         } catch {
             return null;
         }
@@ -42,8 +42,7 @@ const standardStorage = {
             return;
         }
         try {
-            const { documentDirectory, writeAsStringAsync } = (await import('expo-file-system/legacy')) as any;
-            await writeAsStringAsync(`${documentDirectory}${key}.json`, value);
+            await FileSystem.writeAsStringAsync(`${FileSystem.documentDirectory}${key}.json`, value);
         } catch { /* ignore */ }
     },
 };
@@ -86,7 +85,8 @@ export async function markGenerationSuccess(feature: 'quiz' | 'scan' | 'flashcar
     await saveReviewState(state);
 
     if (state.successfulGenerations >= MIN_GENERATIONS && !isInCooldown(state)) {
-        const { useAuthStore } = await import('@/store/authStore');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const { useAuthStore } = require('@/store/authStore');
         useAuthStore.getState().setShouldAskForReview(true);
         try {
             posthog.capture('review_prompt_queued', { feature, generation_count: state.successfulGenerations });
@@ -96,7 +96,8 @@ export async function markGenerationSuccess(feature: 'quiz' | 'scan' | 'flashcar
 
 /** Call when the home screen gains focus. Opens the custom pre-prompt if eligible. */
 export async function tryPromptForReview(): Promise<void> {
-    const { useAuthStore } = await import('@/store/authStore');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useAuthStore } = require('@/store/authStore');
     const { shouldAskForReview, setShouldAskForReview, toggleEnjoyReviewModal } = useAuthStore.getState();
 
     if (!shouldAskForReview) return;

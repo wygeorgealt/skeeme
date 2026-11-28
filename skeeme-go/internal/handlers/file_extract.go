@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"log"
@@ -16,13 +18,15 @@ import (
 	"github.com/ledongthuc/pdf"
 	"github.com/redis/go-redis/v9"
 	"skeeme-go/internal/ai"
+	"skeeme-go/internal/docparse"
 	"skeeme-go/internal/middleware"
 )
 
 type FileExtractHandler struct {
-	DB    *sqlx.DB
-	Redis *redis.Client
-	OCR   ai.OCRClient
+	DB        *sqlx.DB
+	Redis     *redis.Client
+	OCR       ai.OCRClient
+	DocParser docparse.DocumentParser
 }
 
 type FileExtractResponse struct {
@@ -60,13 +64,70 @@ func (h *FileExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
 
 	var extractedText string
 	filename := strings.ToLower(header.Filename)
+	mediaType := http.DetectContentType(content)
+	isPDF := strings.HasSuffix(filename, ".pdf")
+	isDocx := strings.HasSuffix(filename, ".docx")
+	isImage := strings.HasPrefix(mediaType, "image/")
 
-	if strings.HasSuffix(filename, ".pdf") {
-		text, err := extractPdfText(content, int64(len(content)))
-		if err == nil {
-			extractedText = text
+	// 1. Prefer fast structured document parsing (LandingAI ADE / DeepRead round-robin + failover)
+	// for PDFs, DOCX, and images when configured.
+	if (isPDF || isDocx || isImage) && h.DocParser != nil {
+		allowed, limitErr := h.checkOCRRateLimit(r, user.ID)
+		if limitErr != nil {
+			log.Printf("[fileExtract] rate limit check failed: %v", limitErr)
+		} else if !allowed {
+			http.Error(w, "Too many document extraction requests. Please wait a moment and try again.", http.StatusTooManyRequests)
+			return
+		} else {
+			parsed, parseErr := h.DocParser.Parse(r.Context(), header.Filename, content)
+			if parseErr == nil && strings.TrimSpace(parsed.Markdown) != "" {
+				log.Printf("[fileExtract] parsed %s via %s (%d chars)", header.Filename, parsed.Provider, len(parsed.Markdown))
+				extractedText = parsed.Markdown
+			} else if parseErr != nil {
+				log.Printf("[fileExtract] structured parser fallback for %s: %v", header.Filename, parseErr)
+			}
 		}
-		if strings.TrimSpace(extractedText) == "" && h.OCR != nil {
+	}
+
+	// 2. Fallback extractors when structured parser is unavailable or failed.
+	if strings.TrimSpace(extractedText) == "" {
+		if isPDF {
+			text, err := extractPdfText(content, int64(len(content)))
+			if err == nil {
+				extractedText = text
+			}
+			if strings.TrimSpace(extractedText) == "" && h.OCR != nil {
+				allowed, limitErr := h.checkOCRRateLimit(r, user.ID)
+				if limitErr != nil {
+					log.Printf("[fileExtract] OCR rate limit check failed: %v", limitErr)
+					http.Error(w, "OCR is temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				if !allowed {
+					http.Error(w, "Too many OCR requests. Please wait a moment and try again.", http.StatusTooManyRequests)
+					return
+				}
+				extractedText, err = h.OCR.ExtractText(r.Context(), encodeImageData(mediaType, content))
+				if err != nil {
+					http.Error(w, "Failed to extract text from PDF", http.StatusUnprocessableEntity)
+					return
+				}
+			} else if err != nil {
+				http.Error(w, "Failed to extract text from PDF", http.StatusUnprocessableEntity)
+				return
+			}
+		} else if isDocx {
+			text, err := extractDocxText(content)
+			if err != nil {
+				http.Error(w, "Failed to extract text from DOCX", http.StatusUnprocessableEntity)
+				return
+			}
+			extractedText = text
+		} else if isImage {
+			if h.OCR == nil {
+				http.Error(w, "Image OCR is not configured", http.StatusServiceUnavailable)
+				return
+			}
 			allowed, limitErr := h.checkOCRRateLimit(r, user.ID)
 			if limitErr != nil {
 				log.Printf("[fileExtract] OCR rate limit check failed: %v", limitErr)
@@ -77,39 +138,15 @@ func (h *FileExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Too many OCR requests. Please wait a moment and try again.", http.StatusTooManyRequests)
 				return
 			}
-			mediaType := http.DetectContentType(content)
 			extractedText, err = h.OCR.ExtractText(r.Context(), encodeImageData(mediaType, content))
 			if err != nil {
-				http.Error(w, "Failed to extract text from PDF", http.StatusUnprocessableEntity)
+				http.Error(w, "Failed to extract text from image", http.StatusUnprocessableEntity)
 				return
 			}
-		} else if err != nil {
-			http.Error(w, "Failed to extract text from PDF", http.StatusUnprocessableEntity)
-			return
+		} else {
+			// Fallback for TXT / Markdown
+			extractedText = string(content)
 		}
-	} else if mediaType := http.DetectContentType(content); strings.HasPrefix(mediaType, "image/") {
-		if h.OCR == nil {
-			http.Error(w, "Image OCR is not configured", http.StatusServiceUnavailable)
-			return
-		}
-		allowed, limitErr := h.checkOCRRateLimit(r, user.ID)
-		if limitErr != nil {
-			log.Printf("[fileExtract] OCR rate limit check failed: %v", limitErr)
-			http.Error(w, "OCR is temporarily unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if !allowed {
-			http.Error(w, "Too many OCR requests. Please wait a moment and try again.", http.StatusTooManyRequests)
-			return
-		}
-		extractedText, err = h.OCR.ExtractText(r.Context(), encodeImageData(mediaType, content))
-		if err != nil {
-			http.Error(w, "Failed to extract text from image", http.StatusUnprocessableEntity)
-			return
-		}
-	} else {
-		// Fallback for TXT or other text formats
-		extractedText = string(content)
 	}
 
 	// Basic cleanup
@@ -180,4 +217,56 @@ func extractPdfText(content []byte, size int64) (string, error) {
 	}
 	buf.ReadFrom(b)
 	return buf.String(), nil
+}
+
+// extractDocxText parses word/document.xml inside a DOCX zip archive into clean paragraphs.
+func extractDocxText(content []byte) (string, error) {
+	zr, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
+	if err != nil {
+		return "", err
+	}
+	for _, f := range zr.File {
+		if f.Name != "word/document.xml" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return "", err
+		}
+		defer rc.Close()
+
+		dec := xml.NewDecoder(rc)
+		var paragraphs []string
+		var current strings.Builder
+
+		for {
+			tok, err := dec.Token()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return "", err
+			}
+			switch t := tok.(type) {
+			case xml.StartElement:
+				if t.Name.Local == "br" {
+					current.WriteString("\n")
+				} else if t.Name.Local == "tab" {
+					current.WriteString("\t")
+				}
+			case xml.CharData:
+				current.Write(t)
+			case xml.EndElement:
+				if t.Name.Local == "p" {
+					line := strings.TrimSpace(current.String())
+					if line != "" {
+						paragraphs = append(paragraphs, line)
+					}
+					current.Reset()
+				}
+			}
+		}
+		return strings.Join(paragraphs, "\n\n"), nil
+	}
+	return "", fmt.Errorf("word/document.xml not found in DOCX")
 }
