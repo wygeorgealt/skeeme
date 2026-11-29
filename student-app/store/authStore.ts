@@ -406,9 +406,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                  }
             }
             try {
-                                const themeToApply = themeStr || 'system';
+                const themeToApply = themeStr || 'system';
                 if (themeToApply === 'system') {
-                    Appearance.setColorScheme((Platform.OS === 'android' ? 'unspecified' : null) as any);
+                    Appearance.setColorScheme('unspecified' as any);
                 } else {
                     Appearance.setColorScheme(themeToApply);
                 }
@@ -571,7 +571,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ theme });
         try {
             if (theme === 'system') {
-                Appearance.setColorScheme((Platform.OS === 'android' ? 'unspecified' : null) as any);
+                Appearance.setColorScheme('unspecified' as any);
             } else {
                 Appearance.setColorScheme(theme);
             }

@@ -209,22 +209,6 @@ export default function ProfileScreen() {
         },
     ];
 
-    const handlePlanPress = () => {
-        void haptics.selectionAsync();
-        if (isGuest) {
-            router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
-            return;
-        }
-        router.push(
-            isPro
-                ? ('/billing' as any)
-                : ({
-                      pathname: '/paywall' as any,
-                      params: { feature: 'profile_banner' },
-                  } as any),
-        );
-    };
-
     return (
         <View style={[styles.root, { backgroundColor: T.surface }]}>
             <StatusBar style={T.statusBarStyle} />
@@ -251,20 +235,14 @@ export default function ProfileScreen() {
                         <Text style={styles.rankText}>{getGlowRankTitle(bestStreak)}</Text>
 
                         {isPro ? (
-                            <TouchableOpacity
-                                activeOpacity={0.78}
-                                accessibilityRole="button"
-                                accessibilityLabel="Pro Member, manage subscription"
-                                onPress={handlePlanPress}
-                                style={[styles.planPill, styles.planPillPro]}
-                            >
+                            <View style={[styles.planPill, styles.planPillPro]}>
                                 <View style={styles.planPillInner}>
                                     <Crown size={14} color={T.isDark ? '#FFE47A' : '#92400E'} strokeWidth={2.4} />
                                     <Text style={[styles.planPillText, styles.planPillTextPro]}>
                                         Pro Member
                                     </Text>
                                 </View>
-                            </TouchableOpacity>
+                            </View>
                         ) : null}
                     </View>
 
@@ -435,7 +413,13 @@ export default function ProfileScreen() {
                     <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Upgrade to Skeeme Pro for higher daily limits"
-                        onPress={handlePlanPress}
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            router.push({
+                                pathname: '/paywall' as any,
+                                params: { feature: 'profile_banner' },
+                            } as any);
+                        }}
                         style={styles.upgradeBanner}
                     >
                         {({ pressed }) => (

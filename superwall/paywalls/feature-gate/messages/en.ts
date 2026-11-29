@@ -65,20 +65,16 @@ export default {
     },
     default: {
       title: "Unlock Full Glow with Pro",
-      body: "Get unlimited notes, images & docs, longer quizzes & decks, and unlimited AI generations.",
+      body: "Get images & multi-PDF uploads, longer quizzes & decks, and unlimited AI generations.",
       cta: "Continue with Pro",
       dismiss: "Maybe later",
     },
   },
   benefits: {
-    notesTitle: "Unlimited notes & document uploads",
-    notesBody: "Write longer notes, attach images and combine multiple PDFs without restrictions.",
+    notesTitle: "Images & multi-PDF note uploads",
     practiceTitle: "Unlimited quizzes & flashcard decks",
-    practiceBody: "Generate up to 30 questions or cards per session for deeper practice.",
     summariesTitle: "Unlimited AI summaries + study history",
-    summariesBody: "Turn lengthy lectures into clear summaries and revisit your recent work anytime.",
-    flowTitle: "Your entire study toolkit, unlocked",
-    flowBody: "Enjoy a seamless study experience across notes, quizzes, flashcards and summaries.",
+    flowTitle: "Up to 30 questions or cards per session",
   },
   plans: {
     groupLabel: "Choose a plan",

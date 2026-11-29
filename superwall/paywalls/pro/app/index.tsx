@@ -56,10 +56,10 @@ export default function Index() {
       : t("paywall.reassuranceDefault");
 
   const benefits = [
-    { icon: penIcon, title: t("benefits.notesTitle"), body: t("benefits.notesBody") },
-    { icon: educationIcon, title: t("benefits.practiceTitle"), body: t("benefits.practiceBody") },
-    { icon: summaryIcon, title: t("benefits.summariesTitle"), body: t("benefits.summariesBody") },
-    { icon: flashcardsIcon, title: t("benefits.flowTitle"), body: t("benefits.flowBody") },
+    { icon: penIcon, title: t("benefits.notesTitle") },
+    { icon: educationIcon, title: t("benefits.practiceTitle") },
+    { icon: summaryIcon, title: t("benefits.summariesTitle") },
+    { icon: flashcardsIcon, title: t("benefits.flowTitle") },
   ];
 
   return (
@@ -67,7 +67,6 @@ export default function Index() {
       <header className="hero sw-reveal">
         <SkeemyMascot size={104} alt={t("paywall.mascotAlt")} />
         <h1>{t("paywall.title")}</h1>
-        <p className="hero-subtitle">{t("paywall.subtitle")}</p>
       </header>
 
       <section
@@ -77,10 +76,7 @@ export default function Index() {
         {benefits.map((item) => (
           <div className="benefit-row" key={item.title}>
             <img className="benefit-icon" src={item.icon} alt="" aria-hidden="true" draggable={false} />
-            <div className="benefit-copy">
-              <span className="benefit-title">{item.title}</span>
-              <span className="benefit-body">{item.body}</span>
-            </div>
+            <span className="benefit-title">{item.title}</span>
           </div>
         ))}
       </section>

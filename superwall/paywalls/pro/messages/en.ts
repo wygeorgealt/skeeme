@@ -18,14 +18,10 @@ export default {
     privacy: "Privacy",
   },
   benefits: {
-    notesTitle: "Unlimited notes & document uploads",
-    notesBody: "Write longer notes, attach images and combine multiple PDFs without restrictions.",
+    notesTitle: "Images & multi-PDF note uploads",
     practiceTitle: "Unlimited quizzes & flashcard decks",
-    practiceBody: "Generate up to 30 questions or cards per session for deeper practice.",
     summariesTitle: "Unlimited AI summaries + study history",
-    summariesBody: "Turn lengthy lectures into clear summaries and revisit your recent work anytime.",
-    flowTitle: "Your entire study toolkit, unlocked",
-    flowBody: "Enjoy a seamless study experience across notes, quizzes, flashcards and summaries.",
+    flowTitle: "Up to 30 questions or cards per session",
   },
   plans: {
     groupLabel: "Choose a plan",

@@ -47,27 +47,23 @@ export default function Plans() {
           : t("gates.default.cta");
 
   const benefits = [
-    { icon: penIcon, title: t("benefits.notesTitle"), body: t("benefits.notesBody") },
-    { icon: educationIcon, title: t("benefits.practiceTitle"), body: t("benefits.practiceBody") },
-    { icon: summaryIcon, title: t("benefits.summariesTitle"), body: t("benefits.summariesBody") },
-    { icon: flashcardsIcon, title: t("benefits.flowTitle"), body: t("benefits.flowBody") },
+    { icon: penIcon, title: t("benefits.notesTitle") },
+    { icon: educationIcon, title: t("benefits.practiceTitle") },
+    { icon: summaryIcon, title: t("benefits.summariesTitle") },
+    { icon: flashcardsIcon, title: t("benefits.flowTitle") },
   ];
 
   return (
     <main className="sheet-page" data-open={isOpen ? "true" : "false"}>
       <header className="sheet-hero">
         <h2>{t("sheet.plansTitle")}</h2>
-        <p className="sheet-body">{t("sheet.plansSubtitle")}</p>
       </header>
 
       <section className="benefits-card" aria-label={t("sheet.plansTitle")}>
         {benefits.map((item) => (
           <div className="benefit-row" key={item.title}>
             <img className="benefit-icon" src={item.icon} alt="" aria-hidden="true" draggable={false} />
-            <div className="benefit-copy">
-              <span className="benefit-title">{item.title}</span>
-              <span className="benefit-body">{item.body}</span>
-            </div>
+            <span className="benefit-title">{item.title}</span>
           </div>
         ))}
       </section>

@@ -5,7 +5,6 @@ import { api } from '@/lib/api';
 import { posthog } from '@/lib/posthog';
 import { useAuthStore } from '@/store/authStore';
 
-export const FREE_NOTE_WORD_LIMIT = 200;
 export const FREE_NOTE_MAX_DOCS = 1;
 export const AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 

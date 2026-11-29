@@ -15,14 +15,15 @@ import { View, useColorScheme as useNativeColorScheme, LogBox, TouchableOpacity,
 import { cssInterop, useColorScheme as useTailwindColorScheme } from 'nativewind';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
-// React Native 0.86 Appearance.setColorScheme Android compatibility fix:
-// On Android, the native AppearanceModule.setColorScheme method requires a non-null string.
-// Libraries (e.g. react-native-css-interop / nativewind) pass null for 'system', causing a
-// fatal IllegalArgumentException. Map null / 'system' to 'unspecified'.
-if (Platform.OS === 'android') {
+// React Native 0.88 Appearance.setColorScheme compatibility fix (iOS + Android):
+// In RN 0.88, Appearance.setColorScheme only resets to the OS color scheme when passed
+// 'auto' or 'unspecified' — passing null (which nativewind / react-native-css-interop does
+// for 'system') sets RN's internal cached appearance to null on iOS (breaking System dark
+// mode across all screens) and throws IllegalArgumentException on Android.
+{
   const originalSetColorScheme = Appearance.setColorScheme;
   Appearance.setColorScheme = (scheme: any) => {
-    const safeScheme = (!scheme || scheme === 'system') ? 'unspecified' : scheme;
+    const safeScheme = !scheme || scheme === 'system' ? 'unspecified' : scheme;
     return originalSetColorScheme(safeScheme);
   };
 }

@@ -1,23 +1,25 @@
 {
   "color-space-for-untagged-svg-colors" : "display-p3",
-  "fill" : {
-    "solid" : "display-p3:0.98560,0.92784,0.30960,1.00000"
-  },
+  "fill-specializations" : [
+    {
+      "value" : {
+        "solid" : "display-p3:0.98560,0.92784,0.30960,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "solid" : "display-p3:0.98560,0.92784,0.30960,1.00000"
+      }
+    }
+  ],
   "groups" : [
     {
       "layers" : [
         {
           "blend-mode" : "normal",
           "fill" : "none",
-          "glass-specializations" : [
-            {
-              "value" : true
-            },
-            {
-              "appearance" : "light",
-              "value" : false
-            }
-          ],
+          "glass" : false,
           "hidden" : false,
           "image-name" : "Sparkly Golden Crest Mascot Face 2.png",
           "name" : "Sparkly Golden Crest Mascot Face 2",

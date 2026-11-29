@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+    ActivityIndicator,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
@@ -12,6 +13,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FaceIdIcon from '@/assets/icons/streamline-stickies-duo/Face-Id-1--Streamline-Stickies.svg';
+import AppleSignInButton from '@/components/AppleSignInButton';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 import {
     AuthBanner,
     AuthCapsuleButton,
@@ -28,6 +31,13 @@ import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
 import { saveOnboardingToAccount } from '@/lib/saveOnboardingToAccount';
+import {
+    exchangeGoogleAccessToken,
+    getSocialAuthErrorMessage,
+    signInWithApple,
+    signInWithGoogle,
+    type SocialAuthResult,
+} from '@/lib/socialAuth';
 import { useAuthStore } from '@/store/authStore';
 
 export default function LoginScreen() {
@@ -45,6 +55,7 @@ export default function LoginScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const [socialProvider, setSocialProvider] = useState<'apple' | 'google' | null>(null);
     const [emailError, setEmailError] = useState('');
     const [passwordError, setPasswordError] = useState('');
     const [isNetworkError, setIsNetworkError] = useState(false);
@@ -151,7 +162,64 @@ export default function LoginScreen() {
         }
     };
 
+    const completeSocialLogin = async (result: SocialAuthResult) => {
+        await login(result.user, result.token);
+        if (saveStudyPlan === 'true') {
+            try {
+                await saveOnboardingToAccount();
+            } catch (error) {
+                setPasswordError(
+                    error instanceof Error
+                        ? error.message
+                        : 'Could not save your study plan. Please try again.',
+                );
+                setIsNetworkError(true);
+                return;
+            }
+        }
+        router.replace(
+            useAuthStore.getState().onboardingComplete
+                ? '/(drawer)/(tabs)'
+                : '/(onboarding)/name',
+        );
+    };
+
+    const handleSocialSignIn = async (provider: 'apple' | 'google') => {
+        if (isLoading || socialProvider !== null) return;
+        void haptics.selectionAsync();
+        setEmailError('');
+        setPasswordError('');
+        setIsNetworkError(false);
+        setSocialProvider(provider);
+        try {
+            const result =
+                provider === 'apple'
+                    ? await signInWithApple()
+                    : await signInWithGoogle();
+            if (result) {
+                await completeSocialLogin(result);
+            }
+        } catch (error) {
+            setPasswordError(
+                getSocialAuthErrorMessage(
+                    error,
+                    provider === 'apple'
+                        ? 'Apple Sign-In failed. Please try again.'
+                        : 'Google Sign-In failed. Please try again.',
+                ),
+            );
+        } finally {
+            setSocialProvider(null);
+        }
+    };
+
+    const handleGoogleWebToken = async (accessToken: string) => {
+        const result = await exchangeGoogleAccessToken(accessToken);
+        await completeSocialLogin(result);
+    };
+
     const errorMessage = emailError || passwordError;
+    const anyLoading = isLoading || socialProvider !== null;
 
     return (
         <View style={s.root}>
@@ -199,8 +267,63 @@ export default function LoginScreen() {
                     ) : null}
 
                     <Animated.View
+                        key={`social-${animKey}`}
+                        entering={FadeInDown.delay(40).duration(360)}
+                    >
+                        <View style={s.socialStack}>
+                            {Platform.OS === 'ios' ? (
+                                socialProvider === 'apple' ? (
+                                    <View style={s.appleLoading}>
+                                        <ActivityIndicator color={T.isDark ? '#000000' : '#FFFFFF'} />
+                                        <Text style={s.appleLoadingLabel}>
+                                            Connecting to Apple…
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    <AppleSignInButton
+                                        dark={T.isDark}
+                                        disabled={anyLoading}
+                                        onPress={() => void handleSocialSignIn('apple')}
+                                    />
+                                )
+                            ) : null}
+
+                            <GoogleSignInButton
+                                busy={socialProvider === 'google'}
+                                disabled={anyLoading}
+                                backgroundColor={T.card}
+                                borderColor={T.border}
+                                textColor={T.ink}
+                                onPress={() => {
+                                    if (Platform.OS === 'web') {
+                                        setPasswordError(
+                                            'Google Sign-In is not configured for this web build. Sign in with email instead.',
+                                        );
+                                    } else {
+                                        void handleSocialSignIn('google');
+                                    }
+                                }}
+                                onStart={() => {
+                                    setSocialProvider('google');
+                                    setEmailError('');
+                                    setPasswordError('');
+                                }}
+                                onToken={handleGoogleWebToken}
+                                onError={setPasswordError}
+                                onFinish={() => setSocialProvider(null)}
+                            />
+                        </View>
+
+                        <View style={s.dividerRow}>
+                            <View style={s.dividerLine} />
+                            <Text style={s.dividerLabel}>or</Text>
+                            <View style={s.dividerLine} />
+                        </View>
+                    </Animated.View>
+
+                    <Animated.View
                         key={`fields-${animKey}`}
-                        entering={FadeInDown.delay(60).duration(360)}
+                        entering={FadeInDown.delay(80).duration(360)}
                     >
                         <View style={s.fieldsStack}>
                             <AuthField
@@ -275,7 +398,7 @@ export default function LoginScreen() {
                                 label="Sign In"
                                 onPress={() => void handleLogin()}
                                 loading={isLoading}
-                                disabled={lockoutTimeLeft > 0}
+                                disabled={lockoutTimeLeft > 0 || socialProvider !== null}
                             />
                         </View>
                     </Animated.View>
@@ -316,6 +439,41 @@ const createStyles = (T: DashboardTheme) =>
         scrollContent: {
             paddingHorizontal: 22,
             paddingTop: 18,
+        },
+        socialStack: {
+            gap: 12,
+        },
+        appleLoading: {
+            width: '100%',
+            minHeight: 56,
+            borderRadius: 18,
+            backgroundColor: T.isDark ? '#FFFFFF' : '#000000',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            paddingHorizontal: 20,
+        },
+        appleLoadingLabel: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 16,
+            color: T.isDark ? '#000000' : '#FFFFFF',
+        },
+        dividerRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            marginVertical: 20,
+        },
+        dividerLine: {
+            flex: 1,
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.border,
+        },
+        dividerLabel: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 13,
+            color: T.textMuted,
         },
         fieldsStack: {
             gap: 16,

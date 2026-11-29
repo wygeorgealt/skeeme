@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Appearance, useColorScheme as useRNColorScheme } from 'react-native';
+import { Appearance, AppState, useColorScheme as useRNColorScheme } from 'react-native';
 import { useAuthStore } from '@/store/authStore';
 
 /**
  * Returns the effective color scheme ('light' | 'dark'), respecting the user's
  * in-app theme preference stored in authStore ('light' | 'dark' | 'system').
  *
- * When set to 'system', it tracks live OS appearance changes via both
- * React Native's `useColorScheme` hook and `Appearance.addChangeListener`
- * so switching between Light, Dark, and System updates immediately.
+ * When set to 'system', it tracks live OS appearance changes via
+ * React Native's `useColorScheme`, `Appearance.addChangeListener`, and
+ * `AppState` foreground transitions so switching between Light, Dark, and
+ * System updates immediately across every screen.
  */
 export function useColorScheme(): 'light' | 'dark' {
   const storeTheme = useAuthStore((state) => state.theme);
@@ -25,12 +26,20 @@ export function useColorScheme(): 'light' | 'dark' {
       }
     };
     sync();
-    const sub = Appearance.addChangeListener(({ colorScheme }) => {
+    const appearanceSub = Appearance.addChangeListener(({ colorScheme }) => {
       if (colorScheme === 'dark' || colorScheme === 'light') {
         setLiveAppearance(colorScheme);
       }
     });
-    return () => sub.remove();
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        sync();
+      }
+    });
+    return () => {
+      appearanceSub.remove();
+      appStateSub.remove();
+    };
   }, [storeTheme]);
 
   if (storeTheme === 'dark') return 'dark';

@@ -58,12 +58,10 @@ import { createDeckFromTopic } from '@/lib/flashcardsService';
 import { checkIsOffline, getFriendlyErrorMessage } from '@/lib/api';
 import {
     AUTOSAVE_INTERVAL_MS,
-    clampToWordLimit,
     countWords,
     createNoteId,
     extractDocumentTextForNote,
     FREE_NOTE_MAX_DOCS,
-    FREE_NOTE_WORD_LIMIT,
     getNoteById,
     persistAttachmentLocally,
     saveNote,
@@ -87,6 +85,60 @@ function buildCleanNoteTitle(rawTitle: string, docName?: string, body?: string):
     const sliced = firstLine.slice(0, 48);
     const lastSpace = sliced.lastIndexOf(' ');
     return (lastSpace > 18 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
+function ExtractionProgressBar({
+    trackColor,
+    fillColor,
+}: {
+    trackColor: string;
+    fillColor: string;
+}) {
+    const progress = useSharedValue(0.08);
+
+    useEffect(() => {
+        progress.value = withSequence(
+            withTiming(0.55, {
+                duration: 1600,
+                easing: Easing.out(Easing.cubic),
+            }),
+            withTiming(0.9, {
+                duration: 5500,
+                easing: Easing.out(Easing.quad),
+            }),
+        );
+        return () => {
+            cancelAnimation(progress);
+        };
+    }, [progress]);
+
+    const fillStyle = useAnimatedStyle(() => ({
+        width: `${Math.round(progress.value * 100)}%`,
+    }));
+
+    return (
+        <View
+            accessibilityRole="progressbar"
+            style={{
+                height: 4,
+                borderRadius: 999,
+                backgroundColor: trackColor,
+                overflow: 'hidden',
+                marginTop: 6,
+            }}
+        >
+            <Animated.View
+                style={[
+                    {
+                        height: '100%',
+                        borderRadius: 999,
+                        backgroundColor: fillColor,
+                    },
+                    fillStyle,
+                ]}
+            />
+        </View>
+    );
 }
 
 function escapeHtml(raw: string): string {
@@ -233,12 +285,9 @@ export default function NoteEditorScreen() {
         'summary' | 'quiz' | 'flashcards' | null
     >(null);
     const [sparkMenuOpen, setSparkMenuOpen] = useState(false);
-    const [trimNotice, setTrimNotice] = useState(false);
 
     const titleInputRef = useRef<RNTextInput>(null);
     const savedMorphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const trimNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const lastLimitHapticAtRef = useRef(0);
 
     // Load existing note if editing
     useEffect(() => {
@@ -282,8 +331,7 @@ export default function NoteEditorScreen() {
         documents.length > 0;
 
     // Only unlock/show the AI transform dock once text has actually been typed,
-    // pasted, or extracted from a document (not while merely selecting a file
-    // or answering the "Extract into this note?" prompt).
+    // pasted, or extracted from a document (not while extraction is still running).
     const hasTransformableContent =
         !isExtractingDocId &&
         (body.trim().length > 0 || documents.some((d) => Boolean(d.extractionId)));
@@ -387,9 +435,6 @@ export default function NoteEditorScreen() {
             if (savedMorphTimerRef.current) {
                 clearTimeout(savedMorphTimerRef.current);
             }
-            if (trimNoticeTimerRef.current) {
-                clearTimeout(trimNoticeTimerRef.current);
-            }
         };
     }, []);
 
@@ -466,42 +511,24 @@ export default function NoteEditorScreen() {
     ]);
 
     const openPaywall = useCallback(
-        (feature: 'notes_word_limit' | 'notes_image' | 'notes_doc') => {
+        (feature: 'notes_image' | 'notes_doc') => {
             void haptics.selectionAsync();
             if (isGuest) {
                 router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
                 return;
             }
-            if (feature === 'notes_image' || feature === 'notes_doc') {
-                Keyboard.dismiss();
-                useUpgradeFlowStore.getState().setPendingAction({ type: feature });
-                router.push({
-                    pathname: '/paywall' as any,
-                    params: {
-                        placement: 'feature_gate_trigger',
-                        feature,
-                    },
-                });
-                return;
-            }
+            Keyboard.dismiss();
+            useUpgradeFlowStore.getState().setPendingAction({ type: feature });
             router.push({
                 pathname: '/paywall' as any,
-                params: { feature },
+                params: {
+                    placement: 'feature_gate_trigger',
+                    feature,
+                },
             });
         },
         [router, isGuest],
     );
-
-    const showBriefTrimNotice = useCallback(() => {
-        setTrimNotice(true);
-        if (trimNoticeTimerRef.current) {
-            clearTimeout(trimNoticeTimerRef.current);
-        }
-        trimNoticeTimerRef.current = setTimeout(() => {
-            setTrimNotice(false);
-            trimNoticeTimerRef.current = null;
-        }, 4500);
-    }, []);
 
     const isGuestWalkthroughActive =
         isGuest &&
@@ -509,56 +536,8 @@ export default function NoteEditorScreen() {
             walkthroughStep === 'save_note' ||
             walkthroughStep === 'pick_transform' ||
             walkthroughStep === 'trial_active');
-    const enforceFreeWordLimit = !isPro && !isGuestWalkthroughActive;
-    const isFreeWordLimitReached =
-        enforceFreeWordLimit && wordCount >= FREE_NOTE_WORD_LIMIT;
-
-    const triggerLimitHaptic = useCallback(() => {
-        const now = Date.now();
-        if (now - lastLimitHapticAtRef.current > 600) {
-            lastLimitHapticAtRef.current = now;
-            void haptics.notificationAsync(
-                ExpoHaptics.NotificationFeedbackType.Warning,
-                true,
-            );
-        }
-    }, []);
 
     const handleBodyChange = (nextText: string) => {
-        if (enforceFreeWordLimit) {
-            const currentWords = countWords(body);
-            const nextWords = countWords(nextText);
-
-            if (nextWords > FREE_NOTE_WORD_LIMIT) {
-                // Allow deleting/shortening if the note was already above the limit
-                if (nextText.length < body.length) {
-                    setBody(nextText);
-                    setIsDirty(true);
-                    return;
-                }
-                triggerLimitHaptic();
-                if (currentWords < FREE_NOTE_WORD_LIMIT) {
-                    const clamped = clampToWordLimit(nextText, FREE_NOTE_WORD_LIMIT);
-                    setBody(clamped);
-                    setIsDirty(true);
-                    if (nextWords - currentWords > 2) {
-                        showBriefTrimNotice();
-                    }
-                }
-                return;
-            }
-
-            // Once at 200 words, block trailing space/newline so the user cannot start word 201
-            if (
-                currentWords >= FREE_NOTE_WORD_LIMIT &&
-                nextText.length > body.length &&
-                /\s$/.test(nextText)
-            ) {
-                triggerLimitHaptic();
-                return;
-            }
-        }
-
         setBody(nextText);
         setIsDirty(true);
     };
@@ -857,13 +836,7 @@ export default function NoteEditorScreen() {
             setIsExtractingDocId(doc.id);
             try {
                 const { text, extractionId } = await extractDocumentTextForNote(doc);
-                const rawCombinedBody = body.trim() ? `${body.trim()}\n\n${text}` : text;
-                const didTrim =
-                    enforceFreeWordLimit &&
-                    countWords(rawCombinedBody) > FREE_NOTE_WORD_LIMIT;
-                const combinedBody = enforceFreeWordLimit
-                    ? clampToWordLimit(rawCombinedBody, FREE_NOTE_WORD_LIMIT)
-                    : rawCombinedBody;
+                const combinedBody = body.trim() ? `${body.trim()}\n\n${text}` : text;
 
                 if (extractionId) {
                     setDocuments((prev) =>
@@ -875,9 +848,6 @@ export default function NoteEditorScreen() {
                 }
                 setBody(combinedBody);
                 setIsDirty(true);
-                if (didTrim) {
-                    showBriefTrimNotice();
-                }
                 void haptics.notificationAsync(
                     ExpoHaptics.NotificationFeedbackType.Success,
                     true,
@@ -894,7 +864,7 @@ export default function NoteEditorScreen() {
                 setIsExtractingDocId(null);
             }
         },
-        [body, title, enforceFreeWordLimit, showBriefTrimNotice],
+        [body, title],
     );
 
     const handleAddDocument = useCallback(async () => {
@@ -928,20 +898,8 @@ export default function NoteEditorScreen() {
                 setDocuments((prev) => [...prev, newDoc]);
                 setIsDirty(true);
 
-                // Prompt user to extract document content into the note
-                Alert.alert(
-                    'Extract into this note?',
-                    `Would you like Skeemy to extract the text from "${newDoc.name}" directly into your note?`,
-                    [
-                        { text: 'Keep attached', style: 'cancel' },
-                        {
-                            text: 'Extract text',
-                            onPress: () => {
-                                void handleExtractDocument(newDoc);
-                            },
-                        },
-                    ],
-                );
+                // Extract document content directly into the note immediately
+                void handleExtractDocument(newDoc);
             }
         } catch {
             Alert.alert('Upload error', 'Could not open document picker.');
@@ -1145,38 +1103,13 @@ export default function NoteEditorScreen() {
                     style={styles.titleInput}
                 />
 
-                {/* Quiet Metadata Row (word count / free limit + saved timestamp) */}
+                {/* Quiet Metadata Row (word count + saved timestamp) */}
                 <View style={styles.metaRow}>
-                    <Text
-                        style={[
-                            styles.metaText,
-                            isFreeWordLimitReached && styles.metaTextWarning,
-                        ]}
-                    >
-                        {enforceFreeWordLimit
-                            ? `${wordCount} / ${FREE_NOTE_WORD_LIMIT} words`
-                            : `${wordCount} ${wordCount === 1 ? 'word' : 'words'}`}
+                    <Text style={styles.metaText}>
+                        {`${wordCount} ${wordCount === 1 ? 'word' : 'words'}`}
                         {lastSavedLabel ? `  ·  ${lastSavedLabel}` : ''}
                     </Text>
-                    {isFreeWordLimitReached ? (
-                        <TouchableOpacity
-                            activeOpacity={0.75}
-                            accessibilityRole="button"
-                            accessibilityLabel="Upgrade to Pro for unlimited note words"
-                            onPress={() => openPaywall('notes_word_limit')}
-                            style={styles.metaUpgradeChip}
-                        >
-                            <Text style={styles.metaUpgradeText}>Upgrade</Text>
-                        </TouchableOpacity>
-                    ) : null}
                 </View>
-
-                {trimNotice && enforceFreeWordLimit ? (
-                    <Text style={styles.trimNoticeText}>
-                        Trimmed to {FREE_NOTE_WORD_LIMIT} words on Free — your first{' '}
-                        {FREE_NOTE_WORD_LIMIT} are safe here.
-                    </Text>
-                ) : null}
 
                 {/* Body + Inline Moveable Images */}
                 {images.length === 0 ? (
@@ -1309,19 +1242,17 @@ export default function NoteEditorScreen() {
                                         <Text numberOfLines={1} style={styles.docName}>
                                             {doc.name}
                                         </Text>
-                                        {doc.size ? (
+                                        {extracting ? (
+                                            <ExtractionProgressBar
+                                                trackColor={T.borderLight}
+                                                fillColor={T.primary}
+                                            />
+                                        ) : doc.size ? (
                                             <Text style={styles.docSize}>
                                                 {Math.max(1, Math.round(doc.size / 1024))} KB
                                             </Text>
                                         ) : null}
                                     </View>
-
-                                    {extracting ? (
-                                        <ActivityIndicator
-                                            size="small"
-                                            color={T.primary}
-                                        />
-                                    ) : null}
 
                                     <TouchableOpacity
                                         activeOpacity={0.75}

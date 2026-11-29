@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Pressable,
     View,
     StyleSheet,
+    useWindowDimensions,
 } from 'react-native';
 import Animated, {
+    cancelAnimation,
     useAnimatedStyle,
     useReducedMotion,
     useSharedValue,
@@ -24,6 +26,7 @@ import { Colors } from '@/constants/theme';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
 import { useSplashCompleted } from '@/components/AnimatedSplash';
 import { Text } from '@/components/ui/Text';
+import { TornPaperHeadline } from '@/components/onboarding/TornPaperHeadline';
 
 const headlineTheme = {
     backgroundColor: '#0057B8',
@@ -39,6 +42,7 @@ export default function AuthSelectScreen() {
     const reduceMotion = useReducedMotion();
     const splashCompleted = useSplashCompleted();
     const [ctaPressed, setCtaPressed] = useState(false);
+    const [isScreenFocused, setIsScreenFocused] = useState(true);
 
     // 1. Mascot top-drop shared values
     const mascotY = useSharedValue(reduceMotion ? 0 : -220);
@@ -239,8 +243,13 @@ export default function AuthSelectScreen() {
     // Also replay when returning to the welcome screen after splash is already done
     useFocusEffect(
         useCallback(() => {
-            if (!splashCompleted) return;
-            runWelcomeEntrance();
+            setIsScreenFocused(true);
+            if (splashCompleted) {
+                runWelcomeEntrance();
+            }
+            return () => {
+                setIsScreenFocused(false);
+            };
         }, [splashCompleted, runWelcomeEntrance]),
     );
 
@@ -356,20 +365,11 @@ export default function AuthSelectScreen() {
                                     },
                                 ]}
                             >
-                                <Text
-                                    style={[
-                                        styles.headlineEmphasis,
-                                        {
-                                            color: headlineTheme.textColor,
-                                            fontFamily: headlineTheme.fontFamily,
-                                        },
-                                    ]}
-                                    numberOfLines={1}
-                                    adjustsFontSizeToFit
-                                    minimumFontScale={0.75}
-                                >
-                                    BRIGHT IDEAS
-                                </Text>
+                                <TornPaperHeadline
+                                    active={splashCompleted && isScreenFocused}
+                                    reduceMotion={Boolean(reduceMotion)}
+                                    fontFamily={headlineTheme.fontFamily}
+                                />
                             </View>
                         </Animated.View>
                     </View>
@@ -472,23 +472,30 @@ const styles = StyleSheet.create({
     headline: {
         width: '100%',
         alignItems: 'center',
-        marginBottom: 36,
+        marginBottom: 28,
     },
     headlineIntro: {
         fontFamily: 'Allo-Bold',
         color: '#007AFF',
         fontSize: 32,
-        lineHeight: 40,
+        lineHeight: 38,
         textAlign: 'center',
     },
     headlineHighlight: {
         alignSelf: 'center',
         maxWidth: '100%',
-        marginTop: 6,
-        paddingHorizontal: 8,
-        paddingVertical: 2,
+        marginTop: 2,
+        paddingHorizontal: 0,
+        paddingVertical: 0,
         backgroundColor: '#FFDF00',
         borderRadius: 4,
+        overflow: 'visible',
+    },
+    kineticRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'visible',
     },
     headlineEmphasis: {
         fontFamily: 'Allo-Black',

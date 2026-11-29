@@ -663,6 +663,27 @@ Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
 
+### 2026-11-29 — Fix System dark mode on iOS, yellow dark-mode icon, Settings/Profile billing links, & social Sign-In
+
+- **Welcome screen headline (`student-app/app/(onboarding)/auth-select.tsx`, `student-app/components/onboarding/TornPaperHeadline.tsx`, `student-app/assets/images/rumpled-paper.jpg`):** Built a stacked solid rumpled-paper tear reveal using a studio-lit crumpled paper texture (`rumpled-paper.jpg`): `QUIZZES` physically tears apart down the middle to expose `FLASHCARDS` underneath, which tears apart to expose `SUMMARIES`, which tears apart to land cleanly and permanently on `BRIGHT IDEAS` (zero stars, zero overlap, Reduce Motion shows static `BRIGHT IDEAS`).
+- **System dark mode fix (`student-app/app/_layout.tsx`, `student-app/store/authStore.ts`, `student-app/hooks/use-color-scheme.ts`):** Root cause was React Native 0.88's `Appearance.setColorScheme(null)` (called by `authStore` and NativeWind's `setColorScheme('system')`) setting `state.appearance.colorScheme = null` instead of re-reading `NativeAppearance.getColorScheme()` (which only runs for `'auto'` or `'unspecified'`), causing `useColorScheme()` / `useDashboardTheme()` to fall back to `'light'` across Notes, Summary, History, and other screens whenever Theme was set to `System` on a dark-mode iPhone. Extended the `Appearance.setColorScheme` shim in `_layout.tsx` to both iOS and Android (mapping `null` / `'system'` → `'unspecified'`), updated `authStore.ts` to pass `'unspecified'`, and added an `AppState` `'active'` sync in `use-color-scheme.ts`.
+- **Dark-mode app icon (`student-app/assets/images/Skeemy.icon/icon.json`, `student-app/ios/Skeeme/Skeemy.icon/icon.json`):** Added `"fill-specializations"` locking both default and `"appearance": "dark"` to Skeeme's solid yellow (`display-p3:0.98560,0.92784,0.30960,1.00000`) and set `"glass": false` so the iOS Home Screen icon stays the same yellow version in Dark Mode.
+- **Settings & Profile (`student-app/app/(drawer)/settings.tsx`, `student-app/app/(drawer)/(tabs)/profile.tsx`):** Removed the `"Manage subscription"` (`/billing`) row from Settings for Pro users (keeping `"Upgrade to Pro"` for Free users and `"Restore purchases"` for signed-in users), and converted the Profile `"Pro Member"` pill from a clickable `/billing` button into a static badge.
+- **Sign-In screen (`student-app/app/login.tsx`):** Added **Continue with Apple** (iOS) and **Continue with Google** buttons above an `or` divider before the email/password form using existing `AppleSignInButton`, `GoogleSignInButton`, and `lib/socialAuth.ts`.
+- Validation: `python3 -m json.tool` passed on both `Skeemy.icon/icon.json` files; `git diff --check` passed; `cd student-app && npx tsc --noEmit` reported zero errors in all modified files.
+
+### 2026-11-28 — Remove Free notes word-count cap & strip paywall subtexts
+
+- Removed the 200-word Free cap from the notes editor (`student-app/app/(drawer)/notes/[id].tsx`, `student-app/lib/notesService.ts`): Free users can now write and extract unlimited note text while Pro gates remain on AI generations, image attachments, and multi-PDF uploads. Metadata row now shows a clean `X words · saved` indicator with no limit warning or trim banner.
+- Removed the `"Extract into this note?"` confirmation prompt in `student-app/app/(drawer)/notes/[id].tsx` (`handleAddDocument`) so picking a PDF/DOCX/TXT/MD file immediately extracts its text into the note in both normal Notes and the onboarding walkthrough, and replaced the extraction spinner with a smooth Reanimated progress bar (`ExtractionProgressBar`) inside the document card.
+- Removed hero subtitles and benefit subtexts across both Superwall paywalls (`superwall/paywalls/pro/app/{index.tsx,theme.css}`, `superwall/paywalls/pro/messages/en.ts`, `superwall/paywalls/feature-gate/app/{plans.tsx,theme.css}`, `superwall/paywalls/feature-gate/messages/en.ts`) and updated the first benefit title to `"Images & multi-PDF note uploads"`.
+- Validation: `cd student-app && npx tsc --noEmit` showed zero new errors in `notes/[id].tsx` or `notesService.ts`; `cd superwall && npx tsc --noEmit && npx superwall publish` succeeded (`pro` `296451` promoted `v6 → v7`, `2 paywalls live`). Note: paywall changes are live immediately; the notes word-cap removal requires the next iOS build (`npm run ship:ios`) to ship to TestFlight/App Store.
+
+### 2026-11-28 — Publish Light/Dark adaptive Superwall paywalls (`prefers-color-scheme: dark`)
+
+- Updated `superwall/design/tokens.css` with `color-scheme: light dark` and `@media (prefers-color-scheme: dark) { :root:not(.light) { ... } }` matching `:root.dark` tokens so both Superwall paywalls (`pro` and `feature-gate`) automatically adapt to iOS system and in-app Light/Dark mode with zero iOS rebuild.
+- Validation: `cd superwall && npx superwall publish` succeeded (`pro` `296451` promoted `v5 → v6`, `2 paywalls live`).
+
 ### 2026-11-28 — Silent backend adaptive learner profile with guardrails (`skeeme-go/internal/learnerprofile`)
 
 - Added a backend-only, invisible adaptive learner profile that infers a student's dominant academic discipline (Medicine, Life Sciences, Engineering, Computer Science, Physical Sciences, Business, Law, Humanities) from extracted documents and Summary/Quiz/Flashcard activity without any UI surface:

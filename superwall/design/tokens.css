@@ -79,7 +79,7 @@
   --duration-ui: 180ms;
   --duration-enter: 340ms;
 
-  color-scheme: light;
+  color-scheme: light dark;
 }
 
 :root.dark {
@@ -114,4 +114,40 @@
   --color-cta-lip: #0a66d6;
 
   color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --color-bg: #000000;
+    --color-surface: #121214;
+    --color-surface-subtle: #1c1c1e;
+    --color-fg: #ffffff;
+    --color-fg-secondary: #a1a1aa;
+    --color-fg-tertiary: #8a8a94;
+    --color-border: #222225;
+    --color-border-strong: #2c2c2e;
+    --color-wash: rgba(255, 255, 255, 0.06);
+
+    --color-cobalt: #3b8cff;
+    --color-cobalt-depth: #0a66d6;
+    --color-cobalt-soft: rgba(59, 140, 255, 0.16);
+
+    --color-accent: #ffd500;
+    --color-accent-hover: #f5cc00;
+    --color-accent-ink: #101b54;
+    --color-accent-subtle: #241d06;
+    --color-accent-border: #5c480f;
+    --color-accent-badge-ink: #ffe47a;
+
+    --color-glow: radial-gradient(
+      circle,
+      rgba(255, 213, 0, 0.2) 0%,
+      rgba(59, 140, 255, 0.12) 52%,
+      rgba(0, 0, 0, 0) 74%
+    );
+    --color-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+    --color-cta-lip: #0a66d6;
+
+    color-scheme: dark;
+  }
 }

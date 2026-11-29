@@ -331,53 +331,51 @@ export default function SettingsScreen() {
                 </View>
 
                 {/* 3. Subscription, Support & Legal */}
-                <Text style={styles.sectionHeader}>BILLING & LEGAL</Text>
+                <Text style={styles.sectionHeader}>
+                    {isPro ? 'SUPPORT & LEGAL' : 'BILLING & LEGAL'}
+                </Text>
                 <View style={styles.groupCard}>
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Subscription and billing"
-                        onPress={() => {
-                            void haptics.selectionAsync();
-                            if (isGuest) {
-                                router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
-                                return;
-                            }
-                            router.push(
-                                isPro
-                                    ? ('/billing' as any)
-                                    : ({
-                                          pathname: '/paywall' as any,
-                                          params: { feature: 'settings' },
-                                      } as any),
-                            );
-                        }}
-                        style={styles.pressableRow}
-                    >
-                        {({ pressed }) => (
-                            <View
-                                style={[
-                                    styles.groupRow,
-                                    pressed && styles.groupRowPressed,
-                                ]}
-                            >
-                                <View style={styles.bareRowIcon}>
-                                    <MoneyCoinIcon width={28} height={28} />
+                    {!isPro ? (
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Upgrade to Pro"
+                            onPress={() => {
+                                void haptics.selectionAsync();
+                                if (isGuest) {
+                                    router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
+                                    return;
+                                }
+                                router.push({
+                                    pathname: '/paywall' as any,
+                                    params: { feature: 'settings' },
+                                } as any);
+                            }}
+                            style={styles.pressableRow}
+                        >
+                            {({ pressed }) => (
+                                <View
+                                    style={[
+                                        styles.groupRow,
+                                        pressed && styles.groupRowPressed,
+                                    ]}
+                                >
+                                    <View style={styles.bareRowIcon}>
+                                        <MoneyCoinIcon width={28} height={28} />
+                                    </View>
+                                    <Text style={styles.rowTitle}>Upgrade to Pro</Text>
+                                    <ChevronRight
+                                        size={18}
+                                        color={T.textMuted}
+                                        strokeWidth={2.3}
+                                    />
                                 </View>
-                                <Text style={styles.rowTitle}>
-                                    {isPro ? 'Manage subscription' : 'Upgrade to Pro'}
-                                </Text>
-                                <ChevronRight
-                                    size={18}
-                                    color={T.textMuted}
-                                    strokeWidth={2.3}
-                                />
-                            </View>
-                        )}
-                    </Pressable>
+                            )}
+                        </Pressable>
+                    ) : null}
 
                     {!isGuest ? (
                         <>
-                            <View style={styles.rowDivider} />
+                            {!isPro ? <View style={styles.rowDivider} /> : null}
 
                             <Pressable
                                 accessibilityRole="button"
