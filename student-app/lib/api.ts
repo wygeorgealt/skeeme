@@ -35,7 +35,14 @@ const RETRY_BASE_DELAY_MS = 1200;
 // P0: Cache network state with a listener instead of fetching per-request.
 // NetInfo.fetch() is a native bridge call (~100-300ms). Calling it on every API
 // request blocks the JS thread and compounds during streaming bursts.
+//
+// Apple TN3151 ("Choosing the right networking API"): never pre-flight block
+// requests on `isInternetReachable === false`. On iOS and fluctuating cellular/
+// Wi-Fi links, `isInternetReachable` frequently reports false negatives even
+// while HTTPS requests succeed. Only treat `isConnected === false` (radio off /
+// Airplane Mode) as hard offline, and let real HTTP requests be the source of truth.
 let cachedNetInfo: NetInfoState | null = null;
+let lastSuccessfulResponseAt = 0;
 let serviceFailureNotified = false;
 let lastDismissedAt = 0;
 
@@ -45,24 +52,25 @@ export function resetServiceFailureNotification() {
 }
 
 export function isCurrentlyOffline(): boolean {
-    if (
-        cachedNetInfo &&
-        (cachedNetInfo.isConnected === false ||
-            cachedNetInfo.isInternetReachable === false)
-    ) {
+    if (Date.now() - lastSuccessfulResponseAt < 10_000) {
+        return false;
+    }
+    if (cachedNetInfo && cachedNetInfo.isConnected === false) {
         return true;
     }
     return useAuthStore.getState().connectionState === 'offline';
 }
 
 export async function checkIsOffline(): Promise<boolean> {
+    if (Date.now() - lastSuccessfulResponseAt < 10_000) {
+        return false;
+    }
     try {
         const state = await NetInfo.fetch();
         handleNetInfoChange(state);
-        return (
-            state.isConnected === false ||
-            state.isInternetReachable === false
-        );
+        // Apple TN3151: only block when the OS radio is genuinely disconnected
+        // (e.g. Airplane Mode). Never pre-flight block on `isInternetReachable === false`.
+        return state.isConnected === false;
     } catch {
         return isCurrentlyOffline();
     }
@@ -99,15 +107,17 @@ export function getFriendlyErrorMessage(err: unknown, fallback: string): string 
 
 function handleNetInfoChange(state: NetInfoState) {
     cachedNetInfo = state;
-    const isOffline = state.isConnected === false || state.isInternetReachable === false;
+    // Only mark hard offline when the OS radio itself has no connection.
+    // `isInternetReachable === false` produces false negatives on iOS & fluctuating Wi-Fi/LTE.
+    const isHardOffline = state.isConnected === false;
     const store = useAuthStore.getState();
 
-    if (isOffline) {
+    if (isHardOffline) {
         if (store.connectionState !== 'offline') {
             store.setConnectionState('offline');
         }
         store.setGlobalError(null);
-    } else if (state.isConnected === true && state.isInternetReachable !== false) {
+    } else if (state.isConnected === true) {
         serviceFailureNotified = false;
         if (store.connectionState === 'offline') {
             store.setConnectionState('online');
@@ -154,8 +164,8 @@ api.interceptors.request.use(
 // Response interceptor: handle 401 and Retries
 api.interceptors.response.use(
     (response) => {
-        // A successful response marks the current outage as recovered, allowing a
-        // later, genuinely new outage to be surfaced once.
+        // A successful response is the authoritative signal that the network is reachable.
+        lastSuccessfulResponseAt = Date.now();
         serviceFailureNotified = false;
         useAuthStore.getState().setConnectionState('online');
         if (__DEV__) {
@@ -174,6 +184,7 @@ api.interceptors.response.use(
         const { user, isGuest, expireSession } = useAuthStore.getState();
 
         if (response) {
+            lastSuccessfulResponseAt = Date.now();
             serviceFailureNotified = false;
         }
 
@@ -229,12 +240,16 @@ api.interceptors.response.use(
         config.retryCount = config.retryCount || 0;
         
         const isNetworkError = !response;
-        const isIdempotent = config.method === 'get'; // Safest to retry GETs
-        
+        const isIdempotent = config.method === 'get';
+        const isTransientConnectDrop =
+            isNetworkError &&
+            (error?.code === 'ERR_NETWORK' || /network error/i.test(String(error?.message || '')));
+        const maxRetriesForRequest = isIdempotent ? MAX_RETRIES : isTransientConnectDrop ? 1 : 0;
+
         if (
             isNetworkError &&
-            isIdempotent &&
-            config.retryCount < MAX_RETRIES &&
+            maxRetriesForRequest > 0 &&
+            config.retryCount < maxRetriesForRequest &&
             !(config as any)?.noRetry &&
             cachedNetInfo?.isConnected !== false
         ) {
@@ -275,9 +290,7 @@ api.interceptors.response.use(
             useAuthStore.getState().setGlobalError(null);
         } else if (isNetworkError) {
             const store = useAuthStore.getState();
-            const radioDisconnected =
-                cachedNetInfo?.isConnected === false ||
-                cachedNetInfo?.isInternetReachable === false;
+            const radioDisconnected = cachedNetInfo?.isConnected === false;
             // Only mark hard 'offline' when the OS radio reports no link; if Wi-Fi/cellular
             // is connected but packets timed out (e.g. hotspot handoff), mark 'serverDown'
             // so the recovery probe keeps checking and brings the app back online automatically.

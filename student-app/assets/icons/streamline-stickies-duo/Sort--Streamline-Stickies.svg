@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="-1 -1 40 40" id="Sort--Streamline-Stickies">
+  <g>
+    <!-- Up arrow (gold duotone) -->
+    <path fill="url(#mg)" stroke="url(#ms)" stroke-width="1.65" stroke-linejoin="round" d="M12.5 5.5 L20.5 14.2 H15.8 V31.5 C15.8 32.3 15.1 33 14.3 33 H10.7 C9.9 33 9.2 32.3 9.2 31.5 V14.2 H4.5 Z"/>
+    <!-- Down arrow (metallic blue + pale highlight) -->
+    <path fill="url(#mp)" stroke="url(#ms)" stroke-width="1.65" stroke-linejoin="round" d="M25.5 32.5 L17.5 23.8 H22.2 V6.5 C22.2 5.7 22.9 5 23.7 5 H27.3 C28.1 5 28.8 5.7 28.8 6.5 V23.8 H33.5 Z"/>
+  </g>
+  <defs>
+    <linearGradient id="mg" x1="0.12" y1="0.06" x2="0.88" y2="0.94" gradientUnits="objectBoundingBox">
+      <stop offset="0%" stop-color="#FFFDF2"/>
+      <stop offset="18%" stop-color="#FFF199"/>
+      <stop offset="48%" stop-color="#FFE033"/>
+      <stop offset="78%" stop-color="#F7B200"/>
+      <stop offset="100%" stop-color="#C97E00"/>
+    </linearGradient>
+    <linearGradient id="mp" x1="0.12" y1="0.06" x2="0.88" y2="0.94" gradientUnits="objectBoundingBox">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="38%" stop-color="#F2F7FF"/>
+      <stop offset="75%" stop-color="#D8E6FF"/>
+      <stop offset="100%" stop-color="#B3CCFA"/>
+    </linearGradient>
+    <linearGradient id="ms" x1="2" y1="2" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2274E8"/>
+      <stop offset="52%" stop-color="#0848A3"/>
+      <stop offset="100%" stop-color="#042359"/>
+    </linearGradient>
+  </defs>
+</svg>

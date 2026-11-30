@@ -663,6 +663,24 @@ Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
 
+### 2026-11-30 — Notes editor upgrades: scroll-dismiss keyboard, bullet/numbered list tools, & Apple Pencil / lightpen drawing
+
+- **Keyboard behavior (`student-app/app/(drawer)/notes/[id].tsx`):** Removed automatic keyboard pop-up on new notes and switched the main `ScrollView` to `keyboardDismissMode="on-drag"` + `onScrollBeginDrag={() => Keyboard.dismiss()}` so scrolling immediately dismisses the keyboard.
+- **Bullets, numbered points & checklists (`student-app/app/(drawer)/notes/[id].tsx`):** Added a compact `List` button to the bottom floating `<Glass>` dock that opens a floating format pill (`Bullet` `• `, `1. 2. 3.`, `Check` `☐ `) with cursor-line toggling and smart Return auto-continuation (and clean exit on an empty list line).
+- **Notes grid uniformity & Sort By (`student-app/app/(drawer)/notes/index.tsx`):** Locked every 2-column note card to uniform size (`width: '48.2%'`, fixed `height: 196`, no full-width stretching on odd rows) and added a top-right **Sort By** `<Glass>` dropdown (`Date edited` default, `Date created`, `Title`).
+- **Draggable inline images (`student-app/app/(drawer)/notes/[id].tsx`):** Removed the `↑` / `↓` arrow buttons from inline note images and replaced them with `DraggableInlineImage` (long-press 200ms + drag vertically via `Gesture.Pan().activateAfterLongPress(200)` and Reanimated to smoothly reposition between paragraphs, leaving only a single `×` remove circle).
+- **Apple Pencil / stylus / lightpen drawing (`student-app/components/notes/NoteDrawingModal.tsx`, `student-app/lib/notesService.ts`, `student-app/app/(drawer)/notes/[id].tsx`):** Built a vector SVG drawing canvas (`Pen`, translucent yellow `Highlighter` lightpen, object `Eraser`, `Undo`, `Clear`, 5 ink color swatches, quadratic Bézier curve smoothing) that works with Apple Pencil, third-party styluses, and finger input with zero extra native pods. Saved sketches persist as `StudyNote.sketches`, render crisply inline in the note, and reopen on tap for continued editing.
+- Validation: `git diff --check` and `cd student-app && npx tsc --noEmit` (zero errors in `NoteDrawingModal.tsx`, `notesService.ts`, and zero new errors in `notes/[id].tsx`).
+
+### 2026-11-29 — Fix false-offline network gating (Apple TN3151 / NetInfo `isInternetReachable` bug)
+
+- **Root cause:** `student-app/lib/api.ts`, `student-app/components/QueryProvider.tsx`, and `student-app/app/_layout.tsx` treated `NetInfo.isInternetReachable === false` as hard offline and used `checkIsOffline()` as a pre-flight gate before AI generations and retries. On iOS (and fluctuating Wi-Fi/cellular), `isInternetReachable` frequently reports false negatives even while HTTPS requests return `200 OK`, causing `"Skeemy lost the spark — You're offline right now"` while the device was online.
+- **Fix (Apple TN3151 compliant):**
+  - `student-app/lib/api.ts`: Stopped treating `isInternetReachable === false` as offline in `isCurrentlyOffline()`, `checkIsOffline()`, `handleNetInfoChange()`, and the error interceptor; only hard `isConnected === false` (radio off) marks offline. Added `lastSuccessfulResponseAt` (10s grace window) updated on any real HTTP response so live traffic is the source of truth, and allowed 1 automatic retry on transient `ERR_NETWORK` connection drops for non-GET requests.
+  - `student-app/components/QueryProvider.tsx`: Switched React Query `onlineManager` to `state.isConnected !== false`.
+  - `student-app/app/_layout.tsx`: Removed the `isInternetReachable === false` pre-flight block from `GlobalErrorModalWrapper.retry()` and `NetworkRecoveryProbe` so Retry always attempts a real request first.
+- Validation: `git diff --check` and `cd student-app && npx tsc --noEmit` (zero errors in `api.ts`, `QueryProvider.tsx`, `_layout.tsx`).
+
 ### 2026-11-29 — Fix System dark mode on iOS, yellow dark-mode icon, Settings/Profile billing links, & social Sign-In
 
 - **Welcome screen headline (`student-app/app/(onboarding)/auth-select.tsx`, `student-app/components/onboarding/TornPaperHeadline.tsx`, `student-app/assets/images/rumpled-paper.jpg`):** Built a stacked solid rumpled-paper tear reveal using a studio-lit crumpled paper texture (`rumpled-paper.jpg`): `QUIZZES` physically tears apart down the middle to expose `FLASHCARDS` underneath, which tears apart to expose `SUMMARIES`, which tears apart to land cleanly and permanently on `BRIGHT IDEAS` (zero stars, zero overlap, Reduce Motion shows static `BRIGHT IDEAS`).

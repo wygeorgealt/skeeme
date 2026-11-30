@@ -11,7 +11,8 @@ import { createElement, useEffect, type ReactNode } from 'react';
 
 onlineManager.setEventListener((setOnline) =>
     NetInfo.addEventListener((state) => {
-        setOnline(state.isConnected !== false && state.isInternetReachable !== false);
+        // Apple TN3151: never pause React Query on `isInternetReachable === false` false negatives.
+        setOnline(state.isConnected !== false);
     }),
 );
 

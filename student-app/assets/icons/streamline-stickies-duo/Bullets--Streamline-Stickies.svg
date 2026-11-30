@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="-1 -1 40 40" id="Bullets--Streamline-Stickies">
+  <g>
+    <!-- Row 1 -->
+    <circle cx="6.5" cy="9.5" r="3.4" fill="url(#mg)" stroke="url(#ms)" stroke-width="1.65"/>
+    <rect x="13.5" y="6.6" width="21" height="5.8" rx="2.9" fill="url(#mp)" stroke="url(#ms)" stroke-width="1.65"/>
+    <!-- Row 2 -->
+    <circle cx="6.5" cy="19" r="3.4" fill="url(#mg)" stroke="url(#ms)" stroke-width="1.65"/>
+    <rect x="13.5" y="16.1" width="17.5" height="5.8" rx="2.9" fill="url(#mp)" stroke="url(#ms)" stroke-width="1.65"/>
+    <!-- Row 3 -->
+    <circle cx="6.5" cy="28.5" r="3.4" fill="url(#mg)" stroke="url(#ms)" stroke-width="1.65"/>
+    <rect x="13.5" y="25.6" width="21" height="5.8" rx="2.9" fill="url(#mp)" stroke="url(#ms)" stroke-width="1.65"/>
+  </g>
+  <defs>
+    <linearGradient id="mg" x1="0.12" y1="0.06" x2="0.88" y2="0.94" gradientUnits="objectBoundingBox">
+      <stop offset="0%" stop-color="#FFFDF2"/>
+      <stop offset="18%" stop-color="#FFF199"/>
+      <stop offset="48%" stop-color="#FFE033"/>
+      <stop offset="78%" stop-color="#F7B200"/>
+      <stop offset="100%" stop-color="#C97E00"/>
+    </linearGradient>
+    <linearGradient id="mp" x1="0.12" y1="0.06" x2="0.88" y2="0.94" gradientUnits="objectBoundingBox">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="38%" stop-color="#F2F7FF"/>
+      <stop offset="75%" stop-color="#D8E6FF"/>
+      <stop offset="100%" stop-color="#B3CCFA"/>
+    </linearGradient>
+    <linearGradient id="ms" x1="2" y1="2" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2274E8"/>
+      <stop offset="52%" stop-color="#0848A3"/>
+      <stop offset="100%" stop-color="#042359"/>
+    </linearGradient>
+  </defs>
+</svg>

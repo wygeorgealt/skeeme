@@ -21,6 +21,7 @@ import Animated, {
     Extrapolation,
     cancelAnimation,
     interpolate,
+    runOnJS,
     useAnimatedStyle,
     useReducedMotion,
     useSharedValue,
@@ -30,6 +31,7 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -38,9 +40,13 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as ExpoHaptics from 'expo-haptics';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Lock, Share, X } from 'lucide-react-native';
+import { ArrowLeft, Check, CheckSquare, List, ListOrdered, Lock, Share, X } from 'lucide-react-native';
+import Svg, { Path } from 'react-native-svg';
+import { NoteDrawingModal } from '@/components/notes/NoteDrawingModal';
 import PictureIcon from '@/assets/icons/streamline-stickies-duo/Picture--Streamline-Stickies.svg';
 import CloudDataTransferIcon from '@/assets/icons/streamline-stickies-duo/Cloud-Data-Transfer--Streamline-Stickies.svg';
+import BulletsIcon from '@/assets/icons/streamline-stickies-duo/Bullets--Streamline-Stickies.svg';
+import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
 import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
@@ -67,6 +73,7 @@ import {
     saveNote,
     type NoteDocument,
     type NoteImage,
+    type NoteSketch,
     type StudyNote,
 } from '@/lib/notesService';
 
@@ -138,6 +145,113 @@ function ExtractionProgressBar({
                 ]}
             />
         </View>
+    );
+}
+
+function DraggableInlineImage({
+    image,
+    pos,
+    maxPos,
+    aspectRatio,
+    onPreview,
+    onRemove,
+    onReposition,
+    onDragActiveChange,
+    styles,
+}: {
+    image: NoteImage;
+    pos: number;
+    maxPos: number;
+    aspectRatio: number;
+    onPreview: () => void;
+    onRemove: () => void;
+    onReposition: (nextPos: number) => void;
+    onDragActiveChange: (dragging: boolean) => void;
+    styles: ReturnType<typeof createStyles>;
+}) {
+    const translateY = useSharedValue(0);
+    const lift = useSharedValue(0);
+
+    const triggerLiftHaptic = useCallback(() => {
+        void haptics.selectionAsync();
+    }, []);
+
+    const finishDrop = useCallback(
+        (dy: number) => {
+            onDragActiveChange(false);
+            if (Math.abs(dy) < 36) return;
+            const deltaSlots = Math.round(dy / 84);
+            if (deltaSlots === 0) return;
+            const nextPos = Math.max(0, Math.min(maxPos, pos + deltaSlots));
+            if (nextPos !== pos) {
+                void haptics.selectionAsync();
+                onReposition(nextPos);
+            }
+        },
+        [maxPos, onDragActiveChange, onReposition, pos],
+    );
+
+    const panGesture = useMemo(
+        () =>
+            Gesture.Pan()
+                .activateAfterLongPress(200)
+                .onStart(() => {
+                    lift.value = withSpring(1, { damping: 16, stiffness: 260 });
+                    runOnJS(onDragActiveChange)(true);
+                    runOnJS(triggerLiftHaptic)();
+                })
+                .onUpdate((e) => {
+                    translateY.value = e.translationY;
+                })
+                .onEnd((e) => {
+                    const dy = e.translationY;
+                    translateY.value = withSpring(0, { damping: 18, stiffness: 260 });
+                    lift.value = withSpring(0, { damping: 18, stiffness: 260 });
+                    runOnJS(finishDrop)(dy);
+                })
+                .onFinalize(() => {
+                    translateY.value = withSpring(0, { damping: 18, stiffness: 260 });
+                    lift.value = withSpring(0, { damping: 18, stiffness: 260 });
+                    runOnJS(onDragActiveChange)(false);
+                }),
+        [finishDrop, lift, onDragActiveChange, translateY, triggerLiftHaptic],
+    );
+
+    const animStyle = useAnimatedStyle(() => ({
+        transform: [
+            { translateY: translateY.value },
+            { scale: interpolate(lift.value, [0, 1], [1, 1.03]) },
+        ],
+        zIndex: lift.value > 0.05 ? 40 : 1,
+        opacity: interpolate(lift.value, [0, 1], [1, 0.94]),
+    }));
+
+    return (
+        <GestureDetector gesture={panGesture}>
+            <Animated.View style={[styles.inlineImageCard, animStyle]}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Preview image, or press and hold to drag"
+                    onPress={onPreview}
+                >
+                    <Image
+                        source={{ uri: image.uri }}
+                        style={[styles.inlineImage, { aspectRatio }]}
+                        resizeMode="cover"
+                    />
+                </Pressable>
+
+                <TouchableOpacity
+                    activeOpacity={0.78}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove image"
+                    onPress={onRemove}
+                    style={styles.sketchRemoveBtn}
+                >
+                    <X size={13} color="#FFFFFF" strokeWidth={2.6} />
+                </TouchableOpacity>
+            </Animated.View>
+        </GestureDetector>
     );
 }
 
@@ -285,8 +399,14 @@ export default function NoteEditorScreen() {
         'summary' | 'quiz' | 'flashcards' | null
     >(null);
     const [sparkMenuOpen, setSparkMenuOpen] = useState(false);
+    const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+    const [sketches, setSketches] = useState<NoteSketch[]>([]);
+    const [drawingModalVisible, setDrawingModalVisible] = useState(false);
+    const [editingSketch, setEditingSketch] = useState<NoteSketch | null>(null);
+    const [isDraggingImage, setIsDraggingImage] = useState(false);
 
     const titleInputRef = useRef<RNTextInput>(null);
+    const bodySelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
     const savedMorphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Load existing note if editing
@@ -305,6 +425,7 @@ export default function NoteEditorScreen() {
                 setBody(existing.body);
                 setImages(existing.images || []);
                 setDocuments(existing.documents || []);
+                setSketches(existing.sketches || []);
                 setIsDirty(false);
             }
             setLoaded(true);
@@ -314,21 +435,13 @@ export default function NoteEditorScreen() {
         };
     }, [isNewParam, params.id]);
 
-    // Smooth autofocus on new notes
-    useEffect(() => {
-        if (!isNewParam || !loaded) return;
-        const timer = setTimeout(() => {
-            titleInputRef.current?.focus();
-        }, 220);
-        return () => clearTimeout(timer);
-    }, [isNewParam, loaded]);
-
     const wordCount = countWords(body);
     const hasContent =
         title.trim().length > 0 ||
         body.trim().length > 0 ||
         images.length > 0 ||
-        documents.length > 0;
+        documents.length > 0 ||
+        sketches.length > 0;
 
     // Only unlock/show the AI transform dock once text has actually been typed,
     // pasted, or extracted from a document (not while extraction is still running).
@@ -354,6 +467,7 @@ export default function NoteEditorScreen() {
                 body,
                 images,
                 documents,
+                sketches,
                 createdAt,
                 updatedAt: new Date().toISOString(),
             };
@@ -373,7 +487,7 @@ export default function NoteEditorScreen() {
                 );
             }
         },
-        [hasContent, noteId, title, body, images, documents, createdAt],
+        [hasContent, noteId, title, body, images, documents, sketches, createdAt],
     );
 
     // Autosave every 5 minutes when dirty
@@ -538,9 +652,110 @@ export default function NoteEditorScreen() {
             walkthroughStep === 'trial_active');
 
     const handleBodyChange = (nextText: string) => {
+        // Smart auto-continue for bullets (• ), numbered points (1. ), and checklists (☐ )
+        if (nextText.length === body.length + 1 && nextText.endsWith('\n') && nextText.startsWith(body)) {
+            const lines = body.split('\n');
+            const prevLine = lines[lines.length - 1] ?? '';
+
+            // Pressing Return on an empty list item exits the list cleanly
+            if (/^(\s*)(• |☐ |\d+\. )$/.test(prevLine)) {
+                const withoutEmpty = lines.slice(0, -1).join('\n');
+                setBody(withoutEmpty ? `${withoutEmpty}\n` : '');
+                setIsDirty(true);
+                return;
+            }
+            if (prevLine.startsWith('• ')) {
+                setBody(`${nextText}• `);
+                setIsDirty(true);
+                return;
+            }
+            if (prevLine.startsWith('☐ ')) {
+                setBody(`${nextText}☐ `);
+                setIsDirty(true);
+                return;
+            }
+            const numMatch = prevLine.match(/^(\d+)\.\s+/);
+            if (numMatch) {
+                const nextNum = parseInt(numMatch[1], 10) + 1;
+                setBody(`${nextText}${nextNum}. `);
+                setIsDirty(true);
+                return;
+            }
+        }
         setBody(nextText);
         setIsDirty(true);
     };
+
+    const handleInsertListFormat = useCallback(
+        (kind: 'bullet' | 'number' | 'check') => {
+            void haptics.selectionAsync();
+            setFormatMenuOpen(false);
+
+            const prefixFor = (prevLineText: string) => {
+                if (kind === 'bullet') return '• ';
+                if (kind === 'check') return '☐ ';
+                const prevNum = prevLineText.match(/^(\d+)\.\s+/);
+                return `${prevNum ? parseInt(prevNum[1], 10) + 1 : 1}. `;
+            };
+
+            if (!body.trim()) {
+                setBody(prefixFor(''));
+                setIsDirty(true);
+                return;
+            }
+
+            const cursor = Math.min(bodySelectionRef.current.start || body.length, body.length);
+            const lineStart = body.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
+            const lineEndIdx = body.indexOf('\n', cursor);
+            const lineEnd = lineEndIdx === -1 ? body.length : lineEndIdx;
+            const currentLine = body.slice(lineStart, lineEnd);
+
+            const prevLineEnd = lineStart > 0 ? lineStart - 1 : -1;
+            const prevLineStart =
+                prevLineEnd > 0 ? body.lastIndexOf('\n', prevLineEnd - 1) + 1 : 0;
+            const prevLine = prevLineEnd >= 0 ? body.slice(prevLineStart, prevLineEnd) : '';
+
+            // Toggle off if the current line already has this exact list prefix
+            const existingPrefix = currentLine.match(/^(• |☐ |\d+\. )/);
+            const targetPrefix = prefixFor(prevLine);
+            let updatedLine: string;
+            if (
+                existingPrefix &&
+                ((kind === 'bullet' && existingPrefix[0] === '• ') ||
+                    (kind === 'check' && existingPrefix[0] === '☐ ') ||
+                    (kind === 'number' && /^\d+\. $/.test(existingPrefix[0])))
+            ) {
+                updatedLine = currentLine.slice(existingPrefix[0].length);
+            } else if (existingPrefix) {
+                updatedLine = targetPrefix + currentLine.slice(existingPrefix[0].length);
+            } else {
+                updatedLine = targetPrefix + currentLine;
+            }
+
+            const nextBody = body.slice(0, lineStart) + updatedLine + body.slice(lineEnd);
+            setBody(nextBody);
+            setIsDirty(true);
+        },
+        [body],
+    );
+
+    const handleOpenDrawing = useCallback((existing?: NoteSketch) => {
+        void haptics.selectionAsync();
+        Keyboard.dismiss();
+        setFormatMenuOpen(false);
+        setEditingSketch(existing ?? null);
+        setDrawingModalVisible(true);
+    }, []);
+
+    const handleSaveSketch = useCallback((saved: NoteSketch) => {
+        setSketches((prev) => {
+            const exists = prev.some((s) => s.id === saved.id);
+            return exists ? prev.map((s) => (s.id === saved.id ? saved : s)) : [...prev, saved];
+        });
+        setIsDirty(true);
+        setDrawingModalVisible(false);
+        setEditingSketch(null);
+    }, []);
 
     const handleTransformNote = useCallback(
         async (target: 'summary' | 'quiz' | 'flashcards') => {
@@ -1075,8 +1290,13 @@ export default function NoteEditorScreen() {
                     },
                 ]}
                 showsVerticalScrollIndicator={false}
-                keyboardDismissMode="interactive"
+                scrollEnabled={!isDraggingImage}
+                keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
+                onScrollBeginDrag={() => {
+                    Keyboard.dismiss();
+                    if (formatMenuOpen) setFormatMenuOpen(false);
+                }}
             >
                 {isGuestWalkthroughActive && !hasContent ? (
                     <View style={styles.writeCoachWrap}>
@@ -1118,6 +1338,9 @@ export default function NoteEditorScreen() {
                         placeholderTextColor={T.textMuted}
                         value={body}
                         onChangeText={handleBodyChange}
+                        onSelectionChange={(e) => {
+                            bodySelectionRef.current = e.nativeEvent.selection;
+                        }}
                         onFocus={() => setActiveParagraphIndex(bodyParagraphs.length)}
                         multiline
                         textAlignVertical="top"
@@ -1160,75 +1383,99 @@ export default function NoteEditorScreen() {
                             }
 
                             const { image, pos } = block;
-                            const canMoveUp = pos > 0;
-                            const canMoveDown = pos < bodyParagraphs.length;
                             const aspectRatio =
                                 image.width && image.height && image.height > 0
                                     ? Math.max(0.75, Math.min(2.2, image.width / image.height))
                                     : 4 / 3;
 
                             return (
-                                <View key={block.key} style={styles.inlineImageCard}>
-                                    <Pressable
-                                        accessibilityRole="button"
-                                        accessibilityLabel="Preview image"
-                                        onPress={() => setPreviewImageUri(image.uri)}
-                                    >
-                                        <Image
-                                            source={{ uri: image.uri }}
-                                            style={[styles.inlineImage, { aspectRatio }]}
-                                            resizeMode="cover"
-                                        />
-                                    </Pressable>
-
-                                    <View style={styles.inlineImageControls}>
-                                        <TouchableOpacity
-                                            activeOpacity={0.78}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Move image up"
-                                            disabled={!canMoveUp}
-                                            onPress={() => handleMoveImage(image.id, 'up')}
-                                            style={[
-                                                styles.inlineImgActionBtn,
-                                                !canMoveUp && styles.inlineImgActionBtnDisabled,
-                                            ]}
-                                        >
-                                            <ArrowUp size={13} color="#FFFFFF" strokeWidth={2.6} />
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            activeOpacity={0.78}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Move image down"
-                                            disabled={!canMoveDown}
-                                            onPress={() => handleMoveImage(image.id, 'down')}
-                                            style={[
-                                                styles.inlineImgActionBtn,
-                                                !canMoveDown && styles.inlineImgActionBtnDisabled,
-                                            ]}
-                                        >
-                                            <ArrowDown size={13} color="#FFFFFF" strokeWidth={2.6} />
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            activeOpacity={0.78}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Remove image"
-                                            onPress={() => {
-                                                void haptics.selectionAsync();
-                                                setImages((prev) =>
-                                                    prev.filter((i) => i.id !== image.id),
-                                                );
-                                                setIsDirty(true);
-                                            }}
-                                            style={styles.inlineImgActionBtn}
-                                        >
-                                            <X size={13} color="#FFFFFF" strokeWidth={2.6} />
-                                        </TouchableOpacity>
-                                    </View>
-                                </View>
+                                <DraggableInlineImage
+                                    key={block.key}
+                                    image={image}
+                                    pos={pos}
+                                    maxPos={bodyParagraphs.length}
+                                    aspectRatio={aspectRatio}
+                                    onPreview={() => setPreviewImageUri(image.uri)}
+                                    onRemove={() => {
+                                        void haptics.selectionAsync();
+                                        setImages((prev) =>
+                                            prev.filter((i) => i.id !== image.id),
+                                        );
+                                        setIsDirty(true);
+                                    }}
+                                    onReposition={(nextPos) => {
+                                        setImages((prev) =>
+                                            prev.map((i) =>
+                                                i.id === image.id
+                                                    ? { ...i, afterParagraph: nextPos }
+                                                    : i,
+                                            ),
+                                        );
+                                        setIsDirty(true);
+                                    }}
+                                    onDragActiveChange={setIsDraggingImage}
+                                    styles={styles}
+                                />
                             );
                         })}
                     </View>
                 )}
+
+                {/* Inline Apple Pencil / Stylus Drawings */}
+                {sketches.length > 0 ? (
+                    <View style={styles.sketchesList}>
+                        {sketches.map((sketch) => {
+                            const aspect =
+                                sketch.width > 0 && sketch.height > 0
+                                    ? Math.min(Math.max(sketch.width / sketch.height, 0.75), 1.8)
+                                    : 1.35;
+                            return (
+                                <View key={sketch.id} style={styles.sketchCard}>
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Edit drawing"
+                                        onPress={() => handleOpenDrawing(sketch)}
+                                        style={[styles.sketchCanvasPreview, { aspectRatio: aspect }]}
+                                    >
+                                        <Svg
+                                            width="100%"
+                                            height="100%"
+                                            viewBox={`0 0 ${sketch.width || 360} ${sketch.height || 520}`}
+                                        >
+                                            {sketch.strokes.map((st) => (
+                                                <Path
+                                                    key={st.id}
+                                                    d={st.d}
+                                                    stroke={st.color}
+                                                    strokeWidth={st.width}
+                                                    strokeOpacity={st.tool === 'highlighter' ? 0.42 : 1}
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    fill="none"
+                                                />
+                                            ))}
+                                        </Svg>
+                                    </Pressable>
+                                    <TouchableOpacity
+                                        activeOpacity={0.78}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Remove drawing"
+                                        onPress={() => {
+                                            void haptics.selectionAsync();
+                                            setSketches((prev) =>
+                                                prev.filter((s) => s.id !== sketch.id),
+                                            );
+                                            setIsDirty(true);
+                                        }}
+                                        style={styles.sketchRemoveBtn}
+                                    >
+                                        <X size={13} color="#FFFFFF" strokeWidth={2.6} />
+                                    </TouchableOpacity>
+                                </View>
+                            );
+                        })}
+                    </View>
+                ) : null}
 
                 {/* Attached Documents */}
                 {documents.length > 0 ? (
@@ -1364,7 +1611,59 @@ export default function NoteEditorScreen() {
                             </View>
                         ) : null}
 
-                        {/* Single Unified Liquid Glass Attach Pill (Image | Doc) */}
+                        {/* Compact Floating Bullet / Numbered Points Popover */}
+                        {formatMenuOpen ? (
+                            <View
+                                style={[
+                                    styles.formatPopoverWrap,
+                                    { bottom: Math.max(insets.bottom, 12) + 64 },
+                                ]}
+                            >
+                                <Glass
+                                    glassEffectStyle="regular"
+                                    interactive
+                                    fallbackColor={T.glassFallback}
+                                    style={styles.attachDockGlass}
+                                >
+                                    <View style={styles.attachDockRow}>
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Insert bullet point"
+                                            onPress={() => handleInsertListFormat('bullet')}
+                                            style={styles.attachDockBtn}
+                                        >
+                                            <List size={16} color={T.primary} strokeWidth={2.4} />
+                                            <Text style={styles.attachBtnText}>Bullet</Text>
+                                        </TouchableOpacity>
+                                        <View style={styles.attachDockDivider} />
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Insert numbered point"
+                                            onPress={() => handleInsertListFormat('number')}
+                                            style={styles.attachDockBtn}
+                                        >
+                                            <ListOrdered size={16} color={T.primary} strokeWidth={2.4} />
+                                            <Text style={styles.attachBtnText}>1. 2. 3.</Text>
+                                        </TouchableOpacity>
+                                        <View style={styles.attachDockDivider} />
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Insert checklist item"
+                                            onPress={() => handleInsertListFormat('check')}
+                                            style={styles.attachDockBtn}
+                                        >
+                                            <CheckSquare size={16} color={T.primary} strokeWidth={2.4} />
+                                            <Text style={styles.attachBtnText}>Check</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </Glass>
+                            </View>
+                        ) : null}
+
+                        {/* Single Unified Liquid Glass Attach Pill (Image | Doc | List | Draw) */}
                         <Glass
                             glassEffectStyle="regular"
                             interactive={!isGuestWalkthroughActive}
@@ -1425,6 +1724,33 @@ export default function NoteEditorScreen() {
                                         </View>
                                     ) : null}
                                 </TouchableOpacity>
+
+                                <View style={styles.attachDockDivider} />
+
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Format bullets and points"
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        setFormatMenuOpen((prev) => !prev);
+                                    }}
+                                    style={styles.attachDockIconBtn}
+                                >
+                                    <BulletsIcon width={20} height={20} />
+                                </TouchableOpacity>
+
+                                <View style={styles.attachDockDivider} />
+
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Draw with Apple Pencil or finger"
+                                    onPress={() => handleOpenDrawing()}
+                                    style={styles.attachDockIconBtn}
+                                >
+                                    <PenIcon width={20} height={20} />
+                                </TouchableOpacity>
                             </View>
                         </Glass>
 
@@ -1483,6 +1809,17 @@ export default function NoteEditorScreen() {
                     </View>
                 </>
             )}
+
+            {/* Apple Pencil / Stylus / Finger Drawing Modal */}
+            <NoteDrawingModal
+                visible={drawingModalVisible}
+                initialSketch={editingSketch}
+                onClose={() => {
+                    setDrawingModalVisible(false);
+                    setEditingSketch(null);
+                }}
+                onSave={handleSaveSketch}
+            />
 
             {/* Top-Right Anchored Spark Menu (matches Home CreateBottomSheet Glass design) */}
             <Modal
@@ -1868,7 +2205,46 @@ const createStyles = (T: DashboardTheme) =>
             alignItems: 'center',
             gap: 6,
             height: 46,
+            paddingHorizontal: 12,
+        },
+        attachDockIconBtn: {
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: 46,
             paddingHorizontal: 13,
+        },
+        formatPopoverWrap: {
+            position: 'absolute',
+            left: 20,
+            zIndex: 30,
+        },
+        sketchesList: {
+            marginTop: 18,
+            gap: 12,
+        },
+        sketchCard: {
+            position: 'relative',
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            overflow: 'hidden',
+            ...T.cardShadow,
+        },
+        sketchCanvasPreview: {
+            width: '100%',
+        },
+        sketchRemoveBtn: {
+            position: 'absolute',
+            top: 10,
+            right: 10,
+            width: 26,
+            height: 26,
+            borderRadius: 13,
+            backgroundColor: 'rgba(16, 27, 84, 0.72)',
+            alignItems: 'center',
+            justifyContent: 'center',
         },
         attachDockDivider: {
             width: StyleSheet.hairlineWidth,

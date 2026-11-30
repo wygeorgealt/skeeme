@@ -543,7 +543,7 @@ function ServiceHealthMonitor({ userId }: { userId: number | null }) {
     });
 
     const unsubscribeNet = NetInfo.addEventListener((state) => {
-      if (state.isConnected && state.isInternetReachable !== false) {
+      if (state.isConnected !== false) {
         attempt = 0;
         void probe();
       }
@@ -597,22 +597,19 @@ function GlobalErrorModalWrapper() {
   const retry = async () => {
     setRetrying(true);
     try {
-      const [netState] = await Promise.all([
-        NetInfo.fetch(),
-        new Promise((resolve) => setTimeout(resolve, 400)),
-      ]);
-      if (netState.isConnected === false || netState.isInternetReachable === false) {
-        setConnectionState('offline');
-        setGlobalError(null);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        return;
-      }
+      // Apple TN3151: always attempt the real health check instead of pre-flight blocking
+      // on NetInfo.isInternetReachable === false.
       await api.get('system/app-version', { timeout: 5000, skipGlobalError: true } as any);
       resetServiceFailureNotification();
       setConnectionState('online');
       setGlobalError(null);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
+      const netState = await NetInfo.fetch().catch(() => null);
+      if (netState?.isConnected === false) {
+        setConnectionState('offline');
+        setGlobalError(null);
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setRetrying(false);

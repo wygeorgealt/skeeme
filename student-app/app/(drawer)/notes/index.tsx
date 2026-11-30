@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
     Alert,
     Image,
+    Modal,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -12,11 +13,13 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ArrowLeft, Plus, Search, X } from 'lucide-react-native';
+import { ArrowLeft, Check, Plus, Search, X } from 'lucide-react-native';
 import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
+import SortIcon from '@/assets/icons/streamline-stickies-duo/Sort--Streamline-Stickies.svg';
 import CloudDataTransferIcon from '@/assets/icons/streamline-stickies-duo/Cloud-Data-Transfer--Streamline-Stickies.svg';
 import CancelIcon from '@/assets/icons/streamline-stickies-duo/Cancel-2--Streamline-Stickies.svg';
 import { useDashboardTheme, type DashboardTheme } from '@/components/dashboard/dashboardTokens';
+import { Glass } from '@/components/ui/Glass';
 import { Text } from '@/components/ui/Text';
 import { TextInput } from '@/components/ui/TextInput';
 import { haptics } from '@/lib/haptics';
@@ -30,6 +33,14 @@ import {
 
 const SKEEMY_NOTES_EMPTY = require('@/assets/mascot/skeemy-notes-empty.png');
 
+type NoteSortOption = 'updated' | 'created' | 'title';
+
+const SORT_OPTIONS: { id: NoteSortOption; label: string }[] = [
+    { id: 'updated', label: 'Date edited' },
+    { id: 'created', label: 'Date created' },
+    { id: 'title', label: 'Title' },
+];
+
 export default function NotesListScreen() {
     const T = useDashboardTheme();
     const styles = useMemo(() => createStyles(T), [T]);
@@ -37,6 +48,8 @@ export default function NotesListScreen() {
     const router = useRouter();
     const [notes, setNotes] = useState<StudyNote[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
+    const [sortBy, setSortBy] = useState<NoteSortOption>('updated');
+    const [sortMenuOpen, setSortMenuOpen] = useState(false);
     const [ctaPressed, setCtaPressed] = useState(false);
 
     const loadNotes = useCallback(async () => {
@@ -82,15 +95,34 @@ export default function NotesListScreen() {
         );
     };
 
-    const filteredNotes = notes.filter((n) => {
+    const filteredNotes = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        if (!q) return true;
-        return (
-            n.title.toLowerCase().includes(q) ||
-            n.body.toLowerCase().includes(q) ||
-            n.documents.some((d) => d.name.toLowerCase().includes(q))
-        );
-    });
+        const matching = !q
+            ? [...notes]
+            : notes.filter(
+                  (n) =>
+                      n.title.toLowerCase().includes(q) ||
+                      n.body.toLowerCase().includes(q) ||
+                      n.documents.some((d) => d.name.toLowerCase().includes(q)),
+              );
+
+        return matching.sort((a, b) => {
+            if (sortBy === 'title') {
+                return (a.title.trim() || 'Untitled note').localeCompare(
+                    b.title.trim() || 'Untitled note',
+                    undefined,
+                    { sensitivity: 'base' },
+                );
+            }
+            if (sortBy === 'created') {
+                return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+            }
+            return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        });
+    }, [notes, searchQuery, sortBy]);
+
+    const activeSortLabel =
+        SORT_OPTIONS.find((opt) => opt.id === sortBy)?.label ?? 'Date edited';
 
     return (
         <View style={[styles.root, { backgroundColor: T.surface }]}>
@@ -98,16 +130,33 @@ export default function NotesListScreen() {
 
             {/* Top Header */}
             <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
-                <TouchableOpacity
-                    activeOpacity={0.78}
-                    accessibilityRole="button"
-                    accessibilityLabel="Back"
-                    onPress={handleGoBack}
-                    style={styles.backButton}
-                >
-                    <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Notes</Text>
+                <View style={styles.headerLeft}>
+                    <TouchableOpacity
+                        activeOpacity={0.78}
+                        accessibilityRole="button"
+                        accessibilityLabel="Back"
+                        onPress={handleGoBack}
+                        style={styles.backButton}
+                    >
+                        <ArrowLeft size={20} color={T.ink} strokeWidth={2.5} />
+                    </TouchableOpacity>
+                    <Text style={styles.headerTitle}>Notes</Text>
+                </View>
+
+                {notes.length > 0 ? (
+                    <TouchableOpacity
+                        activeOpacity={0.78}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Sort notes, currently ${activeSortLabel}`}
+                        onPress={() => {
+                            void haptics.selectionAsync();
+                            setSortMenuOpen(true);
+                        }}
+                        style={styles.backButton}
+                    >
+                        <SortIcon width={22} height={22} />
+                    </TouchableOpacity>
+                ) : null}
             </View>
 
             {/* Search Bar */}
@@ -259,7 +308,7 @@ export default function NotesListScreen() {
 
                                                 {note.body.trim() ? (
                                                     <Text
-                                                        numberOfLines={coverImage ? 2 : 4}
+                                                        numberOfLines={coverImage ? 1 : 4}
                                                         style={styles.cardSnippet}
                                                     >
                                                         {note.body.trim()}
@@ -329,6 +378,70 @@ export default function NotesListScreen() {
                     </Pressable>
                 </View>
             ) : null}
+            {/* Sort By Dropdown Modal */}
+            <Modal
+                visible={sortMenuOpen}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                onRequestClose={() => setSortMenuOpen(false)}
+            >
+                <View style={styles.sortModalOverlay}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Close sort menu"
+                        onPress={() => setSortMenuOpen(false)}
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <Glass
+                        glassEffectStyle="regular"
+                        interactive
+                        fallbackColor={T.glassFallback}
+                        style={[
+                            styles.sortMenuCard,
+                            { top: Math.max(insets.top, 16) + 56 },
+                        ]}
+                    >
+                        {SORT_OPTIONS.map((option, idx) => {
+                            const selected = sortBy === option.id;
+                            return (
+                                <View key={option.id}>
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="radio"
+                                        accessibilityState={{ checked: selected }}
+                                        onPress={() => {
+                                            void haptics.selectionAsync();
+                                            setSortBy(option.id);
+                                            setSortMenuOpen(false);
+                                        }}
+                                        style={styles.sortMenuItem}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.sortMenuItemText,
+                                                selected && styles.sortMenuItemTextActive,
+                                            ]}
+                                        >
+                                            {option.label}
+                                        </Text>
+                                        {selected ? (
+                                            <Check
+                                                size={16}
+                                                color={T.primary}
+                                                strokeWidth={2.7}
+                                            />
+                                        ) : null}
+                                    </TouchableOpacity>
+                                    {idx < SORT_OPTIONS.length - 1 ? (
+                                        <View style={styles.sortMenuDivider} />
+                                    ) : null}
+                                </View>
+                            );
+                        })}
+                    </Glass>
+                </View>
+            </Modal>
         </View>
     );
 }
@@ -341,9 +454,67 @@ const createStyles = (T: DashboardTheme) =>
         header: {
             flexDirection: 'row',
             alignItems: 'center',
+            justifyContent: 'space-between',
             paddingHorizontal: 20,
             paddingBottom: 14,
             gap: 12,
+        },
+        headerLeft: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+        },
+        sortPillBtn: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            height: 36,
+            paddingHorizontal: 13,
+            borderRadius: T.radii.pill,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
+        },
+        sortPillText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 13,
+            color: T.ink,
+        },
+        sortModalOverlay: {
+            flex: 1,
+        },
+        sortMenuCard: {
+            position: 'absolute',
+            right: 20,
+            width: 184,
+            borderRadius: 20,
+            borderCurve: 'continuous',
+            overflow: 'hidden',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: T.glassBorder,
+        },
+        sortMenuItem: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 16,
+            height: 46,
+        },
+        sortMenuItemText: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 14.5,
+            color: T.ink,
+        },
+        sortMenuItemTextActive: {
+            fontFamily: 'Allo-Bold',
+            color: T.primary,
+        },
+        sortMenuDivider: {
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: T.borderLight,
+            marginHorizontal: 12,
         },
         backButton: {
             width: 44,
@@ -358,7 +529,6 @@ const createStyles = (T: DashboardTheme) =>
             ...T.cardShadow,
         },
         headerTitle: {
-            flex: 1,
             fontFamily: 'Allo-Bold',
             fontSize: 22,
             lineHeight: 27,
@@ -495,11 +665,11 @@ const createStyles = (T: DashboardTheme) =>
         bentoGrid: {
             flexDirection: 'row',
             flexWrap: 'wrap',
-            gap: 12,
+            justifyContent: 'space-between',
+            rowGap: 12,
         },
         gridCell: {
-            width: '48%',
-            flexGrow: 1,
+            width: '48.2%',
         },
         noteCard: {
             backgroundColor: T.card,
@@ -508,12 +678,12 @@ const createStyles = (T: DashboardTheme) =>
             borderWidth: 1,
             borderColor: T.borderLight,
             overflow: 'hidden',
-            minHeight: 150,
+            height: 196,
             ...T.cardShadow,
         },
         cardThumb: {
             width: '100%',
-            height: 92,
+            height: 68,
             backgroundColor: T.surfaceSubtle,
         },
         cardBody: {

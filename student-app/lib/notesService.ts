@@ -30,12 +30,32 @@ export interface NoteDocument {
     extractionId?: string;
 }
 
+export interface SketchStroke {
+    id: string;
+    tool: 'pen' | 'highlighter';
+    color: string;
+    width: number;
+    /** SVG path string built with smooth quadratic Bezier curves */
+    d: string;
+    /** Sampled points used for object-eraser hit testing */
+    points?: { x: number; y: number }[];
+}
+
+export interface NoteSketch {
+    id: string;
+    width: number;
+    height: number;
+    strokes: SketchStroke[];
+    updatedAt: string;
+}
+
 export interface StudyNote {
     id: string;
     title: string;
     body: string;
     images: NoteImage[];
     documents: NoteDocument[];
+    sketches?: NoteSketch[];
     createdAt: string;
     updatedAt: string;
 }
@@ -90,6 +110,7 @@ function sanitizeNote(candidate: any): StudyNote | null {
         body: typeof candidate.body === 'string' ? candidate.body : '',
         images: Array.isArray(candidate.images) ? candidate.images : [],
         documents: Array.isArray(candidate.documents) ? candidate.documents : [],
+        sketches: Array.isArray(candidate.sketches) ? candidate.sketches : [],
         createdAt:
             typeof candidate.createdAt === 'string'
                 ? candidate.createdAt
