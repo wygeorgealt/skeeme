@@ -16,6 +16,10 @@ import (
 	"skeeme-go/internal/models"
 )
 
+const testSelectCategoriesSQL = "\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'summaries' THEN 2 WHEN 'quizzes' THEN 3 ELSE 4 END\n\t"
+
+const testSelectTasksSQL = "\n\t\tSELECT task_id FROM daily_task_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY completed_at ASC\n\t"
+
 func TestLocalDayWindowRespectsTimezoneBoundary(t *testing.T) {
 	now := time.Date(2026, time.January, 2, 0, 30, 0, 0, time.UTC)
 	start, next, timezone := localDayWindow(now, "America/Los_Angeles")
@@ -32,7 +36,7 @@ func TestLocalDayWindowRespectsTimezoneBoundary(t *testing.T) {
 
 func TestDailyBrightnessSnapshotCoversEveryProgressValue(t *testing.T) {
 	start, next, timezone := localDayWindow(time.Date(2026, time.June, 2, 12, 0, 0, 0, time.UTC), "UTC")
-	categories := [][]string{{}, {"notes"}, {"notes", "quizzes"}, {"notes", "quizzes", "flashcards"}}
+	categories := [][]string{{}, {"summaries"}, {"summaries", "quizzes"}, {"summaries", "quizzes", "flashcards"}}
 	for want, completed := range categories {
 		snapshot := dailyBrightnessForDay(start, next, timezone, completed)
 		if snapshot.CompletedCount != want || snapshot.Goal != 3 {
@@ -50,10 +54,12 @@ func TestRecordDailyActivityCelebratesOnlyNewThirdCategory(t *testing.T) {
 	db := sqlx.NewDb(rawDB, "postgres")
 	now := time.Date(2026, time.June, 2, 12, 0, 0, 0, time.UTC)
 	insert := regexp.QuoteMeta("\n\t\tINSERT INTO daily_brightness_completions (user_id, activity_date, category)\n\t\tVALUES ($1, $2, $3)\n\t\tON CONFLICT (user_id, activity_date, category) DO NOTHING\n\t")
-	selectCategories := regexp.QuoteMeta("\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END\n\t")
-	for index, category := range dailyActivityCategories {
+	selectCategories := regexp.QuoteMeta(testSelectCategoriesSQL)
+
+	threeCategories := []string{"summaries", "quizzes", "flashcards"}
+	for index, category := range threeCategories {
 		mock.ExpectExec(insert).WithArgs(int64(7), "2026-06-02", category).WillReturnResult(sqlmock.NewResult(1, 1))
-		completed := append([]string(nil), dailyActivityCategories[:index+1]...)
+		completed := append([]string(nil), threeCategories[:index+1]...)
 		rows := sqlmock.NewRows([]string{"category"})
 		for _, value := range completed {
 			rows.AddRow(value)
@@ -70,7 +76,7 @@ func TestRecordDailyActivityCelebratesOnlyNewThirdCategory(t *testing.T) {
 
 	// A retry after all three completions has no inserted row and cannot replay.
 	mock.ExpectExec(insert).WithArgs(int64(7), "2026-06-02", "flashcards").WillReturnResult(sqlmock.NewResult(0, 0))
-	rows := sqlmock.NewRows([]string{"category"}).AddRow("notes").AddRow("quizzes").AddRow("flashcards")
+	rows := sqlmock.NewRows([]string{"category"}).AddRow("summaries").AddRow("quizzes").AddRow("flashcards")
 	mock.ExpectQuery(selectCategories).WithArgs(int64(7), "2026-06-02").WillReturnRows(rows)
 	duplicate, err := recordDailyActivity(context.Background(), db, 7, "UTC", "flashcards", now)
 	if err != nil {
@@ -94,11 +100,14 @@ func TestTodayReturnsPersistedActivityOnRepeatedLoads(t *testing.T) {
 	handler := &DailyBrightnessHandler{DB: db}
 	user := &models.User{ID: 21, Timezone: "UTC"}
 	date := time.Now().UTC().Format("2006-01-02")
-	query := regexp.QuoteMeta("\n\t\tSELECT category FROM daily_brightness_completions\n\t\tWHERE user_id = $1 AND activity_date = $2\n\t\tORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END\n\t")
+	query := regexp.QuoteMeta(testSelectCategoriesSQL)
+	taskQuery := regexp.QuoteMeta(testSelectTasksSQL)
 
 	for range 2 { // a fresh request simulates a dashboard reload after app restart
 		mock.ExpectQuery(query).WithArgs(int64(21), date).
-			WillReturnRows(sqlmock.NewRows([]string{"category"}).AddRow("notes").AddRow("quizzes"))
+			WillReturnRows(sqlmock.NewRows([]string{"category"}).AddRow("summaries").AddRow("quizzes"))
+		mock.ExpectQuery(taskQuery).WithArgs(int64(21), date).
+			WillReturnRows(sqlmock.NewRows([]string{"task_id"}).AddRow("summary_generate"))
 		req := httptest.NewRequest(http.MethodGet, "/daily-brightness", nil)
 		req = req.WithContext(middleware.SetUser(req.Context(), user))
 		recorder := httptest.NewRecorder()
@@ -110,9 +119,47 @@ func TestTodayReturnsPersistedActivityOnRepeatedLoads(t *testing.T) {
 		if err := json.NewDecoder(bytes.NewReader(recorder.Body.Bytes())).Decode(&response); err != nil {
 			t.Fatal(err)
 		}
-		if response.CompletedCount != 2 || len(response.CompletedCategories) != 2 || response.ActivityDate != date {
+		if response.CompletedCount != 2 || len(response.CompletedCategories) != 2 || len(response.CompletedTaskIDs) != 1 || response.ActivityDate != date {
 			t.Fatalf("persisted snapshot = %+v", response)
 		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCompleteTaskRecordsAndReturnsSnapshot(t *testing.T) {
+	rawDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rawDB.Close()
+	db := sqlx.NewDb(rawDB, "postgres")
+	handler := &DailyBrightnessHandler{DB: db}
+	user := &models.User{ID: 33, Timezone: "UTC"}
+	date := time.Now().UTC().Format("2006-01-02")
+
+	insertTask := regexp.QuoteMeta("\n\t\tINSERT INTO daily_task_completions (user_id, activity_date, task_id)\n\t\tVALUES ($1, $2, $3)\n\t\tON CONFLICT (user_id, activity_date, task_id) DO NOTHING\n\t")
+	mock.ExpectExec(insertTask).WithArgs(int64(33), date, "note_create").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(regexp.QuoteMeta(testSelectCategoriesSQL)).WithArgs(int64(33), date).
+		WillReturnRows(sqlmock.NewRows([]string{"category"}))
+	mock.ExpectQuery(regexp.QuoteMeta(testSelectTasksSQL)).WithArgs(int64(33), date).
+		WillReturnRows(sqlmock.NewRows([]string{"task_id"}).AddRow("note_create"))
+
+	body := bytes.NewBufferString(`{"task_id":"note_create"}`)
+	req := httptest.NewRequest(http.MethodPost, "/daily-brightness/task", body)
+	req = req.WithContext(middleware.SetUser(req.Context(), user))
+	rec := httptest.NewRecorder()
+	handler.CompleteTask(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("CompleteTask status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp dailyBrightnessSnapshot
+	if err := json.NewDecoder(bytes.NewReader(rec.Body.Bytes())).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.CompletedCount != 1 || !resp.NewlyCompleted || resp.ShouldCelebrate {
+		t.Fatalf("unexpected CompleteTask response: %+v", resp)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -146,8 +193,8 @@ func TestLocalDayWindowFallsBackForInvalidTimezone(t *testing.T) {
 }
 
 func TestDailyActivityCategoriesAreUniqueAndComplete(t *testing.T) {
-	want := []string{"notes", "quizzes", "flashcards"}
-	if len(dailyActivityCategories) != 3 {
+	want := []string{"notes", "summaries", "quizzes", "flashcards"}
+	if len(dailyActivityCategories) != 4 {
 		t.Fatalf("activity categories = %v", dailyActivityCategories)
 	}
 	for _, category := range want {

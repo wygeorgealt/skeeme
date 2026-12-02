@@ -18,6 +18,7 @@ import (
 	"skeeme-go/internal/cache"
 	"skeeme-go/internal/db"
 	"skeeme-go/internal/docparse"
+	"skeeme-go/internal/emailassets"
 	"skeeme-go/internal/handlers"
 	"skeeme-go/internal/jobs"
 	"skeeme-go/internal/learnerprofile"
@@ -173,6 +174,7 @@ func main() {
 	syncHandler := &handlers.SyncHandler{DB: database}
 	quizHandler := &handlers.QuizHandler{DB: database}
 	flashcardHandler := &handlers.FlashcardHandler{DB: database}
+	summaryHandler := &handlers.SummaryHandler{DB: database}
 	streakHandler := &handlers.StreakHandler{DB: database}
 	dailyBrightnessHandler := &handlers.DailyBrightnessHandler{DB: database}
 	pushTokenHandler := &handlers.PushTokenHandler{DB: database}
@@ -227,6 +229,10 @@ func main() {
 	r.Head("/health", healthHandler.Check)
 	r.Get("/api/health", healthHandler.Check)
 	r.Head("/api/health", healthHandler.Check)
+
+	// Public transactional email assets (Skeemy mascot & brand mark)
+	r.Get("/assets/email/{name}", emailassets.Handler)
+	r.Head("/assets/email/{name}", emailassets.Handler)
 
 	// Webhooks (public) — accept both /api/webhooks/* and /api/v2/webhooks/*
 	r.Post("/api/webhooks/paystack", webhookHandler.Paystack)
@@ -364,6 +370,13 @@ func main() {
 			// Data & Session Endpoints
 			r.Get("/sync", syncHandler.Sync)
 			r.Get("/daily-brightness", dailyBrightnessHandler.Today)
+			r.Post("/daily-brightness/task", dailyBrightnessHandler.CompleteTask)
+
+			r.Route("/summaries", func(r chi.Router) {
+				r.Get("/", summaryHandler.List)
+				r.Post("/", summaryHandler.Save)
+				r.Delete("/{id}", summaryHandler.Delete)
+			})
 
 			r.Route("/quizzes/history", func(r chi.Router) {
 				r.Get("/", quizHandler.History)

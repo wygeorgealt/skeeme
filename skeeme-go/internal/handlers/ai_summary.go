@@ -140,7 +140,7 @@ func (h *AIHandler) GenerateSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dailyBrightness, err := recordDailyActivity(r.Context(), h.DB, user.ID, user.Timezone, "notes", time.Now())
+	dailyBrightness, err := recordDailyActivity(r.Context(), h.DB, user.ID, user.Timezone, "summaries", time.Now())
 	if err != nil {
 		log.Printf("[aiHandler] Summary daily activity record error for user %d: %v", user.ID, err)
 		fmt.Fprintf(w, "event: error\ndata: {\"error\":\"activity_tracking_failed\"}\n\n")

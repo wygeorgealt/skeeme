@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"skeeme-go/internal/middleware"
 )
 
-var dailyActivityCategories = []string{"notes", "quizzes", "flashcards"}
+const dailyBrightnessGoal = 3
+
+var dailyActivityCategories = []string{"notes", "summaries", "quizzes", "flashcards"}
 
 type dailyBrightnessDB interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -24,6 +27,7 @@ type dailyBrightnessSnapshot struct {
 	ActivityDate        string   `json:"activity_date"`
 	Timezone            string   `json:"timezone"`
 	CompletedCategories []string `json:"completed_categories"`
+	CompletedTaskIDs    []string `json:"completed_task_ids,omitempty"`
 	CompletedCount      int      `json:"completed_count"`
 	Goal                int      `json:"goal"`
 	NextResetAt         string   `json:"next_reset_at"`
@@ -48,12 +52,16 @@ func dailyBrightnessForDay(start, next time.Time, timezone string, categories []
 	if categories == nil {
 		categories = []string{}
 	}
+	count := len(categories)
+	if count > dailyBrightnessGoal {
+		count = dailyBrightnessGoal
+	}
 	return dailyBrightnessSnapshot{
 		ActivityDate:        start.Format("2006-01-02"),
 		Timezone:            timezone,
 		CompletedCategories: categories,
-		CompletedCount:      len(categories),
-		Goal:                len(dailyActivityCategories),
+		CompletedCount:      count,
+		Goal:                dailyBrightnessGoal,
 		NextResetAt:         next.UTC().Format(time.RFC3339),
 	}
 }
@@ -80,13 +88,13 @@ func recordDailyActivity(ctx context.Context, db dailyBrightnessDB, userID int64
 	if err := db.SelectContext(ctx, &categories, `
 		SELECT category FROM daily_brightness_completions
 		WHERE user_id = $1 AND activity_date = $2
-		ORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END
+		ORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'summaries' THEN 2 WHEN 'quizzes' THEN 3 ELSE 4 END
 	`, userID, date); err != nil {
 		return dailyBrightnessSnapshot{}, err
 	}
 	snapshot := dailyBrightnessForDay(start, next, timezone, categories)
 	snapshot.NewlyCompleted = rows == 1
-	snapshot.ShouldCelebrate = rows == 1 && snapshot.CompletedCount == len(dailyActivityCategories)
+	snapshot.ShouldCelebrate = rows == 1 && snapshot.CompletedCount == dailyBrightnessGoal
 	return snapshot, nil
 }
 
@@ -101,24 +109,100 @@ func isDailyActivityCategory(category string) bool {
 
 type DailyBrightnessHandler struct{ DB *sqlx.DB }
 
+func (h *DailyBrightnessHandler) loadTodaySnapshot(ctx context.Context, userID int64, timezone string, now time.Time) (dailyBrightnessSnapshot, error) {
+	start, next, timezone := localDayWindow(now, timezone)
+	date := start.Format("2006-01-02")
+	var categories []string
+	if err := h.DB.SelectContext(ctx, &categories, `
+		SELECT category FROM daily_brightness_completions
+		WHERE user_id = $1 AND activity_date = $2
+		ORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'summaries' THEN 2 WHEN 'quizzes' THEN 3 ELSE 4 END
+	`, userID, date); err != nil {
+		return dailyBrightnessSnapshot{}, err
+	}
+
+	var taskIDs []string
+	_ = h.DB.SelectContext(ctx, &taskIDs, `
+		SELECT task_id FROM daily_task_completions
+		WHERE user_id = $1 AND activity_date = $2
+		ORDER BY completed_at ASC
+	`, userID, date)
+
+	snapshot := dailyBrightnessForDay(start, next, timezone, categories)
+	if len(taskIDs) > 0 {
+		snapshot.CompletedTaskIDs = taskIDs
+		if len(taskIDs) > snapshot.CompletedCount {
+			count := len(taskIDs)
+			if count > dailyBrightnessGoal {
+				count = dailyBrightnessGoal
+			}
+			snapshot.CompletedCount = count
+		}
+	}
+	return snapshot, nil
+}
+
 func (h *DailyBrightnessHandler) Today(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUser(r.Context())
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	start, next, timezone := localDayWindow(time.Now(), user.Timezone)
-	date := start.Format("2006-01-02")
-	var categories []string
-	if err := h.DB.SelectContext(r.Context(), &categories, `
-		SELECT category FROM daily_brightness_completions
-		WHERE user_id = $1 AND activity_date = $2
-		ORDER BY completed_at ASC, CASE category WHEN 'notes' THEN 1 WHEN 'quizzes' THEN 2 ELSE 3 END
-	`, user.ID, date); err != nil {
+	snapshot, err := h.loadTodaySnapshot(r.Context(), user.ID, user.Timezone, time.Now())
+	if err != nil {
 		http.Error(w, "Could not load daily activity", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(dailyBrightnessForDay(start, next, timezone, categories))
+	_ = json.NewEncoder(w).Encode(snapshot)
+}
+
+type completeDailyTaskRequest struct {
+	TaskID string `json:"task_id"`
+}
+
+func (h *DailyBrightnessHandler) CompleteTask(w http.ResponseWriter, r *http.Request) {
+	user := middleware.GetUser(r.Context())
+	if user == nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	var req completeDailyTaskRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request payload", http.StatusBadRequest)
+		return
+	}
+	taskID := strings.TrimSpace(req.TaskID)
+	if taskID == "" || len(taskID) > 64 {
+		http.Error(w, "Valid task_id is required", http.StatusBadRequest)
+		return
+	}
+
+	now := time.Now()
+	start, _, timezone := localDayWindow(now, user.Timezone)
+	date := start.Format("2006-01-02")
+
+	result, err := h.DB.ExecContext(r.Context(), `
+		INSERT INTO daily_task_completions (user_id, activity_date, task_id)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (user_id, activity_date, task_id) DO NOTHING
+	`, user.ID, date, taskID)
+	if err != nil {
+		http.Error(w, "Could not record daily task", http.StatusInternalServerError)
+		return
+	}
+	rows, _ := result.RowsAffected()
+
+	snapshot, err := h.loadTodaySnapshot(r.Context(), user.ID, timezone, now)
+	if err != nil {
+		http.Error(w, "Could not load daily activity", http.StatusInternalServerError)
+		return
+	}
+	snapshot.NewlyCompleted = rows == 1
+	snapshot.ShouldCelebrate = rows == 1 && snapshot.CompletedCount == dailyBrightnessGoal
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(snapshot)
 }
