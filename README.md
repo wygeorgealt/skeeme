@@ -20,3 +20,7 @@ Skeeme combines a high-performance Go backend with an intuitive React Native (Ex
 
 See [CORE.md](./CORE.md) for the architecture overview, durable product and
 engineering decisions, known follow-ups, and contributor handoff notes.
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).

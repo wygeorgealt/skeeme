@@ -14,7 +14,7 @@ export type OfferKind =
     }
   | { kind: "standard" };
 
-function formatCurrencyFallback(
+export function formatCurrencyFallback(
   amount: number,
   currencyCode?: string,
   locale?: string,
@@ -32,6 +32,87 @@ function formatCurrencyFallback(
   }
 }
 
+export function formatZeroWholeCurrency(
+  currencyCode?: string,
+  locale?: string,
+): string | undefined {
+  if (!currencyCode) return undefined;
+  try {
+    return new Intl.NumberFormat(locale || undefined, {
+      style: "currency",
+      currency: currencyCode,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(0);
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseNumericPrice(
+  raw: string | number | undefined,
+  formatted?: string,
+): number {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? raw : NaN;
+  }
+
+  const parseNormalized = (input: string): number => {
+    const trimmed = input.trim();
+    if (!trimmed) return NaN;
+    const direct = Number(trimmed);
+    if (Number.isFinite(direct) && direct > 0) return direct;
+
+    // Strip spaces/currency symbols and keep digits, commas, dots
+    const cleaned = trimmed.replace(/[^\d.,]/g, "");
+    if (!cleaned) return NaN;
+
+    const lastDot = cleaned.lastIndexOf(".");
+    const lastComma = cleaned.lastIndexOf(",");
+
+    let normalized = cleaned;
+    if (lastComma > lastDot) {
+      // Comma is the decimal separator (e.g. "29,99" or "1.299,99")
+      normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    } else if (lastComma !== -1) {
+      // Comma is a thousands separator (e.g. "1,234.56")
+      normalized = cleaned.replace(/,/g, "");
+    }
+
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : NaN;
+  };
+
+  if (typeof raw === "string") {
+    const fromRaw = parseNormalized(raw);
+    if (Number.isFinite(fromRaw) && fromRaw > 0) return fromRaw;
+  }
+
+  if (typeof formatted === "string" && formatted.trim()) {
+    return parseNormalized(formatted);
+  }
+
+  return NaN;
+}
+
+export function computeYearlySavingsPercent(
+  annualVars: SuperwallKnownProductVariables | undefined,
+  monthlyVars: SuperwallKnownProductVariables | undefined,
+): number | undefined {
+  const annualRaw = parseNumericPrice(annualVars?.rawPrice, annualVars?.price);
+  const monthlyRaw = parseNumericPrice(monthlyVars?.rawPrice, monthlyVars?.price);
+  if (
+    !Number.isFinite(annualRaw) ||
+    !Number.isFinite(monthlyRaw) ||
+    annualRaw <= 0 ||
+    monthlyRaw <= 0 ||
+    monthlyRaw * 12 <= annualRaw
+  ) {
+    return undefined;
+  }
+  return Math.round((1 - annualRaw / (monthlyRaw * 12)) * 100);
+}
+
 /**
  * Distinguishes a genuine free trial ($0 intro price, <= 60 days) from a paid
  * introductory discount (e.g. 50% off first year where trialPeriodDays is 365
@@ -43,19 +124,27 @@ export function classifyIntroOffer(
 ): OfferKind {
   if (introEligible !== true || !variables) return { kind: "standard" };
 
-  const trialDays = Number(variables.trialPeriodDays);
-  const trialText = variables.trialPeriodText?.trim();
-  const hasIntroDuration = Number.isFinite(trialDays) && trialDays > 0 && Boolean(trialText);
-  if (!hasIntroDuration || !trialText) return { kind: "standard" };
+  const daysRaw = Number(variables.trialPeriodDays);
+  const weeksRaw = Number(variables.trialPeriodWeeks);
+  const trialDays =
+    Number.isFinite(daysRaw) && daysRaw > 0
+      ? daysRaw
+      : Number.isFinite(weeksRaw) && weeksRaw > 0
+        ? weeksRaw * 7
+        : NaN;
 
-  const rawTrialPrice =
-    variables.rawTrialPeriodPrice !== undefined && variables.rawTrialPeriodPrice !== ""
-      ? Number(variables.rawTrialPeriodPrice)
-      : NaN;
-  const rawPrice =
-    variables.rawPrice !== undefined && variables.rawPrice !== ""
-      ? Number(variables.rawPrice)
-      : NaN;
+  if (!Number.isFinite(trialDays) || trialDays <= 0) return { kind: "standard" };
+
+  const roundedDays = Math.round(trialDays);
+  const trialText =
+    variables.trialPeriodText?.trim() ||
+    (roundedDays === 7 ? "7 days" : `${roundedDays} days`);
+
+  const rawTrialPrice = parseNumericPrice(
+    variables.rawTrialPeriodPrice,
+    variables.trialPeriodPrice,
+  );
+  const rawPrice = parseNumericPrice(variables.rawPrice, variables.price);
 
   // Paid introductory discount (e.g. discounted first year) or period > 60 days
   if ((Number.isFinite(rawTrialPrice) && rawTrialPrice > 0) || trialDays > 60) {
@@ -107,18 +196,44 @@ export function PlanSelector({ selected, onSelect, compact = false }: PlanSelect
   const annual = getProduct("annual");
   const monthly = getProduct("monthly");
 
-  const annualPrice = annual?.variables.price;
-  const monthlyPrice = monthly?.variables.price;
+  const annualPrice = annual?.variables.price?.trim();
+  const monthlyPrice = monthly?.variables.price?.trim();
   const annualOffer = classifyIntroOffer(annual?.variables, introEligible);
+  const monthlyOffer = classifyIntroOffer(monthly?.variables, introEligible);
 
   const hasAnnualIntroDiscount =
     annualOffer.kind === "intro_discount" && Boolean(annualOffer.trialPrice);
+  const hasMonthlyFreeTrial = monthlyOffer.kind === "free_trial";
 
-  const annualBadge = hasAnnualIntroDiscount
-    ? annualOffer.discountPercent && annualOffer.discountPercent >= 5
-      ? t("plans.introOffBadge", { percent: String(annualOffer.discountPercent) })
-      : t("plans.introOffBadgeFallback")
-    : t("plans.bestValue");
+  const annualRaw = parseNumericPrice(annual?.variables.rawPrice, annualPrice);
+  const zeroWhole = formatZeroWholeCurrency(
+    monthly?.variables.currencyCode ?? annual?.variables.currencyCode,
+    monthly?.variables.locale ?? annual?.variables.locale,
+  );
+
+  const annualMonthlyEquiv = hasAnnualIntroDiscount
+    ? annualOffer.monthlyEquivalent
+    : annual?.variables.monthlyPrice?.trim() ||
+      (Number.isFinite(annualRaw) && annualRaw > 0
+        ? formatCurrencyFallback(
+            annualRaw / 12,
+            annual?.variables.currencyCode,
+            annual?.variables.locale,
+          )
+        : undefined);
+
+  const annualBadge = t("plans.savePercent", { percent: "50" });
+
+  const monthlyRightPrimary = hasMonthlyFreeTrial
+    ? zeroWhole
+      ? t("plans.zeroToday", { price: zeroWhole })
+      : t("plans.freeToday")
+    : (monthlyPrice ?? t("plans.monthlyTitle"));
+
+  const monthlyLeftSubtitle =
+    hasMonthlyFreeTrial && monthlyPrice
+      ? t("plans.thenPerMonth", { price: monthlyPrice })
+      : t("plans.billedMonthly");
 
   const choose = (plan: PlanId) => {
     if (plan === selected) return;
@@ -142,71 +257,54 @@ export function PlanSelector({ selected, onSelect, compact = false }: PlanSelect
         onClick={() => choose("annual")}
       >
         <span className="plan-ring" aria-hidden="true" />
-        <span className="plan-badge">{annualBadge}</span>
+        <span className="plan-badge plan-badge--right">{annualBadge}</span>
 
-        <div className="plan-row-left">
-          <span className="plan-radio" aria-hidden="true">
-            <span className="plan-radio-dot" />
-          </span>
-
-          <div className="plan-row-info">
-            <div className="plan-title-line">
-              <span className="plan-title">{t("plans.annualTitle")}</span>
-              {hasAnnualIntroDiscount && annualOffer.monthlyEquivalent ? (
-                <span className="plan-equiv">
-                  {t("plans.monthlyEquivalent", { price: annualOffer.monthlyEquivalent })}
-                </span>
-              ) : null}
-            </div>
-
-            {hasAnnualIntroDiscount && annualPrice ? (
-              <span className="plan-renewal">
-                {t("plans.thenPerYear", { price: annualPrice })}
-              </span>
-            ) : null}
-          </div>
+        <div className="plan-row-info">
+          <span className="plan-title">{t("plans.annualTitle")}</span>
+          {hasAnnualIntroDiscount && annualPrice ? (
+            <span className="plan-subline">{t("plans.thenPerYear", { price: annualPrice })}</span>
+          ) : annualMonthlyEquiv ? (
+            <span className="plan-subline">
+              {t("plans.monthlyEquivalent", { price: annualMonthlyEquiv })}
+            </span>
+          ) : null}
         </div>
 
         <div className="plan-row-pricing">
           {hasAnnualIntroDiscount && annualOffer.trialPrice ? (
             <>
-              {annualPrice ? (
-                <span className="plan-price-strike">{annualPrice}</span>
-              ) : null}
+              {annualPrice ? <span className="plan-price-strike">{annualPrice}</span> : null}
               <span className="plan-price">{annualOffer.trialPrice}</span>
             </>
           ) : (
-            <div className="plan-price-inline">
-              <span className="plan-price">{annualPrice ?? t("plans.annualTitle")}</span>
-              {annualPrice ? <span className="plan-period">{t("plans.perYear")}</span> : null}
-            </div>
+            <span className="plan-price">{annualPrice ?? t("plans.annualTitle")}</span>
           )}
         </div>
       </button>
 
-      {/* Monthly Card (clean — no subtext) */}
+      {/* Monthly Card */}
       <button
         type="button"
         role="radio"
         aria-checked={selected === "monthly"}
         data-selected={selected === "monthly" ? "true" : "false"}
-        className={`plan-row-card plan-row-card--monthly${compact ? " plan-row-card--compact" : ""}`}
+        className={`plan-row-card plan-row-card--monthly${hasMonthlyFreeTrial ? " plan-row-card--with-badge" : ""}${compact ? " plan-row-card--compact" : ""}`}
         onClick={() => choose("monthly")}
       >
         <span className="plan-ring" aria-hidden="true" />
-
-        <div className="plan-row-left">
-          <span className="plan-radio" aria-hidden="true">
-            <span className="plan-radio-dot" />
+        {hasMonthlyFreeTrial ? (
+          <span className="plan-badge plan-badge--right plan-badge--trial">
+            {t("plans.freeTrialBadge", { trial: monthlyOffer.trialText.toUpperCase() })}
           </span>
+        ) : null}
+
+        <div className="plan-row-info">
           <span className="plan-title">{t("plans.monthlyTitle")}</span>
+          <span className="plan-subline">{monthlyLeftSubtitle}</span>
         </div>
 
-        <div className="plan-price-inline">
-          <span className="plan-price plan-price--monthly">
-            {monthlyPrice ?? t("plans.monthlyTitle")}
-          </span>
-          {monthlyPrice ? <span className="plan-period">{t("plans.perMonth")}</span> : null}
+        <div className="plan-row-pricing">
+          <span className="plan-price plan-price--monthly">{monthlyRightPrimary}</span>
         </div>
       </button>
     </div>

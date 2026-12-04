@@ -18,11 +18,12 @@ import { AnimatedIcon } from '@/components/ui/AnimatedIcon';
 import BookmarkDefault from '@/assets/icons/pikaicons/bookmark-default.svg';
 
 import { deleteSavedDeck, deleteSavedQuiz, getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
+import { deleteSummary, getStoredSummaries } from '@/lib/summaryService';
 import { isProUser } from '@/lib/plan';
 import { useAuthStore } from '@/store/authStore';
 
 
-type TabKey = 'quizzes' | 'flashcards';
+type TabKey = 'summaries' | 'quizzes' | 'flashcards';
 
 export default function SavedOfflineDashboard() {
   const queryClient = useQueryClient();
@@ -63,8 +64,19 @@ export default function SavedOfflineDashboard() {
     staleTime: 1000 * 30,
   });
 
+  const {
+    data: savedSummaries = [],
+    refetch: refetchSavedSummaries,
+    isLoading: loadingSummaries,
+  } = useQuery({
+    queryKey: ['offline-saved-summaries'],
+    queryFn: getStoredSummaries,
+    staleTime: 1000 * 30,
+  });
+
   useFocusEffect(
     useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['offline-saved-summaries'] });
       queryClient.invalidateQueries({ queryKey: ['offline-saved-quizzes'] });
       queryClient.invalidateQueries({ queryKey: ['offline-saved-decks'] });
     }, [queryClient])
@@ -74,19 +86,21 @@ export default function SavedOfflineDashboard() {
     haptics.impactAsync();
     setRefreshing(true);
     try {
-      await Promise.all([refetchSavedQuizzes(), refetchSavedDecks()]);
+      await Promise.all([refetchSavedSummaries(), refetchSavedQuizzes(), refetchSavedDecks()]);
     } finally {
       setRefreshing(false);
     }
-  }, [activeTab, refetchSavedQuizzes, refetchSavedDecks]);
+  }, [refetchSavedSummaries, refetchSavedQuizzes, refetchSavedDecks]);
 
   const deleteMutation = useMutation({
-    mutationFn: async ({ id, type }: { id: string; type: 'quiz' | 'flashcard' }) => {
+    mutationFn: async ({ id, type }: { id: string; type: 'summary' | 'quiz' | 'flashcard' }) => {
+      if (type === 'summary') return deleteSummary(id);
       return type === 'quiz' ? deleteSavedQuiz(id) : deleteSavedDeck(id);
     },
     onSuccess: (_, variables) => {
       haptics.notificationAsync('success' as any);
-      if (variables.type === 'quiz') queryClient.invalidateQueries({ queryKey: ['offline-saved-quizzes'] });
+      if (variables.type === 'summary') queryClient.invalidateQueries({ queryKey: ['offline-saved-summaries'] });
+      else if (variables.type === 'quiz') queryClient.invalidateQueries({ queryKey: ['offline-saved-quizzes'] });
       else queryClient.invalidateQueries({ queryKey: ['offline-saved-decks'] });
     },
     onError: (err: any) => {
@@ -94,11 +108,11 @@ export default function SavedOfflineDashboard() {
     },
   });
 
-  const handleDelete = (id: string, title: string, type: 'quiz' | 'flashcard') => {
+  const handleDelete = (id: string, title: string, type: 'summary' | 'quiz' | 'flashcard') => {
     haptics.impactAsync();
     Alert.alert(
       'Delete Saved Item',
-      `Delete "${title}" from offline storage?`,
+      `Delete "${title}" from saved items?`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => deleteMutation.mutate({ id, type }) },
@@ -106,14 +120,29 @@ export default function SavedOfflineDashboard() {
     );
   };
 
+  const summaries = savedSummaries;
   const quizzes = savedQuizzes;
   const decks = savedDecks;
 
-  const isLoading = activeTab === 'quizzes' ? loadingQuizzes : loadingDecks;
+  const isLoading =
+    activeTab === 'summaries'
+      ? loadingSummaries
+      : activeTab === 'quizzes'
+        ? loadingQuizzes
+        : loadingDecks;
 
-  const listItems = activeTab === 'quizzes'
-    ? quizzes.map((q) => ({ id: q.id, type: 'quiz' as const, title: q.topic, subtitle: `${Math.round(q.percentage)}% • ${new Date(q.saved_at).toLocaleDateString()}`, payload: q }))
-    : decks.map((d) => ({ id: d.id, type: 'flashcard' as const, title: d.title, subtitle: `${d.cards.length} cards • ${new Date(d.saved_at).toLocaleDateString()}`, payload: d }));
+  const listItems =
+    activeTab === 'summaries'
+      ? summaries.map((s) => ({
+          id: s.id,
+          type: 'summary' as const,
+          title: s.title || 'Study summary',
+          subtitle: `${Array.isArray(s.keyPoints) ? s.keyPoints.length : 0} key points • ${new Date(s.createdAt || Date.now()).toLocaleDateString()}`,
+          payload: s,
+        }))
+      : activeTab === 'quizzes'
+        ? quizzes.map((q) => ({ id: q.id, type: 'quiz' as const, title: q.topic, subtitle: `${Math.round(q.percentage)}% • ${new Date(q.saved_at).toLocaleDateString()}`, payload: q }))
+        : decks.map((d) => ({ id: d.id, type: 'flashcard' as const, title: d.title, subtitle: `${d.cards.length} cards • ${new Date(d.saved_at).toLocaleDateString()}`, payload: d }));
 
   const keyExtractor = (item: any, index: number) => item.id + '_' + index.toString();
 
@@ -131,9 +160,9 @@ export default function SavedOfflineDashboard() {
 
       <Animated.View entering={FadeInDown.delay(80).duration(400)} style={s.tabContainer}>
         <View style={[s.segmentContainer, isDark ? s.segmentContainerDark : s.segmentContainerLight]}>
-          {(['quizzes', 'flashcards'] as const).map(tab => {
+          {(['summaries', 'quizzes', 'flashcards'] as const).map(tab => {
             const isActive = activeTab === tab;
-            const Icon = tab === 'quizzes' ? Book : Copy;
+            const Icon = tab === 'summaries' ? DocumentText : tab === 'quizzes' ? Book : Copy;
             return (
               <TouchableOpacity
                 key={tab}
@@ -155,7 +184,7 @@ export default function SavedOfflineDashboard() {
                       isActive ? { color: C.text, fontWeight: '700' } : { color: C.textTertiary, fontWeight: '500' },
                     ]}
                   >
-                    {tab === 'quizzes' ? 'Quizzes' : 'Flashcards'}
+                    {tab === 'summaries' ? 'Summaries' : tab === 'quizzes' ? 'Quizzes' : 'Flashcards'}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -196,7 +225,7 @@ export default function SavedOfflineDashboard() {
                     position: 'absolute',
                     right: 0,
                   }}
-                  onPress={() => handleDelete(item.id, item.title, type === 'quiz' ? 'quiz' : 'flashcard')}
+                  onPress={() => handleDelete(item.id, item.title, type)}
                 >
                   <View style={{ width: 90, height: '100%', alignItems: 'center', justifyContent: 'center' }}>
                     <TrashBinTrash width={22} height={22} color="white" />
@@ -205,9 +234,12 @@ export default function SavedOfflineDashboard() {
               </View>
             );
 
-            const openRoute = type === 'quiz'
-              ? `/(drawer)/(tabs)/history/saved/quiz/${item.id}`
-              : `/(drawer)/(tabs)/history/saved/flashcards/${item.id}`;
+            const openRoute =
+              type === 'summary'
+                ? `/(drawer)/summary?summaryId=${encodeURIComponent(item.id)}`
+                : type === 'quiz'
+                  ? `/(drawer)/(tabs)/history/saved/quiz/${item.id}`
+                  : `/(drawer)/(tabs)/history/saved/flashcards/${item.id}`;
 
             return (
               <Swipeable renderRightActions={() => rightActions} overshootRight={false} containerStyle={{ marginBottom: 12 }}>

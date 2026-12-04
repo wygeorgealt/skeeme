@@ -8,18 +8,24 @@
     "feature-gate": {
       "ios": {
         "paywallId": "296450",
-        "snapshot": "981d089f465e0561516330d7c57e6d4766ec90b821ebce5f44f805e03fbe8ac7"
+        "snapshot": "82ea71ffe88aa23c3f1dd3720f47a107c54554d68f6f5fb691beaae5838521e0"
       }
     },
     "pro": {
       "ios": {
         "paywallId": "296451",
-        "snapshot": "7f40fa0360b0c5a2cc02f37d9417785e52a3109423331521c01ad07745297664"
+        "snapshot": "541bf4b43263fab26e7c4962f069f46d4cc0580741d1736dc9193181c9ad9b24"
+      }
+    },
+    "onboarding-trial": {
+      "ios": {
+        "paywallId": "300227",
+        "snapshot": "fb38e0a4500b172d286e424a9622dbc09b6fd814623146c44b3d0a7aa99dcdf7"
       }
     }
   },
   "funnels": {},
   "sources": {
-    "org23379-app47457": "6767aa6e5307f66dd26a1f13450adafd959dfd03"
+    "org23379-app47457": "39a4d6e6848f8b6d006516506bde172af42a4ba8"
   }
 }

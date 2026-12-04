@@ -11,7 +11,7 @@ export default definePaywall({
     },
   },
   products: {
-    annual: "com.skeeme.app.pro_yearly",
     monthly: "com.skeeme.app.pro_monthly",
+    annual: "com.skeeme.app.pro_yearly",
   },
 });

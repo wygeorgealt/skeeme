@@ -19,6 +19,7 @@ export interface PendingNoteTransform {
     extractionId?: string;
     docName?: string;
     target: 'summary' | 'quiz' | 'flashcards';
+    count?: number;
     createdAt: number;
 }
 

@@ -141,10 +141,11 @@ export default function PaywallScreen() {
 
     const handleSkip = (reason: any) => {
         // If a device still holds a cached Superwall config that predates
-        // `feature_gate_trigger`, fall back to `upgrade_trigger` instead of silently closing.
+        // `feature_gate_trigger` or `onboarding_trigger`, fall back to `upgrade_trigger`
+        // instead of silently closing.
         const skipType = typeof reason === 'string' ? reason : reason?.type;
         if (
-            placement === 'feature_gate_trigger' &&
+            (placement === 'feature_gate_trigger' || placement === 'onboarding_trigger') &&
             !fallbackToUpgrade &&
             skipType === 'PlacementNotFound'
         ) {

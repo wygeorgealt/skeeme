@@ -58,11 +58,13 @@ import {
 import {
     AiSummary,
     getStoredSummaries,
+    getSummaryById,
     generateAiSummary,
     deleteSummary,
     SummaryError,
 } from '@/lib/summaryService';
 import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
+import { recordDailyGlowEvent } from '@/lib/dailyGlowTasks';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 
@@ -188,6 +190,7 @@ export default function SummaryScreen() {
         topic?: string;
         fromNote?: string;
         autoStart?: string;
+        summaryId?: string;
     }>();
     const isGuest = useAuthStore((s) => s.isGuest);
     const user = useAuthStore((s) => s.user);
@@ -269,6 +272,14 @@ export default function SummaryScreen() {
                               ? 'note'
                               : 'topic',
                     });
+                    void recordDailyGlowEvent({
+                        type: 'summary_generated',
+                        fromNote: Boolean(payload.content),
+                        fromFile: Boolean(payload.extractionId),
+                        wordCount: payload.content
+                            ? payload.content.trim().split(/\s+/).filter(Boolean).length
+                            : undefined,
+                    });
                     setOpenedFromCreator(true);
                     setActiveTab('notes');
                     setViewingSummary(summary);
@@ -299,6 +310,21 @@ export default function SummaryScreen() {
         },
         [reduceMotion],
     );
+
+    useEffect(() => {
+        if (!params.summaryId) return;
+        let active = true;
+        void getSummaryById(String(params.summaryId)).then((found) => {
+            if (!active || !found) return;
+            setOpenedFromCreator(false);
+            setActiveTab('notes');
+            setViewingSummary(found);
+            void recordDailyGlowEvent({ type: 'summary_opened' });
+        });
+        return () => {
+            active = false;
+        };
+    }, [params.summaryId]);
 
     useEffect(() => {
         if (params.fromNote !== 'true') return;
@@ -395,6 +421,7 @@ export default function SummaryScreen() {
                 mimeType: 'application/pdf',
                 dialogTitle: formatMathPlainText(viewingSummary.title || 'Summary'),
             });
+            void recordDailyGlowEvent({ type: 'summary_exported' });
         } catch {
             Alert.alert('Export failed', 'Could not export this summary as a PDF right now.');
         } finally {
@@ -493,6 +520,14 @@ export default function SummaryScreen() {
             pendingSummaryRef.current = summary;
             posthog.capture('summary_generated', {
                 source: mode === 'file' ? 'file' : noteContentRef.current ? 'note' : 'topic',
+            });
+            void recordDailyGlowEvent({
+                type: 'summary_generated',
+                fromNote: Boolean(noteContentRef.current),
+                fromFile: mode === 'file',
+                wordCount: noteContentRef.current
+                    ? noteContentRef.current.trim().split(/\s+/).filter(Boolean).length
+                    : undefined,
             });
             await loadSummaries();
         } catch (e: any) {
@@ -608,6 +643,10 @@ export default function SummaryScreen() {
                             if (openedFromCreator && isGuest) {
                                 setOpenedFromCreator(false);
                                 router.push('/(onboarding)/save-study-plan?reason=trial_complete' as any);
+                                return;
+                            }
+                            if (params.summaryId) {
+                                handleNavigateBack();
                                 return;
                             }
                             if (openedFromCreator) {
@@ -1175,8 +1214,8 @@ export default function SummaryScreen() {
                     </Animated.View>
                 </View>
 
-                {/* 3. Recent Summaries Section (Pro only) */}
-                {isPro && pastSummaries.length > 0 ? (
+                {/* 3. Recent Summaries Section */}
+                {pastSummaries.length > 0 ? (
                     <View style={styles.savedSection}>
                         <Text style={styles.sectionHeader}>RECENT SUMMARIES</Text>
                         <View style={styles.groupCard}>
@@ -1190,6 +1229,7 @@ export default function SummaryScreen() {
                                             setOpenedFromCreator(true);
                                             setActiveTab('notes');
                                             setViewingSummary(s);
+                                            void recordDailyGlowEvent({ type: 'summary_opened' });
                                         }}
                                     >
                                         {({ pressed }) => (

@@ -12,6 +12,7 @@ import {
 import { useRouter } from "superwall/navigation";
 import { Button } from "@/components/Button";
 import { classifyIntroOffer, PlanSelector, type PlanId } from "@/components/PlanSelector";
+import { SkeemeBackdrop } from "@/components/SkeemeBackdrop";
 import { SkeemyMascot } from "@/components/SkeemyMascot";
 import pictureIcon from "@/assets/icons/Picture--Streamline-Stickies.svg";
 import docIcon from "@/assets/icons/Cloud-Data-Transfer--Streamline-Stickies.svg";
@@ -164,82 +165,92 @@ export default function Index() {
 
   return (
     <main className="sheet-page" data-open={isOpen ? "true" : "false"}>
-      <header className="sheet-hero sw-reveal">
-        {isDailyGate ? (
-          <SkeemyMascot size={110} alt={t("sheet.mascotAlt")} />
-        ) : (
-          <div className="feature-icon-badge" aria-hidden="true">
-            <img
-              className="feature-icon-img"
-              src={iconByFeature[feature]}
-              alt=""
-              draggable={false}
-            />
+      <SkeemeBackdrop compact />
+
+      <div className="sheet-content">
+        <header className="sheet-hero sw-reveal sw-reveal--hero">
+          {isDailyGate ? (
+            <SkeemyMascot size={96} alt={t("sheet.mascotAlt")} />
+          ) : (
+            <div className="feature-icon-badge" aria-hidden="true">
+              <img
+                className="feature-icon-img"
+                src={iconByFeature[feature]}
+                alt=""
+                draggable={false}
+              />
+            </div>
+          )}
+        </header>
+
+        <section className="glass-card glass-card--sheet sw-reveal sw-reveal--d1">
+          <div className="sheet-card-header">
+            <h2>{headline}</h2>
+            <p className="sheet-body">{body}</p>
           </div>
-        )}
-        <h2>{headline}</h2>
-        <p className="sheet-body">{body}</p>
-      </header>
 
-      <section className="sheet-plans-wrap sw-reveal sw-reveal--d1">
-        <PlanSelector selected={selectedPlan} onSelect={setSelectedPlan} compact />
-      </section>
+          <PlanSelector selected={selectedPlan} onSelect={setSelectedPlan} compact />
 
-      <button
-        type="button"
-        className="see-all-btn sw-reveal sw-reveal--d1"
-        onClick={() => {
-          haptics.light();
-          router.push("plans");
-        }}
-      >
-        {t("sheet.seeAllBenefits")}
-      </button>
-
-      <div className="sheet-actions sw-reveal sw-reveal--d2">
-        {notice ? (
-          <p className="notice" role="status">
-            {notice}
-          </p>
-        ) : null}
-
-        <Button
-          variant="primary"
-          onClick={async () => {
-            haptics.light();
-            setNotice(undefined);
-            const result = await purchase(selectedPlan);
-            if (result.status === "completed") haptics.success();
-            else if (result.status === "failed") setNotice(t("purchase.failed"));
-          }}
-        >
-          {ctaLabel}
-        </Button>
-
-        <Button
-          variant="ghost"
-          onClick={() => {
-            haptics.light();
-            close();
-          }}
-        >
-          {dismissLabel}
-        </Button>
-
-        <div className="legal-row">
           <button
             type="button"
-            className="link"
+            className="see-all-btn"
+            onClick={() => {
+              haptics.light();
+              router.push("plans");
+            }}
+          >
+            {t("sheet.seeAllBenefits")}
+          </button>
+
+          {notice ? (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          ) : null}
+
+          <Button
+            variant="primary"
+            className="cta-shine"
             onClick={async () => {
               haptics.light();
               setNotice(undefined);
-              const result = await restore();
-              if (result.status === "restored") haptics.success();
-              setNotice(result.status === "restored" ? t("restore.restored") : t("restore.failed"));
+              const result = await purchase(selectedPlan);
+              if (result.status === "completed") haptics.success();
+              else if (result.status === "failed") setNotice(t("purchase.failed"));
             }}
           >
-            {t("sheet.restore")}
-          </button>
+            {ctaLabel}
+          </Button>
+        </section>
+
+        <div className="sheet-footer sw-reveal sw-reveal--d2">
+          <Button
+            variant="ghost"
+            onClick={() => {
+              haptics.light();
+              close();
+            }}
+          >
+            {dismissLabel}
+          </Button>
+
+          <div className="legal-row">
+            <button
+              type="button"
+              className="link"
+              onClick={async () => {
+                haptics.light();
+                setNotice(undefined);
+                const result = await restore();
+                if (result.status === "restored") haptics.success();
+                setNotice(
+                  result.status === "restored" ? t("restore.restored") : t("restore.failed"),
+                );
+              }}
+            >
+              {t("sheet.restore")}
+            </button>
+          </div>
         </div>
       </div>
     </main>

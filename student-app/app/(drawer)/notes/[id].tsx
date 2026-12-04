@@ -40,7 +40,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as ExpoHaptics from 'expo-haptics';
-import { ArrowLeft, Check, CheckSquare, List, ListOrdered, Lock, Share, X } from 'lucide-react-native';
+import { ArrowLeft, Check, CheckSquare, List, ListOrdered, Lock, Plus, Share, X } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { NoteDrawingModal } from '@/components/notes/NoteDrawingModal';
 import PictureIcon from '@/assets/icons/streamline-stickies-duo/Picture--Streamline-Stickies.svg';
@@ -62,6 +62,10 @@ import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 import { haptics } from '@/lib/haptics';
 import { createDeckFromTopic } from '@/lib/flashcardsService';
 import { checkIsOffline, getFriendlyErrorMessage } from '@/lib/api';
+import { recordDailyGlowEvent } from '@/lib/dailyGlowTasks';
+import { isProUser } from '@/lib/plan';
+
+const SPARK_COUNT_STOPS = [5, 10, 15, 20, 30] as const;
 import {
     AUTOSAVE_INTERVAL_MS,
     countWords,
@@ -76,6 +80,48 @@ import {
     type NoteSketch,
     type StudyNote,
 } from '@/lib/notesService';
+
+const CHECK_LINE_RE = /^(☐ |☑ )/;
+
+type ChecklistBlock =
+    | { kind: 'text'; key: string; startLine: number; endLine: number; text: string }
+    | { kind: 'check'; key: string; lineIdx: number; checked: boolean; text: string };
+
+function parseChecklistBlocks(source: string, scopeKey: string): ChecklistBlock[] {
+    const lines = source.split('\n');
+    const blocks: ChecklistBlock[] = [];
+    let textStart: number | null = null;
+
+    const flushText = (endIdx: number) => {
+        if (textStart === null) return;
+        blocks.push({
+            kind: 'text',
+            key: `${scopeKey}_txt_${textStart}_${endIdx}`,
+            startLine: textStart,
+            endLine: endIdx,
+            text: lines.slice(textStart, endIdx + 1).join('\n'),
+        });
+        textStart = null;
+    };
+
+    for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (line.startsWith('☐ ') || line.startsWith('☑ ')) {
+            flushText(i - 1);
+            blocks.push({
+                kind: 'check',
+                key: `${scopeKey}_check_${i}`,
+                lineIdx: i,
+                checked: line.startsWith('☑ '),
+                text: line.slice(2),
+            });
+        } else if (textStart === null) {
+            textStart = i;
+        }
+    }
+    flushText(lines.length - 1);
+    return blocks;
+}
 
 function buildCleanNoteTitle(rawTitle: string, docName?: string, body?: string): string {
     const explicit = rawTitle.trim();
@@ -101,49 +147,63 @@ function ExtractionProgressBar({
     trackColor: string;
     fillColor: string;
 }) {
-    const progress = useSharedValue(0.08);
+    const [trackWidth, setTrackWidth] = useState(0);
+    const shimmer = useSharedValue(0);
 
     useEffect(() => {
-        progress.value = withSequence(
-            withTiming(0.55, {
-                duration: 1600,
-                easing: Easing.out(Easing.cubic),
+        shimmer.value = 0;
+        shimmer.value = withRepeat(
+            withTiming(1, {
+                duration: 1150,
+                easing: Easing.inOut(Easing.ease),
             }),
-            withTiming(0.9, {
-                duration: 5500,
-                easing: Easing.out(Easing.quad),
-            }),
+            -1,
+            false,
         );
         return () => {
-            cancelAnimation(progress);
+            cancelAnimation(shimmer);
         };
-    }, [progress]);
+    }, [shimmer]);
 
-    const fillStyle = useAnimatedStyle(() => ({
-        width: `${Math.round(progress.value * 100)}%`,
-    }));
+    const barWidth = Math.max(48, Math.round(trackWidth * 0.42));
+    const fillStyle = useAnimatedStyle(() => {
+        const travel = trackWidth + barWidth;
+        const tx = -barWidth + shimmer.value * travel;
+        return {
+            width: barWidth,
+            transform: [{ translateX: tx }],
+        };
+    }, [trackWidth, barWidth]);
 
     return (
         <View
             accessibilityRole="progressbar"
+            onLayout={(e) => {
+                const w = e.nativeEvent.layout.width;
+                if (w > 0 && w !== trackWidth) {
+                    setTrackWidth(w);
+                }
+            }}
             style={{
                 height: 4,
                 borderRadius: 999,
                 backgroundColor: trackColor,
                 overflow: 'hidden',
-                marginTop: 6,
+                marginTop: 7,
             }}
         >
-            <Animated.View
-                style={[
-                    {
-                        height: '100%',
-                        borderRadius: 999,
-                        backgroundColor: fillColor,
-                    },
-                    fillStyle,
-                ]}
-            />
+            {trackWidth > 0 ? (
+                <Animated.View
+                    style={[
+                        {
+                            height: '100%',
+                            borderRadius: 999,
+                            backgroundColor: fillColor,
+                        },
+                        fillStyle,
+                    ]}
+                />
+            ) : null}
         </View>
     );
 }
@@ -371,10 +431,7 @@ export default function NoteEditorScreen() {
     const advanceWalkthrough = useGuestWalkthroughStore((s) => s.advanceTo);
     const setPendingTransform = useGuestWalkthroughStore((s) => s.setPendingTransform);
 
-    const isPro =
-        user?.plan_name === 'pro' ||
-        user?.plan_name === 'max' ||
-        user?.is_premium === true;
+    const isPro = isProUser(user, isGuest);
 
     const isNewParam = !params.id || params.id === 'new';
 
@@ -399,15 +456,70 @@ export default function NoteEditorScreen() {
         'summary' | 'quiz' | 'flashcards' | null
     >(null);
     const [sparkMenuOpen, setSparkMenuOpen] = useState(false);
+    const [sparkPickerTarget, setSparkPickerTarget] = useState<'quiz' | 'flashcards' | null>(null);
     const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+    const [dockOpen, setDockOpen] = useState(false);
+    const [keyboardHeight, setKeyboardHeight] = useState(0);
+    const isKeyboardOpen = keyboardHeight > 0;
     const [sketches, setSketches] = useState<NoteSketch[]>([]);
     const [drawingModalVisible, setDrawingModalVisible] = useState(false);
     const [editingSketch, setEditingSketch] = useState<NoteSketch | null>(null);
     const [isDraggingImage, setIsDraggingImage] = useState(false);
 
+    const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    const scrollOffsetRef = useRef(0);
+    const scrollViewportHeightRef = useRef(0);
+    const prevContentHeightRef = useRef(0);
+    const isTypingNearEndRef = useRef(false);
+
+    useEffect(() => {
+        let keyboardScrollTimer: ReturnType<typeof setTimeout> | null = null;
+        const showEvent =
+            Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+        const hideEvent =
+            Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+        const showSub = Keyboard.addListener(showEvent, (e) => {
+            setKeyboardHeight(e.endCoordinates?.height ?? 0);
+            if (isTypingNearEndRef.current) {
+                if (keyboardScrollTimer) clearTimeout(keyboardScrollTimer);
+                keyboardScrollTimer = setTimeout(() => {
+                    scrollViewRef.current?.scrollToEnd({ animated: true });
+                }, 80);
+            }
+        });
+        const hideSub = Keyboard.addListener(hideEvent, () => {
+            if (keyboardScrollTimer) {
+                clearTimeout(keyboardScrollTimer);
+                keyboardScrollTimer = null;
+            }
+            setKeyboardHeight(0);
+            setDockOpen(false);
+            setFormatMenuOpen(false);
+        });
+        return () => {
+            if (keyboardScrollTimer) clearTimeout(keyboardScrollTimer);
+            showSub.remove();
+            hideSub.remove();
+        };
+    }, []);
+
     const titleInputRef = useRef<RNTextInput>(null);
     const bodySelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+    const checklistInputRefs = useRef<
+        Record<string, React.ComponentRef<typeof RNTextInput> | null>
+    >({});
+    const pendingFocusCheckKeyRef = useRef<string | null>(null);
     const savedMorphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        const targetKey = pendingFocusCheckKeyRef.current;
+        if (!targetKey) return;
+        const timer = setTimeout(() => {
+            pendingFocusCheckKeyRef.current = null;
+            checklistInputRefs.current[targetKey]?.focus();
+        }, 30);
+        return () => clearTimeout(timer);
+    }, [body]);
 
     // Load existing note if editing
     useEffect(() => {
@@ -485,9 +597,14 @@ export default function NoteEditorScreen() {
                     ExpoHaptics.NotificationFeedbackType.Success,
                     true,
                 );
+                void recordDailyGlowEvent({
+                    type: 'note_saved',
+                    wordCount: countWords(body),
+                    isUpdate: !isNewParam,
+                });
             }
         },
-        [hasContent, noteId, title, body, images, documents, sketches, createdAt],
+        [hasContent, noteId, title, body, images, documents, sketches, createdAt, isNewParam],
     );
 
     // Autosave every 5 minutes when dirty
@@ -625,19 +742,30 @@ export default function NoteEditorScreen() {
     ]);
 
     const openPaywall = useCallback(
-        (feature: 'notes_image' | 'notes_doc') => {
+        (
+            feature: 'notes_image' | 'notes_doc' | 'quiz_length' | 'flashcard_length',
+            count?: number,
+        ) => {
             void haptics.selectionAsync();
             if (isGuest) {
                 router.push('/(onboarding)/save-study-plan?reason=upgrade' as any);
                 return;
             }
             Keyboard.dismiss();
-            useUpgradeFlowStore.getState().setPendingAction({ type: feature });
+            if (feature === 'quiz_length' || feature === 'flashcard_length') {
+                useUpgradeFlowStore.getState().setPendingAction({
+                    type: feature,
+                    count: count ?? 15,
+                });
+            } else {
+                useUpgradeFlowStore.getState().setPendingAction({ type: feature });
+            }
             router.push({
                 pathname: '/paywall' as any,
                 params: {
                     placement: 'feature_gate_trigger',
                     feature,
+                    ...(count ? { count: String(count) } : {}),
                 },
             });
         },
@@ -658,7 +786,7 @@ export default function NoteEditorScreen() {
             const prevLine = lines[lines.length - 1] ?? '';
 
             // Pressing Return on an empty list item exits the list cleanly
-            if (/^(\s*)(• |☐ |\d+\. )$/.test(prevLine)) {
+            if (/^(\s*)(• |☐ |☑ |\d+\. )$/.test(prevLine)) {
                 const withoutEmpty = lines.slice(0, -1).join('\n');
                 setBody(withoutEmpty ? `${withoutEmpty}\n` : '');
                 setIsDirty(true);
@@ -669,7 +797,7 @@ export default function NoteEditorScreen() {
                 setIsDirty(true);
                 return;
             }
-            if (prevLine.startsWith('☐ ')) {
+            if (prevLine.startsWith('☐ ') || prevLine.startsWith('☑ ')) {
                 setBody(`${nextText}☐ `);
                 setIsDirty(true);
                 return;
@@ -699,8 +827,12 @@ export default function NoteEditorScreen() {
             };
 
             if (!body.trim()) {
+                if (kind === 'check') {
+                    pendingFocusCheckKeyRef.current = 'body_check_0';
+                }
                 setBody(prefixFor(''));
                 setIsDirty(true);
+                void recordDailyGlowEvent({ type: 'note_formatted', kind });
                 return;
             }
 
@@ -709,6 +841,7 @@ export default function NoteEditorScreen() {
             const lineEndIdx = body.indexOf('\n', cursor);
             const lineEnd = lineEndIdx === -1 ? body.length : lineEndIdx;
             const currentLine = body.slice(lineStart, lineEnd);
+            const lineIdx = body.slice(0, lineStart).split('\n').length - 1;
 
             const prevLineEnd = lineStart > 0 ? lineStart - 1 : -1;
             const prevLineStart =
@@ -716,25 +849,33 @@ export default function NoteEditorScreen() {
             const prevLine = prevLineEnd >= 0 ? body.slice(prevLineStart, prevLineEnd) : '';
 
             // Toggle off if the current line already has this exact list prefix
-            const existingPrefix = currentLine.match(/^(• |☐ |\d+\. )/);
+            const existingPrefix = currentLine.match(/^(• |☐ |☑ |\d+\. )/);
             const targetPrefix = prefixFor(prevLine);
             let updatedLine: string;
             if (
                 existingPrefix &&
                 ((kind === 'bullet' && existingPrefix[0] === '• ') ||
-                    (kind === 'check' && existingPrefix[0] === '☐ ') ||
+                    (kind === 'check' &&
+                        (existingPrefix[0] === '☐ ' || existingPrefix[0] === '☑ ')) ||
                     (kind === 'number' && /^\d+\. $/.test(existingPrefix[0])))
             ) {
                 updatedLine = currentLine.slice(existingPrefix[0].length);
             } else if (existingPrefix) {
                 updatedLine = targetPrefix + currentLine.slice(existingPrefix[0].length);
+                if (kind === 'check') {
+                    pendingFocusCheckKeyRef.current = `body_check_${lineIdx}`;
+                }
             } else {
                 updatedLine = targetPrefix + currentLine;
+                if (kind === 'check') {
+                    pendingFocusCheckKeyRef.current = `body_check_${lineIdx}`;
+                }
             }
 
             const nextBody = body.slice(0, lineStart) + updatedLine + body.slice(lineEnd);
             setBody(nextBody);
             setIsDirty(true);
+            void recordDailyGlowEvent({ type: 'note_formatted', kind });
         },
         [body],
     );
@@ -755,10 +896,14 @@ export default function NoteEditorScreen() {
         setIsDirty(true);
         setDrawingModalVisible(false);
         setEditingSketch(null);
+        void recordDailyGlowEvent({
+            type: 'note_sketch_saved',
+            isHighlighter: saved.strokes?.some((s) => s.tool === 'highlighter'),
+        });
     }, []);
 
     const handleTransformNote = useCallback(
-        async (target: 'summary' | 'quiz' | 'flashcards') => {
+        async (target: 'summary' | 'quiz' | 'flashcards', requestedCount?: number) => {
             if (startingTransform) return;
             void haptics.selectionAsync();
             if (!hasContent) return;
@@ -767,6 +912,11 @@ export default function NoteEditorScreen() {
                 router.push('/(onboarding)/save-study-plan?reason=limit' as any);
                 return;
             }
+
+            const liveUser = useAuthStore.getState().user;
+            const liveIsGuest = useAuthStore.getState().isGuest;
+            const maxAllowed = isPro || isProUser(liveUser, liveIsGuest) ? 30 : 10;
+            const resolvedCount = Math.min(maxAllowed, Math.max(5, requestedCount ?? 5));
 
             setStartingTransform(target);
             try {
@@ -784,8 +934,9 @@ export default function NoteEditorScreen() {
                 }
 
                 if (target === 'flashcards') {
+                    void recordDailyGlowEvent({ type: 'spark_launched', target: 'flashcards' });
                     // Skip the Create Flashcards form completely — create deck & stream immediately from note content.
-                    const cardCount = 5;
+                    const cardCount = resolvedCount;
                     if (await checkIsOffline()) {
                         if (combinedContent) {
                             useGuestWalkthroughStore
@@ -839,8 +990,11 @@ export default function NoteEditorScreen() {
                     extractionId: firstExtractedDoc?.extractionId,
                     docName: firstExtractedDoc?.name,
                     target,
+                    count: target === 'quiz' ? resolvedCount : undefined,
                     createdAt: Date.now(),
                 });
+
+                void recordDailyGlowEvent({ type: 'spark_launched', target });
 
                 if (target === 'summary') {
                     router.push('/(drawer)/summary?fromNote=true&autoStart=true' as any);
@@ -863,6 +1017,7 @@ export default function NoteEditorScreen() {
             startingTransform,
             hasContent,
             isGuest,
+            isPro,
             walkthroughStep,
             persistCurrentNote,
             title,
@@ -1040,6 +1195,7 @@ export default function NoteEditorScreen() {
                 };
                 setImages((prev) => [...prev, newImg]);
                 setIsDirty(true);
+                void recordDailyGlowEvent({ type: 'note_image_added' });
             }
         } catch {
             Alert.alert('Image error', 'Could not open your photo library.');
@@ -1063,6 +1219,7 @@ export default function NoteEditorScreen() {
                 }
                 setBody(combinedBody);
                 setIsDirty(true);
+                void recordDailyGlowEvent({ type: 'note_doc_extracted' });
                 void haptics.notificationAsync(
                     ExpoHaptics.NotificationFeedbackType.Success,
                     true,
@@ -1121,25 +1278,58 @@ export default function NoteEditorScreen() {
         }
     }, [isPro, documents.length, openPaywall, handleExtractDocument]);
 
-    // After upgrading from Notes Image or 2nd Doc gate, immediately open the requested picker.
+    const completedActionHandlersRef = useRef({
+        handleAddImage,
+        handleAddDocument,
+        handleTransformNote,
+    });
+    completedActionHandlersRef.current = {
+        handleAddImage,
+        handleAddDocument,
+        handleTransformNote,
+    };
+    const completedActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (completedActionTimerRef.current) {
+                clearTimeout(completedActionTimerRef.current);
+                completedActionTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    // After upgrading from Notes Image, 2nd Doc, or Spark count gate, immediately continue.
     useFocusEffect(
         useCallback(() => {
             if (!isPro) return;
             const completed = useUpgradeFlowStore
                 .getState()
                 .consumeCompletedAction(
-                    (a) => a.type === 'notes_image' || a.type === 'notes_doc',
+                    (a) =>
+                        a.type === 'notes_image' ||
+                        a.type === 'notes_doc' ||
+                        a.type === 'quiz_length' ||
+                        a.type === 'flashcard_length',
                 );
             if (!completed) return;
-            const timer = setTimeout(() => {
+            if (completedActionTimerRef.current) {
+                clearTimeout(completedActionTimerRef.current);
+            }
+            completedActionTimerRef.current = setTimeout(() => {
+                completedActionTimerRef.current = null;
+                const handlers = completedActionHandlersRef.current;
                 if (completed.type === 'notes_image') {
-                    void handleAddImage();
+                    void handlers.handleAddImage();
                 } else if (completed.type === 'notes_doc') {
-                    void handleAddDocument();
+                    void handlers.handleAddDocument();
+                } else if (completed.type === 'quiz_length') {
+                    void handlers.handleTransformNote('quiz', completed.count);
+                } else if (completed.type === 'flashcard_length') {
+                    void handlers.handleTransformNote('flashcards', completed.count);
                 }
             }, 220);
-            return () => clearTimeout(timer);
-        }, [isPro, handleAddImage, handleAddDocument]),
+        }, [isPro]),
     );
 
     const handleSharePdf = async () => {
@@ -1154,6 +1344,7 @@ export default function NoteEditorScreen() {
                 mimeType: 'application/pdf',
                 dialogTitle: title.trim() || 'Skeeme Note',
             });
+            void recordDailyGlowEvent({ type: 'note_pdf_exported' });
         } catch {
             Alert.alert('Export failed', 'Could not export this note as a PDF.');
         } finally {
@@ -1181,16 +1372,42 @@ export default function NoteEditorScreen() {
         hasTransformableContent &&
         (walkthroughStep === 'pick_transform' || walkthroughStep === 'trial_active');
 
+    const closeSparkMenu = () => {
+        setSparkMenuOpen(false);
+        setSparkPickerTarget(null);
+    };
+
     const handleToggleSparkMenu = () => {
         if (!hasTransformableContent || isGuestWalkthroughActive) return;
         void haptics.selectionAsync();
         Keyboard.dismiss();
+        setSparkPickerTarget(null);
         setSparkMenuOpen((prev) => !prev);
     };
 
     const handleSelectSpark = (target: 'summary' | 'quiz' | 'flashcards') => {
-        setSparkMenuOpen(false);
-        void handleTransformNote(target);
+        if (target === 'summary') {
+            closeSparkMenu();
+            void handleTransformNote('summary');
+            return;
+        }
+        void haptics.selectionAsync();
+        setSparkPickerTarget(target);
+    };
+
+    const handleSelectSparkCount = (count: number) => {
+        if (!sparkPickerTarget) return;
+        const target = sparkPickerTarget;
+        if (!isPro && count > 10) {
+            closeSparkMenu();
+            openPaywall(
+                target === 'quiz' ? 'quiz_length' : 'flashcard_length',
+                count,
+            );
+            return;
+        }
+        closeSparkMenu();
+        void handleTransformNote(target, count);
     };
 
     const topBarTopPadding = Math.max(insets.top, 16) + 6;
@@ -1198,6 +1415,234 @@ export default function NoteEditorScreen() {
     const bottomFadeColors: readonly [string, string, string] = T.isDark
         ? ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.78)', '#000000']
         : ['rgba(247, 249, 252, 0)', 'rgba(247, 249, 252, 0.84)', '#F7F9FC'];
+
+    const bottomBarPaddingBottom = Math.max(insets.bottom, 12) + 8;
+    const dockBottom = keyboardHeight + 12;
+    const formatPopoverBottom = dockBottom + 64;
+
+    const renderTextWithChecklists = ({
+        sourceText,
+        scopeKey,
+        onUpdate,
+        placeholder,
+        inputStyle,
+        isTail,
+    }: {
+        sourceText: string;
+        scopeKey: string;
+        onUpdate: (next: string) => void;
+        placeholder?: string;
+        inputStyle: any;
+        isTail: boolean;
+    }) => {
+        const hasChecklist = sourceText
+            .split('\n')
+            .some((line) => CHECK_LINE_RE.test(line));
+
+        if (!hasChecklist) {
+            return (
+                <TextInput
+                    placeholder={placeholder}
+                    placeholderTextColor={T.textMuted}
+                    value={sourceText}
+                    onChangeText={onUpdate}
+                    onSelectionChange={(e) => {
+                        bodySelectionRef.current = e.nativeEvent.selection;
+                        isTypingNearEndRef.current = Boolean(
+                            isTail && e.nativeEvent.selection.end >= sourceText.length - 60,
+                        );
+                    }}
+                    onFocus={() => {
+                        setActiveParagraphIndex(bodyParagraphs.length);
+                        isTypingNearEndRef.current = Boolean(
+                            isTail && bodySelectionRef.current.end >= sourceText.length - 60,
+                        );
+                    }}
+                    multiline
+                    scrollEnabled={false}
+                    textAlignVertical="top"
+                    style={inputStyle}
+                />
+            );
+        }
+
+        const blocks = parseChecklistBlocks(sourceText, scopeKey);
+        const lastBlock = blocks[blocks.length - 1];
+
+        return (
+            <View style={styles.checkFlow}>
+                {blocks.map((block, idx) => {
+                    if (block.kind === 'check') {
+                        return (
+                            <View key={block.key} style={styles.checkRow}>
+                                <TouchableOpacity
+                                    activeOpacity={0.7}
+                                    accessibilityRole="checkbox"
+                                    accessibilityState={{ checked: block.checked }}
+                                    accessibilityLabel={
+                                        block.text
+                                            ? `${block.text}, ${block.checked ? 'checked' : 'unchecked'}`
+                                            : block.checked
+                                              ? 'Checked item'
+                                              : 'Unchecked item'
+                                    }
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        const lines = sourceText.split('\n');
+                                        const cur = lines[block.lineIdx] ?? '';
+                                        if (cur.startsWith('☑ ')) {
+                                            lines[block.lineIdx] = `☐ ${cur.slice(2)}`;
+                                        } else if (cur.startsWith('☐ ')) {
+                                            lines[block.lineIdx] = `☑ ${cur.slice(2)}`;
+                                        }
+                                        onUpdate(lines.join('\n'));
+                                    }}
+                                    style={styles.checkCircleHit}
+                                >
+                                    <View
+                                        style={[
+                                            styles.checkCircle,
+                                            block.checked && styles.checkCircleChecked,
+                                        ]}
+                                    >
+                                        {block.checked ? (
+                                            <Check
+                                                size={13}
+                                                color="#FFFFFF"
+                                                strokeWidth={3.2}
+                                            />
+                                        ) : null}
+                                    </View>
+                                </TouchableOpacity>
+
+                                <TextInput
+                                    ref={(el) => {
+                                        checklistInputRefs.current[block.key] = el;
+                                    }}
+                                    value={block.text}
+                                    placeholder="List item"
+                                    placeholderTextColor={T.textMuted}
+                                    multiline
+                                    scrollEnabled={false}
+                                    onFocus={() => {
+                                        isTypingNearEndRef.current = Boolean(
+                                            isTail && idx >= blocks.length - 2,
+                                        );
+                                    }}
+                                    onChangeText={(nextItemText) => {
+                                        const lines = sourceText.split('\n');
+                                        if (nextItemText.includes('\n')) {
+                                            const nlIdx = nextItemText.indexOf('\n');
+                                            const before = nextItemText.slice(0, nlIdx);
+                                            const after = nextItemText
+                                                .slice(nlIdx + 1)
+                                                .replace(/\n/g, ' ');
+                                            if (block.text.trim() === '' && after === '') {
+                                                lines[block.lineIdx] = '';
+                                            } else {
+                                                lines[block.lineIdx] = `${block.checked ? '☑ ' : '☐ '}${before}`;
+                                                lines.splice(
+                                                    block.lineIdx + 1,
+                                                    0,
+                                                    `☐ ${after}`,
+                                                );
+                                                pendingFocusCheckKeyRef.current = `${scopeKey}_check_${block.lineIdx + 1}`;
+                                            }
+                                            onUpdate(lines.join('\n'));
+                                            return;
+                                        }
+                                        lines[block.lineIdx] = `${block.checked ? '☑ ' : '☐ '}${nextItemText}`;
+                                        onUpdate(lines.join('\n'));
+                                    }}
+                                    onKeyPress={(e) => {
+                                        if (
+                                            e.nativeEvent.key === 'Backspace' &&
+                                            block.text === ''
+                                        ) {
+                                            const lines = sourceText.split('\n');
+                                            if (lines.length > 1) {
+                                                lines.splice(block.lineIdx, 1);
+                                            } else {
+                                                lines[block.lineIdx] = '';
+                                            }
+                                            onUpdate(lines.join('\n'));
+                                        }
+                                    }}
+                                    style={[
+                                        styles.checkInput,
+                                        block.checked && styles.checkInputChecked,
+                                    ]}
+                                />
+                            </View>
+                        );
+                    }
+
+                    return (
+                        <TextInput
+                            key={block.key}
+                            placeholder={idx === 0 ? placeholder : undefined}
+                            placeholderTextColor={T.textMuted}
+                            value={block.text}
+                            multiline
+                            scrollEnabled={false}
+                            textAlignVertical="top"
+                            onFocus={() => {
+                                isTypingNearEndRef.current = Boolean(
+                                    isTail && idx === blocks.length - 1,
+                                );
+                            }}
+                            onChangeText={(nextSegment) => {
+                                const lines = sourceText.split('\n');
+                                const replacement = nextSegment.split('\n');
+                                lines.splice(
+                                    block.startLine,
+                                    block.endLine - block.startLine + 1,
+                                    ...replacement,
+                                );
+                                onUpdate(lines.join('\n'));
+                            }}
+                            style={styles.checkTextBlock}
+                        />
+                    );
+                })}
+
+                {isTail && lastBlock?.kind === 'check' ? (
+                    <TextInput
+                        placeholder="Continue writing..."
+                        placeholderTextColor={T.textMuted}
+                        value=""
+                        multiline
+                        scrollEnabled={false}
+                        textAlignVertical="top"
+                        onFocus={() => {
+                            isTypingNearEndRef.current = true;
+                        }}
+                        onChangeText={(typed) => {
+                            if (!typed) return;
+                            isTypingNearEndRef.current = true;
+                            onUpdate(`${sourceText}\n${typed}`);
+                        }}
+                        style={styles.checkTailInput}
+                    />
+                ) : null}
+            </View>
+        );
+    };
+
+    const extractingDoc = useMemo(
+        () =>
+            isExtractingDocId
+                ? documents.find((d) => d.id === isExtractingDocId)
+                : undefined,
+        [documents, isExtractingDocId],
+    );
+    const settledDocuments = useMemo(
+        () =>
+            isExtractingDocId
+                ? documents.filter((d) => d.id !== isExtractingDocId)
+                : documents,
+        [documents, isExtractingDocId],
+    );
 
     return (
         <KeyboardAvoidingView
@@ -1280,21 +1725,49 @@ export default function NoteEditorScreen() {
 
             {/* Main Canvas */}
             <ScrollView
+                ref={scrollViewRef}
                 style={styles.scroll}
                 contentContainerStyle={[
                     styles.scrollContent,
                     {
-                        paddingBottom:
-                            Math.max(insets.bottom, 20) +
-                            (showTransformWalkthrough ? 250 : 180),
+                        paddingBottom: isKeyboardOpen
+                            ? 140
+                            : Math.max(insets.bottom, 20) +
+                              (showTransformWalkthrough ? 250 : 180),
                     },
                 ]}
                 showsVerticalScrollIndicator={false}
                 scrollEnabled={!isDraggingImage}
-                keyboardDismissMode="on-drag"
+                automaticallyAdjustKeyboardInsets={false}
+                keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
                 keyboardShouldPersistTaps="handled"
+                scrollEventThrottle={16}
+                onLayout={(e) => {
+                    scrollViewportHeightRef.current = e.nativeEvent.layout.height;
+                }}
+                onScroll={(e) => {
+                    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+                }}
+                onContentSizeChange={(_w, h) => {
+                    const prevH = prevContentHeightRef.current;
+                    prevContentHeightRef.current = h;
+                    if (
+                        isKeyboardOpen &&
+                        isTypingNearEndRef.current &&
+                        prevH > 0 &&
+                        h > prevH
+                    ) {
+                        const maxScrollY = Math.max(
+                            0,
+                            h - scrollViewportHeightRef.current,
+                        );
+                        scrollViewRef.current?.scrollTo({
+                            y: maxScrollY,
+                            animated: false,
+                        });
+                    }
+                }}
                 onScrollBeginDrag={() => {
-                    Keyboard.dismiss();
                     if (formatMenuOpen) setFormatMenuOpen(false);
                 }}
             >
@@ -1317,7 +1790,11 @@ export default function NoteEditorScreen() {
                         setTitle(next);
                         setIsDirty(true);
                     }}
+                    onFocus={() => {
+                        isTypingNearEndRef.current = false;
+                    }}
                     multiline
+                    scrollEnabled={false}
                     blurOnSubmit
                     returnKeyType="next"
                     style={styles.titleInput}
@@ -1331,21 +1808,48 @@ export default function NoteEditorScreen() {
                     </Text>
                 </View>
 
-                {/* Body + Inline Moveable Images */}
+                {/* Active Document Extraction Banner (pinned above body so it's immediately visible) */}
+                {extractingDoc ? (
+                    <View style={styles.extractingBanner}>
+                        <ActivityIndicator size="small" color={T.primary} />
+                        <View style={styles.docTextCol}>
+                            <Text numberOfLines={1} style={styles.docName}>
+                                {`Extracting ${extractingDoc.name}…`}
+                            </Text>
+                            <ExtractionProgressBar
+                                trackColor={T.borderLight}
+                                fillColor={T.primary}
+                            />
+                        </View>
+                        <TouchableOpacity
+                            activeOpacity={0.75}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Cancel ${extractingDoc.name}`}
+                            onPress={() => {
+                                void haptics.selectionAsync();
+                                setIsExtractingDocId(null);
+                                setDocuments((prev) =>
+                                    prev.filter((d) => d.id !== extractingDoc.id),
+                                );
+                                setIsDirty(true);
+                            }}
+                            style={styles.docRemoveBtn}
+                        >
+                            <X size={16} color={T.textMuted} strokeWidth={2.4} />
+                        </TouchableOpacity>
+                    </View>
+                ) : null}
+
+                {/* Body + Inline Moveable Images + Interactive Checklists */}
                 {images.length === 0 ? (
-                    <TextInput
-                        placeholder="Start organizing your ideas..."
-                        placeholderTextColor={T.textMuted}
-                        value={body}
-                        onChangeText={handleBodyChange}
-                        onSelectionChange={(e) => {
-                            bodySelectionRef.current = e.nativeEvent.selection;
-                        }}
-                        onFocus={() => setActiveParagraphIndex(bodyParagraphs.length)}
-                        multiline
-                        textAlignVertical="top"
-                        style={styles.bodyInput}
-                    />
+                    renderTextWithChecklists({
+                        sourceText: body,
+                        scopeKey: 'body',
+                        onUpdate: handleBodyChange,
+                        placeholder: 'Start organizing your ideas...',
+                        inputStyle: styles.bodyInput,
+                        isTail: true,
+                    })
                 ) : (
                     <View style={styles.inlineFlow}>
                         {inlineBlocks.map((block, blockIdx) => {
@@ -1353,32 +1857,29 @@ export default function NoteEditorScreen() {
                                 const isFirstText = blockIdx === 0;
                                 const isLastBlock = blockIdx === inlineBlocks.length - 1;
                                 return (
-                                    <TextInput
-                                        key={block.key}
-                                        placeholder={
-                                            isFirstText && !body.trim()
-                                                ? 'Start organizing your ideas...'
-                                                : isLastBlock
-                                                  ? 'Continue writing...'
-                                                  : 'Add paragraph...'
-                                        }
-                                        placeholderTextColor={T.textMuted}
-                                        value={block.text}
-                                        onChangeText={(next) =>
-                                            handleSegmentChange(
-                                                block.startIdx,
-                                                block.endIdx,
-                                                next,
-                                            )
-                                        }
-                                        onFocus={() => setActiveParagraphIndex(block.endIdx)}
-                                        multiline
-                                        textAlignVertical="top"
-                                        style={[
-                                            styles.inlineTextSegment,
-                                            isLastBlock && styles.inlineTextSegmentTail,
-                                        ]}
-                                    />
+                                    <View key={block.key}>
+                                        {renderTextWithChecklists({
+                                            sourceText: block.text,
+                                            scopeKey: block.key,
+                                            onUpdate: (next) =>
+                                                handleSegmentChange(
+                                                    block.startIdx,
+                                                    block.endIdx,
+                                                    next,
+                                                ),
+                                            placeholder:
+                                                isFirstText && !body.trim()
+                                                    ? 'Start organizing your ideas...'
+                                                    : isLastBlock
+                                                      ? 'Continue writing...'
+                                                      : 'Add paragraph...',
+                                            inputStyle: [
+                                                styles.inlineTextSegment,
+                                                isLastBlock && styles.inlineTextSegmentTail,
+                                            ],
+                                            isTail: isLastBlock,
+                                        })}
+                                    </View>
                                 );
                             }
 
@@ -1478,51 +1979,43 @@ export default function NoteEditorScreen() {
                 ) : null}
 
                 {/* Attached Documents */}
-                {documents.length > 0 ? (
+                {settledDocuments.length > 0 ? (
                     <View style={styles.docsList}>
-                        {documents.map((doc) => {
-                            const extracting = isExtractingDocId === doc.id;
-                            return (
-                                <View key={doc.id} style={styles.docCard}>
-                                    <CloudDataTransferIcon width={24} height={24} />
-                                    <View style={styles.docTextCol}>
-                                        <Text numberOfLines={1} style={styles.docName}>
-                                            {doc.name}
+                        {settledDocuments.map((doc) => (
+                            <View key={doc.id} style={styles.docCard}>
+                                <CloudDataTransferIcon width={24} height={24} />
+                                <View style={styles.docTextCol}>
+                                    <Text numberOfLines={1} style={styles.docName}>
+                                        {doc.name}
+                                    </Text>
+                                    {doc.size ? (
+                                        <Text style={styles.docSize}>
+                                            {Math.max(1, Math.round(doc.size / 1024))} KB
                                         </Text>
-                                        {extracting ? (
-                                            <ExtractionProgressBar
-                                                trackColor={T.borderLight}
-                                                fillColor={T.primary}
-                                            />
-                                        ) : doc.size ? (
-                                            <Text style={styles.docSize}>
-                                                {Math.max(1, Math.round(doc.size / 1024))} KB
-                                            </Text>
-                                        ) : null}
-                                    </View>
-
-                                    <TouchableOpacity
-                                        activeOpacity={0.75}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Remove ${doc.name}`}
-                                        onPress={() => {
-                                            void haptics.selectionAsync();
-                                            setDocuments((prev) =>
-                                                prev.filter((d) => d.id !== doc.id),
-                                            );
-                                            setIsDirty(true);
-                                        }}
-                                        style={styles.docRemoveBtn}
-                                    >
-                                        <X
-                                            size={16}
-                                            color={T.textMuted}
-                                            strokeWidth={2.4}
-                                        />
-                                    </TouchableOpacity>
+                                    ) : null}
                                 </View>
-                            );
-                        })}
+
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Remove ${doc.name}`}
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        setDocuments((prev) =>
+                                            prev.filter((d) => d.id !== doc.id),
+                                        );
+                                        setIsDirty(true);
+                                    }}
+                                    style={styles.docRemoveBtn}
+                                >
+                                    <X
+                                        size={16}
+                                        color={T.textMuted}
+                                        strokeWidth={2.4}
+                                    />
+                                </TouchableOpacity>
+                            </View>
+                        ))}
                     </View>
                 ) : null}
             </ScrollView>
@@ -1576,7 +2069,7 @@ export default function NoteEditorScreen() {
                     </View>
                 </View>
             ) : (
-                /* Soft Bottom Fade + Unified Liquid Glass Attach Pill + Appearing 3D Save Capsule */
+                /* Soft Bottom Fade + Apple Notes-Style Keyboard Accessory (+ / Tools Pill) + 3D Save Capsule */
                 <>
                     <LinearGradient
                         pointerEvents="none"
@@ -1584,14 +2077,218 @@ export default function NoteEditorScreen() {
                         locations={[0, 0.55, 1]}
                         style={[
                             styles.bottomFade,
-                            { height: Math.max(insets.bottom, 12) + 86 },
+                            {
+                                height: Math.max(insets.bottom, 12) + 86,
+                            },
                         ]}
                     />
+
+                    {/* Compact Floating Bullet / Numbered Points Popover (directly above dock pill when keyboard open) */}
+                    {isKeyboardOpen && dockOpen && formatMenuOpen ? (
+                        <View
+                            style={[
+                                styles.formatPopoverWrap,
+                                { bottom: formatPopoverBottom },
+                            ]}
+                        >
+                            <Glass
+                                glassEffectStyle="regular"
+                                interactive
+                                fallbackColor={T.glassFallback}
+                                style={styles.attachDockGlass}
+                            >
+                                <View style={styles.attachDockRow}>
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Insert bullet point"
+                                        onPress={() => handleInsertListFormat('bullet')}
+                                        style={styles.attachDockBtn}
+                                    >
+                                        <List size={16} color={T.primary} strokeWidth={2.4} />
+                                        <Text style={styles.attachBtnText}>Bullet</Text>
+                                    </TouchableOpacity>
+                                    <View style={styles.attachDockDivider} />
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Insert numbered point"
+                                        onPress={() => handleInsertListFormat('number')}
+                                        style={styles.attachDockBtn}
+                                    >
+                                        <ListOrdered size={16} color={T.primary} strokeWidth={2.4} />
+                                        <Text style={styles.attachBtnText}>1. 2. 3.</Text>
+                                    </TouchableOpacity>
+                                    <View style={styles.attachDockDivider} />
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Insert checklist item"
+                                        onPress={() => handleInsertListFormat('check')}
+                                        style={styles.attachDockBtn}
+                                    >
+                                        <CheckSquare size={16} color={T.primary} strokeWidth={2.4} />
+                                        <Text style={styles.attachBtnText}>Check</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </Glass>
+                        </View>
+                    ) : null}
+
+                    {/* Keyboard-Only + Launcher (top-right above keyboard) OR Expanded Tools Pill */}
+                    {isKeyboardOpen ? (
+                        dockOpen ? (
+                            <View
+                                pointerEvents="box-none"
+                                style={[styles.floatingDockWrap, { bottom: dockBottom }]}
+                            >
+                                <Glass
+                                    glassEffectStyle="regular"
+                                    interactive={!isGuestWalkthroughActive}
+                                    fallbackColor={T.glassFallback}
+                                    style={styles.attachDockGlass}
+                                >
+                                    <View style={styles.attachDockRow}>
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={
+                                                isPro
+                                                    ? 'Attach image'
+                                                    : 'Attach image, Pro plan required'
+                                            }
+                                            disabled={isGuestWalkthroughActive}
+                                            onPress={handleAddImage}
+                                            style={[
+                                                styles.attachDockBtn,
+                                                isGuestWalkthroughActive && { opacity: 0.32 },
+                                            ]}
+                                        >
+                                            <PictureIcon width={22} height={22} />
+                                            <Text style={styles.attachBtnText}>Image</Text>
+                                            {!isPro ? (
+                                                <View style={styles.lockBadge}>
+                                                    <Lock
+                                                        size={10}
+                                                        color={T.accentInk}
+                                                        strokeWidth={2.7}
+                                                    />
+                                                </View>
+                                            ) : null}
+                                        </TouchableOpacity>
+
+                                        <View style={styles.attachDockDivider} />
+
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={
+                                                docsLocked
+                                                    ? 'Attach document, Pro plan required for multiple documents'
+                                                    : 'Attach document'
+                                            }
+                                            onPress={handleAddDocument}
+                                            style={styles.attachDockBtn}
+                                        >
+                                            <CloudDataTransferIcon width={22} height={22} />
+                                            <Text style={styles.attachBtnText}>Doc</Text>
+                                            {docsLocked ? (
+                                                <View style={styles.lockBadge}>
+                                                    <Lock
+                                                        size={10}
+                                                        color={T.accentInk}
+                                                        strokeWidth={2.7}
+                                                    />
+                                                </View>
+                                            ) : null}
+                                        </TouchableOpacity>
+
+                                        <View style={styles.attachDockDivider} />
+
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Format bullets and points"
+                                            onPress={() => {
+                                                void haptics.selectionAsync();
+                                                setFormatMenuOpen((prev) => !prev);
+                                            }}
+                                            style={styles.attachDockIconBtn}
+                                        >
+                                            <BulletsIcon width={23} height={23} />
+                                        </TouchableOpacity>
+
+                                        <View style={styles.attachDockDivider} />
+
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Draw with Apple Pencil or finger"
+                                            onPress={() => handleOpenDrawing()}
+                                            style={styles.attachDockIconBtn}
+                                        >
+                                            <PenIcon width={23} height={23} />
+                                        </TouchableOpacity>
+
+                                        <View style={styles.attachDockDivider} />
+
+                                        <TouchableOpacity
+                                            activeOpacity={0.75}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Close tools dock"
+                                            onPress={() => {
+                                                void haptics.selectionAsync();
+                                                setFormatMenuOpen(false);
+                                                setDockOpen(false);
+                                            }}
+                                            style={styles.attachDockIconBtn}
+                                        >
+                                            <X size={20} color={T.textMuted} strokeWidth={2.5} />
+                                        </TouchableOpacity>
+                                    </View>
+                                </Glass>
+                            </View>
+                        ) : (
+                            <View
+                                pointerEvents="box-none"
+                                style={[styles.keyboardPlusWrap, { bottom: dockBottom }]}
+                            >
+                                <TouchableOpacity
+                                    activeOpacity={0.78}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Open note tools"
+                                    disabled={isGuestWalkthroughActive}
+                                    onPress={() => {
+                                        void haptics.selectionAsync();
+                                        setDockOpen(true);
+                                    }}
+                                    style={isGuestWalkthroughActive ? { opacity: 0.32 } : undefined}
+                                >
+                                    <Glass
+                                        glassEffectStyle="regular"
+                                        interactive={!isGuestWalkthroughActive}
+                                        fallbackColor={T.glassFallback}
+                                        style={styles.dockLauncherGlass}
+                                    >
+                                        <Plus size={24} color={T.ink} strokeWidth={2.4} />
+                                    </Glass>
+                                </TouchableOpacity>
+                            </View>
+                        )
+                    ) : null}
+
+                    {/* Bottom Bar: Default Image|Doc Pill during onboarding walkthrough (when keyboard closed) + 3D Save Capsule */}
                     <View
                         pointerEvents="box-none"
                         style={[
                             styles.bottomBar,
-                            { paddingBottom: Math.max(insets.bottom, 12) + 8 },
+                            {
+                                paddingBottom: bottomBarPaddingBottom,
+                                justifyContent:
+                                    isGuestWalkthroughActive && !isKeyboardOpen
+                                        ? 'space-between'
+                                        : 'flex-end',
+                            },
                         ]}
                     >
                         {showSaveCoachMark ? (
@@ -1599,7 +2296,7 @@ export default function NoteEditorScreen() {
                                 pointerEvents="none"
                                 style={[
                                     styles.saveCoachMarkWrap,
-                                    { bottom: Math.max(insets.bottom, 12) + 64 },
+                                    { bottom: bottomBarPaddingBottom + 56 },
                                 ]}
                             >
                                 <GuestCoachMark
@@ -1611,148 +2308,62 @@ export default function NoteEditorScreen() {
                             </View>
                         ) : null}
 
-                        {/* Compact Floating Bullet / Numbered Points Popover */}
-                        {formatMenuOpen ? (
-                            <View
-                                style={[
-                                    styles.formatPopoverWrap,
-                                    { bottom: Math.max(insets.bottom, 12) + 64 },
-                                ]}
+                        {isGuestWalkthroughActive && !isKeyboardOpen ? (
+                            <Glass
+                                glassEffectStyle="regular"
+                                interactive={false}
+                                fallbackColor={T.glassFallback}
+                                style={styles.attachDockGlass}
                             >
-                                <Glass
-                                    glassEffectStyle="regular"
-                                    interactive
-                                    fallbackColor={T.glassFallback}
-                                    style={styles.attachDockGlass}
-                                >
-                                    <View style={styles.attachDockRow}>
-                                        <TouchableOpacity
-                                            activeOpacity={0.75}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Insert bullet point"
-                                            onPress={() => handleInsertListFormat('bullet')}
-                                            style={styles.attachDockBtn}
-                                        >
-                                            <List size={16} color={T.primary} strokeWidth={2.4} />
-                                            <Text style={styles.attachBtnText}>Bullet</Text>
-                                        </TouchableOpacity>
-                                        <View style={styles.attachDockDivider} />
-                                        <TouchableOpacity
-                                            activeOpacity={0.75}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Insert numbered point"
-                                            onPress={() => handleInsertListFormat('number')}
-                                            style={styles.attachDockBtn}
-                                        >
-                                            <ListOrdered size={16} color={T.primary} strokeWidth={2.4} />
-                                            <Text style={styles.attachBtnText}>1. 2. 3.</Text>
-                                        </TouchableOpacity>
-                                        <View style={styles.attachDockDivider} />
-                                        <TouchableOpacity
-                                            activeOpacity={0.75}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Insert checklist item"
-                                            onPress={() => handleInsertListFormat('check')}
-                                            style={styles.attachDockBtn}
-                                        >
-                                            <CheckSquare size={16} color={T.primary} strokeWidth={2.4} />
-                                            <Text style={styles.attachBtnText}>Check</Text>
-                                        </TouchableOpacity>
-                                    </View>
-                                </Glass>
-                            </View>
+                                <View style={styles.attachDockRow}>
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Attach image, Pro plan required"
+                                        disabled
+                                        style={[styles.attachDockBtn, { opacity: 0.32 }]}
+                                    >
+                                        <PictureIcon width={18} height={18} />
+                                        <Text style={styles.attachBtnText}>Image</Text>
+                                        {!isPro ? (
+                                            <View style={styles.lockBadge}>
+                                                <Lock
+                                                    size={10}
+                                                    color={T.accentInk}
+                                                    strokeWidth={2.7}
+                                                />
+                                            </View>
+                                        ) : null}
+                                    </TouchableOpacity>
+
+                                    <View style={styles.attachDockDivider} />
+
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={
+                                            docsLocked
+                                                ? 'Attach document, Pro plan required for multiple documents'
+                                                : 'Attach document'
+                                        }
+                                        onPress={handleAddDocument}
+                                        style={styles.attachDockBtn}
+                                    >
+                                        <CloudDataTransferIcon width={18} height={18} />
+                                        <Text style={styles.attachBtnText}>Doc</Text>
+                                        {docsLocked ? (
+                                            <View style={styles.lockBadge}>
+                                                <Lock
+                                                    size={10}
+                                                    color={T.accentInk}
+                                                    strokeWidth={2.7}
+                                                />
+                                            </View>
+                                        ) : null}
+                                    </TouchableOpacity>
+                                </View>
+                            </Glass>
                         ) : null}
-
-                        {/* Single Unified Liquid Glass Attach Pill (Image | Doc | List | Draw) */}
-                        <Glass
-                            glassEffectStyle="regular"
-                            interactive={!isGuestWalkthroughActive}
-                            fallbackColor={T.glassFallback}
-                            style={styles.attachDockGlass}
-                        >
-                            <View style={styles.attachDockRow}>
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={
-                                        isPro
-                                            ? 'Attach image'
-                                            : 'Attach image, Pro plan required'
-                                    }
-                                    disabled={isGuestWalkthroughActive}
-                                    onPress={handleAddImage}
-                                    style={[
-                                        styles.attachDockBtn,
-                                        isGuestWalkthroughActive && { opacity: 0.32 },
-                                    ]}
-                                >
-                                    <PictureIcon width={19} height={19} />
-                                    <Text style={styles.attachBtnText}>Image</Text>
-                                    {!isPro ? (
-                                        <View style={styles.lockBadge}>
-                                            <Lock
-                                                size={10}
-                                                color={T.accentInk}
-                                                strokeWidth={2.7}
-                                            />
-                                        </View>
-                                    ) : null}
-                                </TouchableOpacity>
-
-                                <View style={styles.attachDockDivider} />
-
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={
-                                        docsLocked
-                                            ? 'Attach document, Pro plan required for multiple documents'
-                                            : 'Attach document'
-                                    }
-                                    onPress={handleAddDocument}
-                                    style={styles.attachDockBtn}
-                                >
-                                    <CloudDataTransferIcon width={19} height={19} />
-                                    <Text style={styles.attachBtnText}>Doc</Text>
-                                    {docsLocked ? (
-                                        <View style={styles.lockBadge}>
-                                            <Lock
-                                                size={10}
-                                                color={T.accentInk}
-                                                strokeWidth={2.7}
-                                            />
-                                        </View>
-                                    ) : null}
-                                </TouchableOpacity>
-
-                                <View style={styles.attachDockDivider} />
-
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Format bullets and points"
-                                    onPress={() => {
-                                        void haptics.selectionAsync();
-                                        setFormatMenuOpen((prev) => !prev);
-                                    }}
-                                    style={styles.attachDockIconBtn}
-                                >
-                                    <BulletsIcon width={20} height={20} />
-                                </TouchableOpacity>
-
-                                <View style={styles.attachDockDivider} />
-
-                                <TouchableOpacity
-                                    activeOpacity={0.75}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Draw with Apple Pencil or finger"
-                                    onPress={() => handleOpenDrawing()}
-                                    style={styles.attachDockIconBtn}
-                                >
-                                    <PenIcon width={20} height={20} />
-                                </TouchableOpacity>
-                            </View>
-                        </Glass>
 
                         {/* Appearing 3D Gold/Cobalt Save Capsule (morphs into Check before disappearing) */}
                         <Animated.View
@@ -1827,13 +2438,13 @@ export default function NoteEditorScreen() {
                 transparent
                 animationType="fade"
                 statusBarTranslucent
-                onRequestClose={() => setSparkMenuOpen(false)}
+                onRequestClose={closeSparkMenu}
             >
                 <View style={styles.sparkModalOverlay}>
                     <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Close Spark menu"
-                        onPress={() => setSparkMenuOpen(false)}
+                        onPress={closeSparkMenu}
                         style={StyleSheet.absoluteFill}
                     />
                     <Glass
@@ -1842,68 +2453,129 @@ export default function NoteEditorScreen() {
                         fallbackColor={T.glassFallback}
                         style={[styles.sparkMenuCard, { top: sparkPopoverTop }]}
                     >
-                        {(
-                            [
-                                {
-                                    key: 'summary',
-                                    label: 'Summary',
-                                    icon: LibraryResearchIcon,
-                                },
-                                {
-                                    key: 'quiz',
-                                    label: 'Quiz',
-                                    icon: EducationDegreeIcon,
-                                },
-                                {
-                                    key: 'flashcards',
-                                    label: 'Flashcards',
-                                    icon: DrawerInboxIcon,
-                                },
-                            ] as const
-                        ).map(({ key, label, icon: ActionIcon }, index) => (
-                            <View key={key}>
-                                <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Spark ${label}`}
-                                    onPress={() => handleSelectSpark(key)}
-                                    style={styles.sparkMenuItem}
-                                >
-                                    {({ pressed }) => (
-                                        <View
-                                            style={[
-                                                styles.sparkMenuItemContent,
-                                                pressed && styles.sparkMenuItemPressed,
-                                            ]}
-                                        >
-                                            <Animated.View
+                        {sparkPickerTarget ? (
+                            <View style={styles.sparkCountPanel}>
+                                <View style={styles.sparkCountHeader}>
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Back to Spark options"
+                                        onPress={() => {
+                                            void haptics.selectionAsync();
+                                            setSparkPickerTarget(null);
+                                        }}
+                                        style={styles.sparkCountBackBtn}
+                                    >
+                                        <ArrowLeft
+                                            size={16}
+                                            color={T.ink}
+                                            strokeWidth={2.5}
+                                        />
+                                    </TouchableOpacity>
+                                    <Text numberOfLines={1} style={styles.sparkCountTitle}>
+                                        {sparkPickerTarget === 'quiz'
+                                            ? 'Quiz questions'
+                                            : 'Flashcards'}
+                                    </Text>
+                                </View>
+                                <View style={styles.sparkCountGrid}>
+                                    {SPARK_COUNT_STOPS.map((stop) => {
+                                        const locked = !isPro && stop > 10;
+                                        return (
+                                            <TouchableOpacity
+                                                key={stop}
+                                                activeOpacity={0.78}
+                                                accessibilityRole="button"
+                                                accessibilityLabel={
+                                                    locked
+                                                        ? `${stop}, Pro plan required`
+                                                        : `${stop}`
+                                                }
+                                                onPress={() => handleSelectSparkCount(stop)}
                                                 style={[
-                                                    styles.sparkMenuIcon,
-                                                    {
-                                                        transform: [
-                                                            { scale: pressed ? 0.92 : 1 },
-                                                        ],
-                                                        transitionProperty: 'transform',
-                                                        transitionDuration: '120ms',
-                                                        transitionTimingFunction: 'ease-out',
-                                                    },
+                                                    styles.sparkCountChip,
+                                                    locked && styles.sparkCountChipLocked,
                                                 ]}
                                             >
-                                                <ActionIcon width={30} height={30} />
-                                            </Animated.View>
-                                            <Text
-                                                numberOfLines={1}
-                                                style={styles.sparkMenuLabel}
-                                            >
-                                                {label}
-                                            </Text>
-                                        </View>
-                                    )}
-                                </Pressable>
-                                {index < 2 ? (
-                                    <View style={styles.sparkMenuSeparator} />
-                                ) : null}
+                                                <Text style={styles.sparkCountChipText}>
+                                                    {stop}
+                                                </Text>
+                                                {locked ? (
+                                                    <Lock
+                                                        size={11}
+                                                        color={T.accentInk}
+                                                        strokeWidth={2.6}
+                                                    />
+                                                ) : null}
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
                             </View>
-                        ))}
+                        ) : (
+                            (
+                                [
+                                    {
+                                        key: 'summary',
+                                        label: 'Summary',
+                                        icon: LibraryResearchIcon,
+                                    },
+                                    {
+                                        key: 'quiz',
+                                        label: 'Quiz',
+                                        icon: EducationDegreeIcon,
+                                    },
+                                    {
+                                        key: 'flashcards',
+                                        label: 'Flashcards',
+                                        icon: DrawerInboxIcon,
+                                    },
+                                ] as const
+                            ).map(({ key, label, icon: ActionIcon }, index) => (
+                                <View key={key}>
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Spark ${label}`}
+                                        onPress={() => handleSelectSpark(key)}
+                                        style={styles.sparkMenuItem}
+                                    >
+                                        {({ pressed }) => (
+                                            <View
+                                                style={[
+                                                    styles.sparkMenuItemContent,
+                                                    pressed && styles.sparkMenuItemPressed,
+                                                ]}
+                                            >
+                                                <Animated.View
+                                                    style={[
+                                                        styles.sparkMenuIcon,
+                                                        {
+                                                            transform: [
+                                                                { scale: pressed ? 0.92 : 1 },
+                                                            ],
+                                                            transitionProperty: 'transform',
+                                                            transitionDuration: '120ms',
+                                                            transitionTimingFunction: 'ease-out',
+                                                        },
+                                                    ]}
+                                                >
+                                                    <ActionIcon width={30} height={30} />
+                                                </Animated.View>
+                                                <Text
+                                                    numberOfLines={1}
+                                                    style={styles.sparkMenuLabel}
+                                                >
+                                                    {label}
+                                                </Text>
+                                            </View>
+                                        )}
+                                    </Pressable>
+                                    {index < 2 ? (
+                                        <View style={styles.sparkMenuSeparator} />
+                                    ) : null}
+                                </View>
+                            ))
+                        )}
                     </Glass>
                 </View>
             </Modal>
@@ -2077,6 +2749,65 @@ const createStyles = (T: DashboardTheme) =>
         inlineTextSegmentTail: {
             minHeight: 160,
         },
+        checkFlow: {
+            gap: 4,
+            minHeight: 120,
+        },
+        checkRow: {
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: 8,
+            paddingVertical: 2,
+        },
+        checkCircleHit: {
+            width: 30,
+            height: 28,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: -1,
+        },
+        checkCircle: {
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            borderWidth: 2,
+            borderColor: T.textMuted,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        checkCircleChecked: {
+            backgroundColor: T.primary,
+            borderColor: T.primary,
+        },
+        checkInput: {
+            flex: 1,
+            fontFamily: 'Allo-Medium',
+            fontSize: 16,
+            lineHeight: 24,
+            color: T.ink,
+            padding: 0,
+        },
+        checkInputChecked: {
+            color: T.textMuted,
+            textDecorationLine: 'line-through',
+        },
+        checkTextBlock: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 16,
+            lineHeight: 24,
+            color: T.ink,
+            padding: 0,
+            minHeight: 26,
+        },
+        checkTailInput: {
+            fontFamily: 'Allo-Medium',
+            fontSize: 16,
+            lineHeight: 24,
+            color: T.ink,
+            padding: 0,
+            minHeight: 120,
+            marginTop: 6,
+        },
         inlineImageCard: {
             position: 'relative',
             width: '100%',
@@ -2117,6 +2848,20 @@ const createStyles = (T: DashboardTheme) =>
         },
         docsList: {
             gap: 10,
+        },
+        extractingBanner: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            marginBottom: 14,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderRadius: T.radii.tile,
+            borderCurve: 'continuous',
+            backgroundColor: T.card,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+            ...T.cardShadow,
         },
         docCard: {
             flexDirection: 'row',
@@ -2181,13 +2926,37 @@ const createStyles = (T: DashboardTheme) =>
             right: 0,
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: 'flex-end',
             paddingHorizontal: 20,
             paddingTop: 10,
             backgroundColor: 'transparent',
             gap: 12,
         },
+        keyboardPlusWrap: {
+            position: 'absolute',
+            right: 20,
+            zIndex: 25,
+        },
+        floatingDockWrap: {
+            position: 'absolute',
+            left: 10,
+            right: 10,
+            alignItems: 'center',
+            zIndex: 25,
+        },
+        dockLauncherGlass: {
+            width: 52,
+            height: 52,
+            borderRadius: 26,
+            borderCurve: 'continuous',
+            overflow: 'hidden',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: T.glassBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
         attachDockGlass: {
+            maxWidth: '100%',
             borderRadius: T.radii.pill,
             borderCurve: 'continuous',
             overflow: 'hidden',
@@ -2197,25 +2966,27 @@ const createStyles = (T: DashboardTheme) =>
         attachDockRow: {
             flexDirection: 'row',
             alignItems: 'center',
-            height: 46,
-            paddingHorizontal: 4,
+            height: 54,
+            paddingHorizontal: 6,
         },
         attachDockBtn: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
-            height: 46,
-            paddingHorizontal: 12,
+            height: 54,
+            paddingHorizontal: 10,
         },
         attachDockIconBtn: {
             alignItems: 'center',
             justifyContent: 'center',
-            height: 46,
-            paddingHorizontal: 13,
+            height: 54,
+            paddingHorizontal: 11,
         },
         formatPopoverWrap: {
             position: 'absolute',
-            left: 20,
+            left: 16,
+            right: 16,
+            alignItems: 'center',
             zIndex: 30,
         },
         sketchesList: {
@@ -2248,12 +3019,12 @@ const createStyles = (T: DashboardTheme) =>
         },
         attachDockDivider: {
             width: StyleSheet.hairlineWidth,
-            height: 20,
+            height: 24,
             backgroundColor: T.border,
         },
         attachBtnText: {
             fontFamily: 'Allo-Bold',
-            fontSize: 13.5,
+            fontSize: 15,
             color: T.ink,
         },
         lockBadge: {
@@ -2386,6 +3157,59 @@ const createStyles = (T: DashboardTheme) =>
             backgroundColor: T.borderLight,
             marginHorizontal: 8,
             marginVertical: 4,
+        },
+        sparkCountPanel: {
+            paddingVertical: 6,
+            paddingHorizontal: 4,
+            gap: 12,
+        },
+        sparkCountHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+        },
+        sparkCountBackBtn: {
+            width: 30,
+            height: 30,
+            borderRadius: 15,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: T.surface,
+        },
+        sparkCountTitle: {
+            flex: 1,
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            color: T.ink,
+        },
+        sparkCountGrid: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+        },
+        sparkCountChip: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 5,
+            minWidth: 58,
+            height: 38,
+            paddingHorizontal: 12,
+            borderRadius: 12,
+            borderCurve: 'continuous',
+            backgroundColor: T.surface,
+            borderWidth: 1,
+            borderColor: T.borderLight,
+        },
+        sparkCountChipLocked: {
+            backgroundColor: T.accentSoft,
+            borderColor: T.isDark ? T.accentBorder : '#FFC21C',
+        },
+        sparkCountChipText: {
+            fontFamily: 'Allo-Bold',
+            fontSize: 14.5,
+            color: T.ink,
+            fontVariant: ['tabular-nums'],
         },
         transformSpotlightOverlay: {
             position: 'absolute',

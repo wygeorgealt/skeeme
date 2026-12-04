@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowLeft, ChevronRight, Search, X } from 'lucide-react-native';
-import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
+import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
 import { AnimatedMascot } from '@/components/AnimatedMascot';
@@ -21,7 +21,6 @@ import { Text } from '@/components/ui/Text';
 import { useAuthStore } from '@/store/authStore';
 import { api } from '@/lib/api';
 import { getStoredSummaries } from '@/lib/summaryService';
-import { getStoredNotes } from '@/lib/notesService';
 import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
 import { formatTopicTitle } from '@/lib/formatTopicTitle';
 import { haptics } from '@/lib/haptics';
@@ -31,7 +30,7 @@ import {
 } from '@/components/dashboard/dashboardTokens';
 import { useTabBarScroll } from '@/components/ui/TabBarScrollContext';
 
-type ItemCategory = 'notes' | 'quizzes' | 'flashcards';
+type ItemCategory = 'summaries' | 'quizzes' | 'flashcards';
 
 interface StudyHistoryItem {
     id: string;
@@ -65,18 +64,18 @@ const CATEGORY_TILES: Array<{
     label: string;
     icon: ComponentType<{ width?: number; height?: number }>;
 }> = [
-    { id: 'notes', label: 'Notes', icon: PenIcon },
+    { id: 'summaries', label: 'Summaries', icon: LibraryResearchIcon },
     { id: 'quizzes', label: 'Quizzes', icon: EducationDegreeIcon },
-    { id: 'flashcards', label: 'Flashcards', icon: LibraryResearchIcon },
+    { id: 'flashcards', label: 'Flashcards', icon: DrawerInboxIcon },
 ];
 
 const CATEGORY_ICONS: Record<
     ItemCategory,
     ComponentType<{ width?: number; height?: number }>
 > = {
-    notes: PenIcon,
+    summaries: LibraryResearchIcon,
     quizzes: EducationDegreeIcon,
-    flashcards: LibraryResearchIcon,
+    flashcards: DrawerInboxIcon,
 };
 
 function formatRelativeDate(epochMs: number): string {
@@ -110,37 +109,18 @@ export default function StudyHistoryDashboard() {
         const collected: StudyHistoryItem[] = [];
 
         try {
-            const notes = await getStoredNotes();
-            for (const n of notes) {
-                const ts = parseApiTimestamp(n.updatedAt || n.createdAt) || Date.now();
-                const words = n.body?.trim() ? n.body.trim().split(/\s+/).length : 0;
-                collected.push({
-                    id: `written-note-${n.id}`,
-                    category: 'notes',
-                    title: formatTopicTitle(n.title || 'Untitled note'),
-                    metaDetail: words > 0 ? `${words} words` : 'Study note',
-                    dateLabel: formatRelativeDate(ts),
-                    timestamp: ts,
-                    route: `/(drawer)/notes/${n.id}`,
-                });
-            }
-        } catch {
-            // Ignore local note load failure
-        }
-
-        try {
             const summaries = await getStoredSummaries();
             for (const s of summaries) {
                 const ts = s.createdAt || Date.now();
                 const pts = Array.isArray(s.keyPoints) ? s.keyPoints.length : 0;
                 collected.push({
-                    id: `note-${s.id}`,
-                    category: 'notes',
+                    id: `summary-${s.id}`,
+                    category: 'summaries',
                     title: formatTopicTitle(s.title || 'Study summary'),
                     metaDetail: pts > 0 ? `${pts} key points` : 'Study summary',
                     dateLabel: formatRelativeDate(ts),
                     timestamp: ts,
-                    route: '/(drawer)/summary',
+                    route: `/(drawer)/summary?summaryId=${encodeURIComponent(s.id)}`,
                 });
             }
         } catch {
@@ -267,7 +247,7 @@ export default function StudyHistoryDashboard() {
 
     const counts: Record<ItemCategory, number> = useMemo(() => {
         return {
-            notes: items.filter((i) => i.category === 'notes').length,
+            summaries: items.filter((i) => i.category === 'summaries').length,
             quizzes: items.filter((i) => i.category === 'quizzes').length,
             flashcards: items.filter((i) => i.category === 'flashcards').length,
         };
@@ -308,8 +288,8 @@ export default function StudyHistoryDashboard() {
         } else if (filteredItems.length > 0) {
             groups.push({
                 title:
-                    activeCategory === 'notes'
-                        ? 'SAVED NOTES'
+                    activeCategory === 'summaries'
+                        ? 'SAVED SUMMARIES'
                         : activeCategory === 'quizzes'
                         ? 'COMPLETED QUIZZES'
                         : activeCategory === 'flashcards'

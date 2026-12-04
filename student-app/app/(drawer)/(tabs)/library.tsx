@@ -124,7 +124,7 @@ export default function LibraryScreen() {
                     metadata: pts > 0 ? `${pts} key points` : 'Study summary',
                     date: formatRelativeDate(ts),
                     timestamp: ts,
-                    route: '/(drawer)/summary',
+                    route: `/(drawer)/summary?summaryId=${encodeURIComponent(s.id)}`,
                 });
             }
         } catch {

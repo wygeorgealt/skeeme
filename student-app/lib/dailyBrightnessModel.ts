@@ -1,10 +1,11 @@
-export const DAILY_BRIGHTNESS_CATEGORIES = ['notes', 'quizzes', 'flashcards'] as const;
+export const DAILY_BRIGHTNESS_CATEGORIES = ['notes', 'summaries', 'quizzes', 'flashcards'] as const;
 export type DailyBrightnessCategory = (typeof DAILY_BRIGHTNESS_CATEGORIES)[number];
 
 export interface DailyBrightnessSnapshot {
     activity_date: string;
     timezone: string;
     completed_categories: DailyBrightnessCategory[];
+    completed_task_ids?: string[];
     completed_count: number;
     goal: 3;
     next_reset_at: string;
@@ -48,8 +49,7 @@ export function dashboardMascotMode(count: number, _currentMode?: string): Dashb
 
 /**
  * Place completed categories first (in the order they were completed),
- * followed by remaining uncompleted categories in default order,
- * so the yellow progress segments always fill cleanly from left to right.
+ * followed by remaining uncompleted categories in default order.
  */
 export function orderedDailyBrightnessCategories(
     completedCategories?: readonly DailyBrightnessCategory[] | null,
@@ -72,17 +72,22 @@ export function orderedDailyBrightnessCategories(
 export function shouldCelebrateDailyBrightness(value: unknown): value is { daily_brightness: DailyBrightnessCompletion } {
     if (!value || typeof value !== 'object') return false;
     const progress = (value as { daily_brightness?: DailyBrightnessCompletion }).daily_brightness;
-    return progress?.newly_completed === true && progress.should_celebrate === true && progress.completed_count === DAILY_BRIGHTNESS_CATEGORIES.length;
+    return progress?.newly_completed === true && progress.should_celebrate === true && progress.completed_count >= 3;
 }
 
 export function normalizeDailyBrightnessSnapshot(value: DailyBrightnessSnapshot): DailyBrightnessSnapshot {
     const valid = new Set<string>(DAILY_BRIGHTNESS_CATEGORIES);
     const incoming = Array.isArray(value?.completed_categories) ? value.completed_categories : [];
     const categories = [...new Set(incoming.filter((category) => valid.has(category)))];
+    const taskIds = Array.isArray(value?.completed_task_ids)
+        ? [...new Set(value.completed_task_ids.filter((id) => typeof id === 'string' && id.trim().length > 0))]
+        : [];
+    const count = Math.min(3, Math.max(taskIds.length, categories.length));
     return {
         ...value,
         completed_categories: categories,
-        completed_count: categories.length,
-        goal: DAILY_BRIGHTNESS_CATEGORIES.length,
+        completed_task_ids: taskIds,
+        completed_count: count,
+        goal: 3,
     };
 }

@@ -49,6 +49,7 @@ import { posthog } from '@/lib/posthog';
 import { isProUser } from '@/lib/plan';
 import { markGenerationSuccess } from '@/lib/storeReview';
 import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
+import { recordDailyGlowEvent } from '@/lib/dailyGlowTasks';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
@@ -135,12 +136,14 @@ export default function GenerateQuizScreen() {
         topic: string;
         content: string | null;
         extractionId: string | null;
+        count?: number;
     } | null>(null);
 
     const [pendingAutoQuiz, setPendingAutoQuiz] = useState<{
         topic: string;
         content: string | null;
         extractionId: string | null;
+        count?: number;
     } | null>(null);
 
     const params = useLocalSearchParams<{
@@ -169,6 +172,9 @@ export default function GenerateQuizScreen() {
                 if (payload.extractionId) {
                     setExtractionId(payload.extractionId);
                 }
+                if (payload.count) {
+                    setQuestionCount(String(payload.count));
+                }
                 if (params.autoStart === 'true') {
                     if (!isCurrentlyOffline()) {
                         setIsLoading(true);
@@ -177,6 +183,7 @@ export default function GenerateQuizScreen() {
                         topic: resolvedTopic,
                         content: payload.content || null,
                         extractionId: payload.extractionId || null,
+                        count: payload.count,
                     });
                 }
                 return;
@@ -522,6 +529,7 @@ export default function GenerateQuizScreen() {
         topic: string;
         content?: string | null;
         extractionId?: string | null;
+        count?: number;
     }) => {
         if (isGeneratingRef.current) return;
         const effectiveTopic = override?.topic ?? topic;
@@ -549,6 +557,7 @@ export default function GenerateQuizScreen() {
                 topic: override.topic,
                 content: override.content ?? null,
                 extractionId: override.extractionId ?? null,
+                count: override.count,
             };
         }
 
@@ -604,7 +613,9 @@ export default function GenerateQuizScreen() {
             streamCleanupRef.current = streamQuizGenerate(
                 {
                     topic: effectiveTopic || (selectedFile?.name ?? ''),
-                    question_count: override ? 5 : parseInt(questionCount, 10) || 5,
+                    question_count: override
+                        ? (override.count ?? (parseInt(questionCount, 10) || 5))
+                        : parseInt(questionCount, 10) || 5,
                     difficulty,
                     question_types: types,
                     extraction_id: effectiveExtractionId,
@@ -686,6 +697,14 @@ export default function GenerateQuizScreen() {
                 score_percentage: computedScore,
                 total_questions: questions.length,
                 difficulty,
+            });
+            void recordDailyGlowEvent({
+                type: 'quiz_completed',
+                scorePercent: computedScore,
+                questionCount: questions.length,
+                difficulty,
+                timerEnabled,
+                fromFile: mode === 'file' || Boolean(lastAutoQuizPayloadRef.current?.extractionId),
             });
             void saveHistory();
             return;

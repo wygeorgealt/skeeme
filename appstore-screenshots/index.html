@@ -1,0 +1,1104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Skeeme — App Store Screenshot Studio (1320 × 2868)</title>
+<style>
+  @font-face {
+    font-family: 'Allo';
+    src: url('../student-app/assets/fonts/Allo-Regular.otf') format('opentype');
+    font-weight: 400;
+  }
+  @font-face {
+    font-family: 'Allo';
+    src: url('../student-app/assets/fonts/Allo-Medium.otf') format('opentype');
+    font-weight: 500;
+  }
+  @font-face {
+    font-family: 'Allo';
+    src: url('../student-app/assets/fonts/Allo-Bold.otf') format('opentype');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'Allo';
+    src: url('../student-app/assets/fonts/Allo-Black.otf') format('opentype');
+    font-weight: 900;
+  }
+  @font-face {
+    font-family: 'Bungee';
+    src: url('../student-app/assets/fonts/Bungee-Regular.ttf') format('truetype');
+    font-weight: 400;
+  }
+  @font-face {
+    font-family: 'Pacifico';
+    src: url('../student-app/assets/fonts/Pacifico-Regular.ttf') format('truetype');
+    font-weight: 400;
+  }
+  @font-face {
+    font-family: 'Bodoni';
+    src: url('../student-app/assets/fonts/BodoniModa[opsz,wght].ttf') format('truetype');
+    font-weight: 400 800;
+  }
+
+  :root {
+    --blue: #0755B5;
+    --cobalt: #0057B8;
+    --yellow: #FFDF00;
+    --gold: #FFD500;
+    --ink: #101B54;
+    --muted: #64748B;
+    --canvas: #F4F6FA;
+    --border: #E2E8F0;
+    --green: #16A34A;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Allo', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #14161A;
+    color: #fff;
+    padding: 28px;
+  }
+
+  /* Single-frame export mode (?frame=1..8) renders exact 440x956 @ 3x DPR = 1320x2868 */
+  body.export-mode {
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+  body.export-mode .toolbar,
+  body.export-mode .frame-meta {
+    display: none !important;
+  }
+  body.export-mode .gallery {
+    display: block;
+    padding: 0;
+    gap: 0;
+  }
+  body.export-mode .frame-wrap {
+    display: none;
+  }
+  body.export-mode .frame-wrap.active-export {
+    display: block;
+  }
+  body.export-mode .frame {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    max-width: 1920px;
+    margin: 0 auto 24px;
+    padding: 14px 20px;
+    border-radius: 16px;
+    background: #1E2128;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .toolbar h1 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .toolbar span {
+    font-size: 13px;
+    color: #94A3B8;
+  }
+
+  .gallery {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    justify-content: center;
+    max-width: 1920px;
+    margin: 0 auto;
+  }
+
+  .frame-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .frame-meta {
+    font-size: 12px;
+    font-weight: 700;
+    color: #94A3B8;
+    letter-spacing: 0.4px;
+  }
+
+  /* Exact 6.9" iPhone 17 Pro Max ratio: 440 × 956 (×3 = 1320 × 2868) */
+  .frame {
+    position: relative;
+    width: 440px;
+    height: 956px;
+    background: var(--canvas);
+    border-radius: 32px;
+    overflow: hidden;
+    box-shadow: 0 28px 60px rgba(0,0,0,0.45);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    user-select: none;
+  }
+
+  .frame--dark {
+    background: #090B10;
+    color: #FFFFFF;
+  }
+
+  /* Subtle top header copy (Pebble rhythm) */
+  .header {
+    width: 100%;
+    padding: 58px 30px 0;
+    text-align: center;
+    position: relative;
+    z-index: 4;
+  }
+  .kicker {
+    font-size: 13.5px;
+    font-weight: 900;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    color: var(--blue);
+    margin-bottom: 10px;
+  }
+  .frame--dark .kicker {
+    color: var(--yellow);
+  }
+  .headline {
+    font-size: 38px;
+    font-weight: 900;
+    line-height: 1.08;
+    letter-spacing: -1.1px;
+    color: var(--ink);
+  }
+  .frame--dark .headline {
+    color: #FFFFFF;
+  }
+  .headline--hero {
+    font-size: 46px;
+    line-height: 1.04;
+    letter-spacing: -1.4px;
+  }
+  .hl {
+    position: relative;
+    display: inline-block;
+    z-index: 1;
+  }
+  .hl::after {
+    content: '';
+    position: absolute;
+    left: -4px;
+    right: -4px;
+    bottom: 2px;
+    height: 12px;
+    background: var(--yellow);
+    border-radius: 6px;
+    z-index: -1;
+    transform: rotate(-1deg);
+  }
+
+  /* Handwritten Pebble-style marker annotation */
+  .hand {
+    font-family: 'Pacifico', cursive;
+    color: var(--blue);
+    font-size: 25px;
+    line-height: 1.1;
+    transform: rotate(-8deg);
+    position: absolute;
+    z-index: 20;
+    text-shadow: 0 2px 10px rgba(255,255,255,0.9);
+  }
+  .hand--yellow {
+    color: var(--yellow);
+    text-shadow: 0 4px 16px rgba(0,0,0,0.6);
+  }
+
+  /* Realistic iPhone 17 Pro bezel */
+  .phone-stage {
+    position: relative;
+    width: 348px;
+    height: 706px;
+    margin-top: 34px;
+    z-index: 3;
+  }
+  .phone {
+    width: 348px;
+    height: 730px;
+    border-radius: 52px;
+    background: #111318;
+    padding: 11px;
+    box-shadow:
+      0 26px 52px rgba(16, 27, 84, 0.22),
+      0 4px 12px rgba(16, 27, 84, 0.10),
+      inset 0 0 0 2px rgba(255,255,255,0.14);
+    position: relative;
+  }
+  .frame--dark .phone {
+    background: #1C1F26;
+    box-shadow:
+      0 28px 64px rgba(0, 0, 0, 0.72),
+      0 0 0 1px rgba(255,255,255,0.12);
+  }
+  .screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 42px;
+    background: #F7F9FC;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .screen--dark {
+    background: #000000;
+    color: #FFFFFF;
+  }
+
+  /* iOS Status Bar + Dynamic Island */
+  .statusbar {
+    height: 46px;
+    padding: 14px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .screen--dark .statusbar { color: #FFFFFF; }
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 96px;
+    height: 27px;
+    border-radius: 999px;
+    background: #0B0C0F;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .battery {
+    width: 22px;
+    height: 11px;
+    border-radius: 3.5px;
+    border: 1.5px solid currentColor;
+    padding: 1.5px;
+    display: flex;
+    align-items: center;
+  }
+  .battery-fill {
+    width: 100%;
+    height: 100%;
+    border-radius: 1.5px;
+    background: currentColor;
+  }
+
+  /* Pebble-style breakout card extending outside the phone bezel */
+  .breakout {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 392px;
+    background: #FFFFFF;
+    border-radius: 28px;
+    padding: 22px 24px;
+    box-shadow:
+      0 24px 48px rgba(16, 27, 84, 0.18),
+      0 4px 12px rgba(16, 27, 84, 0.08),
+      0 0 0 1px rgba(16, 27, 84, 0.05);
+    z-index: 15;
+  }
+  .breakout--dark {
+    background: #16181F;
+    color: #FFFFFF;
+    box-shadow:
+      0 24px 52px rgba(0, 0, 0, 0.65),
+      0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+
+  /* Shared UI primitives inside phone screens */
+  .app-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 18px 10px;
+  }
+  .app-title {
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--ink);
+  }
+  .screen--dark .app-title { color: #FFFFFF; }
+  .pill-btn {
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .pill-btn--gold {
+    background: var(--gold);
+    border-color: var(--blue);
+    border-width: 1.5px;
+    color: var(--ink);
+  }
+  .pill-btn--blue {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #FFFFFF;
+  }
+
+  .card {
+    background: #FFFFFF;
+    border-radius: 18px;
+    border: 1px solid #E6ECF5;
+    padding: 14px 16px;
+    box-shadow: 0 2px 8px rgba(16, 27, 84, 0.04);
+  }
+  .screen--dark .card {
+    background: #121214;
+    border-color: #24262B;
+  }
+
+  /* ==================== FRAME 1: HERO ==================== */
+  .f1-deck {
+    position: relative;
+    width: 376px;
+    margin-top: 46px;
+    z-index: 5;
+  }
+  .f1-tab {
+    position: absolute;
+    height: 36px;
+    border-radius: 14px 14px 0 0;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 900;
+    color: #FFFFFF;
+  }
+  .f1-back2 {
+    position: absolute;
+    top: -34px;
+    left: 26px;
+    right: 26px;
+    height: 70px;
+    background: #DCE5F2;
+    border-radius: 24px;
+  }
+  .f1-back1 {
+    position: absolute;
+    top: -18px;
+    left: 12px;
+    right: 12px;
+    height: 70px;
+    background: #EAF0F9;
+    border-radius: 26px;
+    box-shadow: 0 6px 16px rgba(16, 27, 84, 0.06);
+  }
+  .f1-num {
+    position: absolute;
+    z-index: 8;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 900;
+    color: #FFFFFF;
+    box-shadow: 0 6px 14px rgba(16, 27, 84, 0.16);
+  }
+  .f1-card {
+    position: relative;
+    background: #FFFFFF;
+    border-radius: 30px;
+    padding: 34px 28px 32px;
+    box-shadow:
+      0 24px 52px rgba(16, 27, 84, 0.12),
+      0 4px 12px rgba(16, 27, 84, 0.05);
+    text-align: center;
+  }
+  .f1-card-title {
+    font-family: 'Bodoni', Georgia, serif;
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.18;
+    color: var(--ink);
+  }
+  .f1-strike {
+    display: inline-block;
+    position: relative;
+  }
+  .f1-strike::after {
+    content: '';
+    position: absolute;
+    left: -3px;
+    right: -3px;
+    bottom: 4px;
+    height: 8px;
+    background: #FFDF00;
+    border-radius: 99px;
+    z-index: -1;
+    transform: rotate(-1.5deg);
+  }
+  .f1-rumpled-strip {
+    margin: 26px auto 0;
+    width: 356px;
+    height: 62px;
+    border-radius: 14px;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 12px 28px rgba(16, 27, 84, 0.14);
+    transform: rotate(-1.5deg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .f1-rumpled-strip img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .f1-rumpled-text {
+    position: relative;
+    z-index: 2;
+    font-family: 'Bungee', sans-serif;
+    font-size: 24px;
+    color: var(--cobalt);
+    letter-spacing: 0.5px;
+  }
+  .f1-bottom-pill {
+    margin-top: 34px;
+    background: var(--ink);
+    color: #FFFFFF;
+    border-radius: 999px;
+    padding: 14px 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 16px;
+    box-shadow: 0 18px 36px rgba(16, 27, 84, 0.28);
+  }
+  .f1-pill-ring {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    border: 4px solid rgba(255, 223, 0, 0.25);
+    border-top-color: var(--yellow);
+    border-right-color: var(--yellow);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .f1-pill-label {
+    font-size: 20px;
+    font-weight: 900;
+    letter-spacing: -0.4px;
+  }
+  .f1-badges {
+    margin-top: 22px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .f1-icon-chip {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 10px rgba(16,27,84,0.08);
+  }
+  .f1-icon-chip img { width: 20px; height: 20px; }
+
+  .mascot-peek {
+    position: absolute;
+    width: 112px;
+    height: 112px;
+    object-fit: contain;
+    z-index: 16;
+    filter: drop-shadow(0 12px 20px rgba(16, 27, 84, 0.18));
+  }
+
+  /* Confetti pieces for Frame 7 */
+  .confetti {
+    position: absolute;
+    border-radius: 3px;
+    z-index: 2;
+  }
+
+  /* Progress bar */
+  .pbar-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 99px;
+    background: #E6ECF5;
+    overflow: hidden;
+  }
+  .pbar-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--blue);
+  }
+
+  /* Floating bottom glass pill */
+  .glass-dock {
+    position: absolute;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255,255,255,0.92);
+    border: 1px solid rgba(16,27,84,0.08);
+    box-shadow: 0 10px 26px rgba(16,27,84,0.14);
+    border-radius: 999px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .screen--dark .glass-dock {
+    background: rgba(28, 30, 36, 0.92);
+    border-color: rgba(255,255,255,0.12);
+    color: #FFFFFF;
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div>
+      <h1>Skeeme — App Store Screenshot Studio (8 Frames)</h1>
+      <span>Exact 6.9″ iPhone 17 Pro Max ratio (1320 × 2868px @ 3×) · Pebble-inspired breakout layout</span>
+    </div>
+    <span>Exports saved to appstore-screenshots/exports/</span>
+  </div>
+
+  <div class="gallery">
+
+    <!-- ==================== FRAME 1: HERO ==================== -->
+    <div class="frame-wrap" data-frame="1">
+      <div class="frame-meta">01 · HERO</div>
+      <div class="frame">
+        <div class="header" style="padding-top: 64px;">
+          <div class="headline headline--hero">
+            Turn pages into<br /><span class="hl">bright ideas</span>
+          </div>
+        </div>
+
+        <div class="f1-deck" style="margin-top: 66px;">
+          <div class="f1-back2"></div>
+          <div class="f1-back1"></div>
+          <div class="f1-num" style="left: 52px; top: -46px; background: #94A3B8; transform: rotate(-6deg);">3</div>
+          <div class="f1-num" style="left: 24px; top: -28px; background: #64748B; transform: rotate(-4deg);">2</div>
+          <div class="f1-num" style="left: -6px; top: -6px; background: var(--blue); transform: rotate(-3deg);">1</div>
+
+          <img
+            src="../superwall/assets/mascot/encourages-poster.png"
+            alt="Skeemy"
+            class="mascot-peek"
+            style="right: -12px; top: -54px; width: 108px; height: 108px;"
+          />
+
+          <div class="f1-card">
+            <div class="f1-card-title">
+              <span class="f1-strike">Cellular</span> respiration<br />for tomorrow's<br />exam
+            </div>
+          </div>
+
+          <div class="hand" style="left: 14px; bottom: -26px; font-size: 30px;">got it!</div>
+        </div>
+
+        <div class="f1-rumpled-strip" style="margin-top: 48px;">
+          <img src="../student-app/assets/images/rumpled-paper.jpg" alt="" />
+          <div class="f1-rumpled-text">NOTES → QUIZ → CARDS</div>
+        </div>
+
+        <div class="f1-bottom-pill">
+          <div class="f1-pill-ring">
+            <div style="width: 10px; height: 10px; border-radius: 99px; background: var(--yellow);"></div>
+          </div>
+          <div class="f1-pill-label">10 Qs · 12 Cards</div>
+        </div>
+
+        <div class="f1-badges">
+          <span>Works with</span>
+          <div class="f1-icon-chip"><img src="../superwall/assets/icons/Cloud-Data-Transfer--Streamline-Stickies.svg" alt="" /></div>
+          <div class="f1-icon-chip"><img src="../superwall/assets/icons/Pen--Streamline-Stickies.svg" alt="" /></div>
+          <div class="f1-icon-chip"><img src="../superwall/assets/icons/Education-Degree--Streamline-Stickies.svg" alt="" /></div>
+          <div class="f1-icon-chip"><img src="../superwall/assets/icons/Drawer-Inbox--Streamline-Stickies.svg" alt="" /></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 2: CAPTURE / PDF EXTRACT ==================== -->
+    <div class="frame-wrap" data-frame="2">
+      <div class="frame-meta">02 · CAPTURE (PDF TO NOTE)</div>
+      <div class="frame">
+        <div class="header">
+          <div class="kicker">CAPTURE</div>
+          <div class="headline">Drop in any PDF.<br />Read it cleanly.</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div class="app-bar">
+                <span style="font-size:18px;font-weight:900;color:var(--ink);">←</span>
+                <span class="pill-btn pill-btn--gold">✦ Study</span>
+              </div>
+              <div style="padding: 8px 20px;">
+                <div style="font-size: 20px; font-weight: 900; color: var(--ink); line-height: 1.15;">Organic Chemistry Ch. 4</div>
+                <div style="font-size: 12px; font-weight: 600; color: #8492A6; margin-top: 6px;">1,240 words · Saved just now</div>
+                <div style="margin-top: 16px; font-size: 13.5px; line-height: 1.55; color: #334155;">
+                  Nucleophilic substitution reactions (<b style="color:var(--ink);">SN1</b> and <b style="color:var(--ink);">SN2</b>) depend on substrate structure, leaving group stability, and solvent polarity.
+                </div>
+                <div style="margin-top: 12px; font-size: 13.5px; line-height: 1.55; color: #334155;">
+                  <b style="color:var(--ink);">SN2</b> proceeds in one concerted step with backside attack, inverting stereochemistry at the carbon center.
+                </div>
+                <div style="margin-top: 18px;" class="card">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <img src="../superwall/assets/icons/Cloud-Data-Transfer--Streamline-Stickies.svg" width="26" height="26" alt="" />
+                    <div style="flex:1;">
+                      <div style="font-size:12.5px;font-weight:800;color:var(--ink);">Lecture_04_Slides.pdf</div>
+                      <div class="pbar-track" style="margin-top:6px;"><div class="pbar-fill" style="width:76%;"></div></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="glass-dock">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><img src="../superwall/assets/icons/Picture--Streamline-Stickies.svg" width="16" height="16" alt="" /> Image</span>
+                <span style="opacity:0.25;">|</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;"><img src="../superwall/assets/icons/Cloud-Data-Transfer--Streamline-Stickies.svg" width="16" height="16" alt="" /> Document</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Breakout card -->
+          <div class="breakout" style="top: 392px; padding: 18px 22px;">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <div style="width:48px;height:48px;border-radius:16px;background:#EEF4FF;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <img src="../superwall/assets/icons/Cloud-Data-Transfer--Streamline-Stickies.svg" width="30" height="30" alt="" />
+              </div>
+              <div style="flex:1;">
+                <div style="font-size:15.5px;font-weight:900;color:var(--ink);">Lecture_04_Slides.pdf</div>
+                <div class="pbar-track" style="height:8px;margin-top:8px;"><div class="pbar-fill" style="width:84%;"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hand" style="right: 12px; top: 478px; font-size: 27px;">instant!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 3: SUMMARIZE ==================== -->
+    <div class="frame-wrap" data-frame="3">
+      <div class="frame-meta">03 · SUMMARIZE</div>
+      <div class="frame">
+        <div class="header">
+          <div class="kicker">SUMMARIZE</div>
+          <div class="headline">Long lectures,<br />clear key points</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div class="app-bar">
+                <span class="app-title">AI Summary</span>
+                <span class="pill-btn">Notes · Map</span>
+              </div>
+              <div style="padding: 8px 18px; display:flex; flex-direction:column; gap:12px;">
+                <div style="font-size: 19px; font-weight: 900; color: var(--ink);">Cardiac Cycle &amp; Blood Flow</div>
+                <div class="card" style="background:#FFFBEB;border-color:#FFE28A;">
+                  <div style="font-size:11px;font-weight:900;color:#92400E;letter-spacing:0.8px;">THE BIG IDEA</div>
+                  <div style="font-size:13px;font-weight:600;color:var(--ink);margin-top:4px;line-height:1.45;">
+                    Pressure gradients drive unidirectional blood flow through four chambers during systole and diastole.
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="font-size:12px;font-weight:800;color:var(--ink);margin-bottom:8px;">Key Takeaways</div>
+                  <div style="font-size:12.5px;color:#475569;line-height:1.5;">• Atrial contraction finishes ventricular filling</div>
+                  <div style="font-size:12.5px;color:#475569;line-height:1.5;margin-top:6px;">• AV valves close at systole onset (S1)</div>
+                  <div style="font-size:12.5px;color:#475569;line-height:1.5;margin-top:6px;">• Semilunar valves close as ventricles relax (S2)</div>
+                </div>
+              </div>
+              <div class="glass-dock">
+                <span class="pill-btn pill-btn--gold" style="padding:6px 14px;">Quiz</span>
+                <span class="pill-btn pill-btn--blue" style="padding:6px 14px;">Flashcards</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Giant Pebble-style centered breakout card -->
+          <div class="breakout" style="top: 235px; text-align:center; padding: 28px 26px;">
+            <img src="../superwall/assets/icons/Library-Research--Streamline-Stickies.svg" width="38" height="38" alt="" style="margin-bottom:10px;" />
+            <div style="font-family:'Bodoni',Georgia,serif;font-size:25px;font-weight:700;line-height:1.22;color:var(--ink);">
+              Pressure gradients drive blood flow across systole &amp; diastole
+            </div>
+            <div style="margin-top:14px;display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:#EEF4FF;color:var(--blue);font-size:12.5px;font-weight:800;">
+              6 Key Points · Mind Map
+            </div>
+          </div>
+
+          <div class="hand" style="right: 16px; top: 432px; font-size: 27px;">so clear!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 4: PRACTICE / QUIZ ==================== -->
+    <div class="frame-wrap" data-frame="4">
+      <div class="frame-meta">04 · PRACTICE (QUIZ)</div>
+      <div class="frame">
+        <div class="header">
+          <div class="kicker">PRACTICE</div>
+          <div class="headline">Quizzes built<br />from your notes</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div class="app-bar">
+                <span style="font-size:12.5px;font-weight:800;color:#64748B;">Question 4 / 10</span>
+                <span class="pill-btn" style="background:#ECFDF5;border-color:#BBF7D0;color:#15803D;">Score 3/3</span>
+              </div>
+              <div style="padding: 0 18px;">
+                <div class="pbar-track"><div class="pbar-fill" style="width:40%;"></div></div>
+                <div style="font-size: 17.5px; font-weight: 900; color: var(--ink); line-height: 1.32; margin-top: 18px;">
+                  Which stage of cellular respiration generates the majority of ATP?
+                </div>
+                <div style="margin-top: 18px; display:flex; flex-direction:column; gap:10px;">
+                  <div class="card" style="padding:13px 14px;font-size:13px;font-weight:700;color:#64748B;">A. Glycolysis</div>
+                  <div class="card" style="padding:13px 14px;font-size:13px;font-weight:700;color:#64748B;opacity:0.4;">B. Oxidative phosphorylation</div>
+                  <div class="card" style="padding:13px 14px;font-size:13px;font-weight:700;color:#64748B;">C. Citric acid cycle</div>
+                  <div class="card" style="padding:13px 14px;font-size:13px;font-weight:700;color:#64748B;">D. Pyruvate oxidation</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Breakout correct answer card -->
+          <div class="breakout" style="top: 306px; padding: 20px 22px; border: 2px solid #22C55E; background: #F0FDF4;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div>
+                <div style="font-size:11.5px;font-weight:900;color:#15803D;letter-spacing:0.6px;">CORRECT ANSWER</div>
+                <div style="font-size:17px;font-weight:900;color:var(--ink);margin-top:3px;">B. Oxidative phosphorylation</div>
+              </div>
+              <div style="width:36px;height:36px;border-radius:99px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900;flex-shrink:0;">✓</div>
+            </div>
+          </div>
+
+          <div class="hand" style="right: 18px; top: 410px; font-size: 27px; color: #15803D;">nailed it!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 5: REVIEW / FLASHCARDS ==================== -->
+    <div class="frame-wrap" data-frame="5">
+      <div class="frame-meta">05 · REVIEW (FLASHCARDS)</div>
+      <div class="frame">
+        <div class="header">
+          <div class="kicker">REVIEW</div>
+          <div class="headline">Flashcards that<br />make themselves</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div class="app-bar">
+                <span class="app-title">Neuroanatomy</span>
+                <span class="pill-btn">6 / 15</span>
+              </div>
+              <div style="padding: 6px 18px;">
+                <div class="pbar-track"><div class="pbar-fill" style="width:45%;"></div></div>
+                <div style="height: 290px; margin-top: 26px; border-radius: 26px; background: #EAF0F9; transform: scale(0.94);"></div>
+                <div style="display:flex;gap:8px;margin-top:24px;justify-content:center;">
+                  <div class="pill-btn" style="padding:10px 18px;color:#DC2626;border-color:#FECACA;background:#FEF2F2;">Again</div>
+                  <div class="pill-btn" style="padding:10px 18px;color:var(--blue);border-color:#BFDBFE;background:#EFF6FF;">Good</div>
+                  <div class="pill-btn" style="padding:10px 18px;color:#15803D;border-color:#BBF7D0;background:#F0FDF4;">Easy</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Breakout tilted flashcard -->
+          <div class="breakout" style="top: 175px; padding: 34px 26px; text-align:center; transform: translateX(-50%) rotate(-2deg);">
+            <div style="display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:99px;background:#FFF4CF;color:#92400E;font-size:11.5px;font-weight:900;margin-bottom:16px;">
+              CARD 6 · FRONT
+            </div>
+            <div style="font-family:'Bodoni',Georgia,serif;font-size:26px;font-weight:700;line-height:1.24;color:var(--ink);">
+              What is the primary role of the hippocampus?
+            </div>
+            <div style="margin-top:22px;padding-top:16px;border-top:1px solid #E6ECF5;font-size:14.5px;font-weight:700;color:var(--blue);">
+              Consolidating short-term into long-term memory
+            </div>
+          </div>
+
+          <div class="hand" style="right: 22px; top: 520px; font-size: 27px;">flipped!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 6: WRITE / UNLIMITED NOTES ==================== -->
+    <div class="frame-wrap" data-frame="6">
+      <div class="frame-meta">06 · WRITE (UNLIMITED NOTES)</div>
+      <div class="frame">
+        <div class="header">
+          <div class="kicker">NOTES</div>
+          <div class="headline">Unlimited notes.<br />Images anywhere.</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div class="app-bar">
+                <span style="font-size:18px;font-weight:900;color:var(--ink);">←</span>
+                <span class="pill-btn pill-btn--gold">✦ Transform</span>
+              </div>
+              <div style="padding: 8px 20px;">
+                <div style="font-size: 21px; font-weight: 900; color: var(--ink);">Cell Membrane Transport</div>
+                <div style="font-size: 12px; font-weight: 600; color: #8492A6; margin-top: 5px;">842 words · Saved</div>
+                <div style="margin-top: 14px; font-size: 13px; line-height: 1.5; color: #334155;">
+                  The phospholipid bilayer selectively regulates solute movement via passive diffusion and ATP-driven pumps.
+                </div>
+                <div style="margin-top: 174px; font-size: 13px; line-height: 1.5; color: #334155;">
+                  Sodium-potassium pumps export 3 Na⁺ ions for every 2 K⁺ ions imported, maintaining resting potential.
+                </div>
+              </div>
+              <div class="glass-dock">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><img src="../superwall/assets/icons/Picture--Streamline-Stickies.svg" width="16" height="16" alt="" /> Image</span>
+                <span style="opacity:0.25;">|</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;"><img src="../superwall/assets/icons/Cloud-Data-Transfer--Streamline-Stickies.svg" width="16" height="16" alt="" /> Document</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Breakout inline moveable image card -->
+          <div class="breakout" style="top: 262px; padding: 14px; border-radius: 24px;">
+            <div style="position:relative;border-radius:16px;background:linear-gradient(135deg,#EEF4FF 0%,#DBEAFE 100%);height:112px;display:flex;align-items:center;justify-content:center;gap:14px;">
+              <img src="../superwall/assets/icons/Picture--Streamline-Stickies.svg" width="46" height="46" alt="" />
+              <div>
+                <div style="font-size:15px;font-weight:900;color:var(--ink);">Phospholipid Bilayer.png</div>
+                <div style="font-size:12px;font-weight:700;color:var(--blue);margin-top:2px;">Inline diagram · Tap to zoom</div>
+              </div>
+              <div style="position:absolute;top:10px;right:10px;display:flex;gap:5px;">
+                <span style="width:26px;height:26px;border-radius:99px;background:rgba(16,27,84,0.75);color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">↑</span>
+                <span style="width:26px;height:26px;border-radius:99px;background:rgba(16,27,84,0.75);color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">↓</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hand" style="right: 18px; top: 506px; font-size: 25px;">move anywhere!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 7: RHYTHM / GLOW STREAK ==================== -->
+    <div class="frame-wrap" data-frame="7">
+      <div class="frame-meta">07 · RHYTHM (STREAK)</div>
+      <div class="frame">
+        <!-- Subtle Pebble-style celebratory confetti -->
+        <div class="confetti" style="top:34px;left:36px;width:12px;height:8px;background:#FFDF00;transform:rotate(24deg);"></div>
+        <div class="confetti" style="top:68px;left:72px;width:9px;height:9px;background:#3B8CFF;transform:rotate(-18deg);"></div>
+        <div class="confetti" style="top:42px;right:48px;width:14px;height:8px;background:#FFDF00;transform:rotate(-28deg);"></div>
+        <div class="confetti" style="top:96px;right:34px;width:10px;height:10px;background:#0755B5;transform:rotate(32deg);"></div>
+        <div class="confetti" style="top:138px;left:28px;width:10px;height:6px;background:#22C55E;transform:rotate(14deg);"></div>
+        <div class="confetti" style="top:150px;right:64px;width:11px;height:7px;background:#FFDF00;transform:rotate(-12deg);"></div>
+
+        <div class="header">
+          <div class="kicker">RHYTHM</div>
+          <div class="headline">Keep your<br />spark going</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen" style="background: linear-gradient(180deg, #E8F1FF 0%, #F7F9FC 55%);">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;padding:12px 18px 0;">
+                <img src="../superwall/assets/mascot/encourages-poster.png" width="136" height="136" alt="Skeemy" />
+                <div style="font-size:24px;font-weight:900;color:var(--ink);margin-top:4px;">14-Day Glow</div>
+                <div style="display:flex;gap:7px;margin-top:14px;">
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">M</span>
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">T</span>
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">W</span>
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">T</span>
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">F</span>
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">S</span>
+                  <span style="width:28px;height:28px;border-radius:99px;background:var(--blue);color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;">S</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Two stacked Pebble-style floating milestone rows -->
+          <div class="breakout" style="top: 334px; padding: 16px 20px; border-radius: 22px;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:36px;height:36px;border-radius:12px;background:#FFF4CF;display:flex;align-items:center;justify-content:center;">
+                <img src="../superwall/assets/icons/Education-Degree--Streamline-Stickies.svg" width="22" height="22" alt="" />
+              </div>
+              <div style="flex:1;font-size:15px;font-weight:900;color:var(--ink);">Completed Biology Quiz</div>
+              <span style="font-size:14px;font-weight:900;color:#16A34A;">✓</span>
+            </div>
+          </div>
+          <div class="breakout" style="top: 414px; padding: 16px 20px; border-radius: 22px;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:36px;height:36px;border-radius:12px;background:#EEF4FF;display:flex;align-items:center;justify-content:center;">
+                <img src="../superwall/assets/icons/Drawer-Inbox--Streamline-Stickies.svg" width="22" height="22" alt="" />
+              </div>
+              <div style="flex:1;font-size:15px;font-weight:900;color:var(--ink);">Reviewed 15 Flashcards</div>
+              <span style="font-size:14px;font-weight:900;color:#16A34A;">✓</span>
+            </div>
+          </div>
+
+          <div class="hand" style="right: 18px; top: 492px; font-size: 27px;">on fire!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FRAME 8: DARK MODE ==================== -->
+    <div class="frame-wrap" data-frame="8">
+      <div class="frame-meta">08 · DARK MODE</div>
+      <div class="frame frame--dark">
+        <div style="position:absolute;top:240px;left:50%;transform:translateX(-50%);width:420px;height:420px;border-radius:999px;background:radial-gradient(circle, rgba(59,140,255,0.22) 0%, rgba(9,11,16,0) 70%);pointer-events:none;"></div>
+        <div class="header">
+          <div class="kicker">DARK MODE</div>
+          <div class="headline">Easy on<br />late-night eyes</div>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone">
+            <div class="screen screen--dark">
+              <div class="statusbar">
+                <span>9:41</span>
+                <div class="island"></div>
+                <div class="status-icons"><div class="battery"><div class="battery-fill"></div></div></div>
+              </div>
+              <div class="app-bar">
+                <span class="app-title">Study History</span>
+                <span style="font-size:12px;font-weight:800;color:#3B8CFF;">All</span>
+              </div>
+              <div style="padding: 6px 16px; display:flex; flex-direction:column; gap:10px;">
+                <div class="card">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <img src="../superwall/assets/icons/Pen--Streamline-Stickies.svg" width="24" height="24" alt="" />
+                    <div>
+                      <div style="font-size:13.5px;font-weight:800;color:#fff;">Cell Membrane Transport</div>
+                      <div style="font-size:11.5px;color:#71717A;margin-top:2px;">842 words · Today</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <img src="../superwall/assets/icons/Library-Research--Streamline-Stickies.svg" width="24" height="24" alt="" />
+                    <div>
+                      <div style="font-size:13.5px;font-weight:800;color:#fff;">Cardiac Cycle Summary</div>
+                      <div style="font-size:11.5px;color:#71717A;margin-top:2px;">6 key points · Today</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <img src="../superwall/assets/icons/Education-Degree--Streamline-Stickies.svg" width="24" height="24" alt="" />
+                    <div>
+                      <div style="font-size:13.5px;font-weight:800;color:#fff;">Organic Chemistry Quiz</div>
+                      <div style="font-size:11.5px;color:#4ADE80;margin-top:2px;">9 / 10 · Yesterday</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="glass-dock">
+                <span>Home</span>
+                <span style="opacity:0.3;">·</span>
+                <span style="color:var(--yellow);">Create</span>
+                <span style="opacity:0.3;">·</span>
+                <span>Profile</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dark theme switcher breakout card -->
+          <div class="breakout breakout--dark" style="top: 382px; padding: 16px 18px; border-radius: 24px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+              <div style="padding:12px 0;border-radius:14px;background:#1F222A;text-align:center;font-size:13px;font-weight:800;color:#94A3B8;">Light</div>
+              <div style="padding:12px 0;border-radius:14px;background:#0A66D6;text-align:center;font-size:13px;font-weight:900;color:#fff;box-shadow:0 6px 16px rgba(10,102,214,0.4);">Dark ✓</div>
+              <div style="padding:12px 0;border-radius:14px;background:#1F222A;text-align:center;font-size:13px;font-weight:800;color:#94A3B8;">System</div>
+            </div>
+          </div>
+
+          <div class="hand hand--yellow" style="right: 18px; top: 472px; font-size: 27px;">so clean!</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+  const params = new URLSearchParams(window.location.search);
+  const frameNum = params.get('frame');
+  if (frameNum) {
+    document.body.classList.add('export-mode');
+    const target = document.querySelector(`.frame-wrap[data-frame="${frameNum}"]`);
+    if (target) target.classList.add('active-export');
+  }
+</script>
+</body>
+</html>

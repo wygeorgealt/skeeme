@@ -1,6 +1,7 @@
 {
   "name": "skeeme-functions",
   "version": "1.0.0",
+  "license": "MIT",
   "engines": {
     "node": "20"
   },

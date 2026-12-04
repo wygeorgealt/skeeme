@@ -18,6 +18,10 @@
   --color-cobalt: #0755b5;
   --color-cobalt-depth: #04397e;
   --color-cobalt-soft: #eef4ff;
+  --color-on-cobalt: #ffffff;
+
+  --color-emerald: #10b981;
+  --color-emerald-soft: rgba(16, 185, 129, 0.14);
 
   --color-accent: #ffd500;
   --color-accent-hover: #f5cc00;
@@ -25,6 +29,21 @@
   --color-accent-subtle: #fff4cf;
   --color-accent-border: #ffe28a;
   --color-accent-badge-ink: #101b54;
+
+  --color-orbit-stroke: rgba(7, 85, 181, 0.22);
+  --color-orbit-gold: rgba(255, 213, 0, 0.55);
+  --color-hero-wash: linear-gradient(
+    180deg,
+    rgba(7, 85, 181, 0.14) 0%,
+    rgba(255, 213, 0, 0.08) 54%,
+    rgba(247, 249, 252, 0) 100%
+  );
+  --color-sheen: linear-gradient(
+    110deg,
+    transparent 22%,
+    rgba(255, 255, 255, 0.48) 50%,
+    transparent 78%
+  );
 
   --color-glow: radial-gradient(
     circle,
@@ -73,6 +92,7 @@
   --radius-full: 999px;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-arrival: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --duration-press: 80ms;
@@ -96,6 +116,10 @@
   --color-cobalt: #3b8cff;
   --color-cobalt-depth: #0a66d6;
   --color-cobalt-soft: rgba(59, 140, 255, 0.16);
+  --color-on-cobalt: #ffffff;
+
+  --color-emerald: #34d399;
+  --color-emerald-soft: rgba(52, 211, 153, 0.18);
 
   --color-accent: #ffd500;
   --color-accent-hover: #f5cc00;
@@ -103,6 +127,21 @@
   --color-accent-subtle: #241d06;
   --color-accent-border: #5c480f;
   --color-accent-badge-ink: #ffe47a;
+
+  --color-orbit-stroke: rgba(59, 140, 255, 0.3);
+  --color-orbit-gold: rgba(255, 213, 0, 0.45);
+  --color-hero-wash: linear-gradient(
+    180deg,
+    rgba(59, 140, 255, 0.2) 0%,
+    rgba(255, 213, 0, 0.08) 54%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  --color-sheen: linear-gradient(
+    110deg,
+    transparent 22%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 78%
+  );
 
   --color-glow: radial-gradient(
     circle,
@@ -131,6 +170,10 @@
     --color-cobalt: #3b8cff;
     --color-cobalt-depth: #0a66d6;
     --color-cobalt-soft: rgba(59, 140, 255, 0.16);
+    --color-on-cobalt: #ffffff;
+
+    --color-emerald: #34d399;
+    --color-emerald-soft: rgba(52, 211, 153, 0.18);
 
     --color-accent: #ffd500;
     --color-accent-hover: #f5cc00;
@@ -138,6 +181,21 @@
     --color-accent-subtle: #241d06;
     --color-accent-border: #5c480f;
     --color-accent-badge-ink: #ffe47a;
+
+    --color-orbit-stroke: rgba(59, 140, 255, 0.3);
+    --color-orbit-gold: rgba(255, 213, 0, 0.45);
+    --color-hero-wash: linear-gradient(
+      180deg,
+      rgba(59, 140, 255, 0.2) 0%,
+      rgba(255, 213, 0, 0.08) 54%,
+      rgba(0, 0, 0, 0) 100%
+    );
+    --color-sheen: linear-gradient(
+      110deg,
+      transparent 22%,
+      rgba(255, 255, 255, 0.38) 50%,
+      transparent 78%
+    );
 
     --color-glow: radial-gradient(
       circle,

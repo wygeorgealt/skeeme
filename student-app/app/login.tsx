@@ -30,6 +30,7 @@ import {
 import { Text } from '@/components/ui/Text';
 import { api } from '@/lib/api';
 import { haptics } from '@/lib/haptics';
+import { isProUser } from '@/lib/plan';
 import { saveOnboardingToAccount } from '@/lib/saveOnboardingToAccount';
 import {
     exchangeGoogleAccessToken,
@@ -39,6 +40,7 @@ import {
     type SocialAuthResult,
 } from '@/lib/socialAuth';
 import { useAuthStore } from '@/store/authStore';
+import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
 
 export default function LoginScreen() {
     const T = useDashboardTheme();
@@ -122,8 +124,12 @@ export default function LoginScreen() {
             }
             setFailedAttempts(0);
             setLockoutTimeLeft(0);
+            const authState = useAuthStore.getState();
+            if (saveStudyPlan === 'true' && authState.onboardingComplete && !isProUser(user, false)) {
+                useUpgradeFlowStore.getState().requestPostSignupPaywall();
+            }
             router.replace(
-                useAuthStore.getState().onboardingComplete
+                authState.onboardingComplete
                     ? '/(drawer)/(tabs)'
                     : '/(onboarding)/name',
             );
@@ -177,8 +183,12 @@ export default function LoginScreen() {
                 return;
             }
         }
+        const authState = useAuthStore.getState();
+        if (saveStudyPlan === 'true' && authState.onboardingComplete && !isProUser(result.user, false)) {
+            useUpgradeFlowStore.getState().requestPostSignupPaywall();
+        }
         router.replace(
-            useAuthStore.getState().onboardingComplete
+            authState.onboardingComplete
                 ? '/(drawer)/(tabs)'
                 : '/(onboarding)/name',
         );

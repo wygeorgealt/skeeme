@@ -161,6 +161,28 @@ func TestCompleteTaskRecordsAndReturnsSnapshot(t *testing.T) {
 	if resp.CompletedCount != 1 || !resp.NewlyCompleted || resp.ShouldCelebrate {
 		t.Fatalf("unexpected CompleteTask response: %+v", resp)
 	}
+
+	// Repeated submission of the same task_id must be idempotent and not inflate CompletedCount.
+	mock.ExpectExec(insertTask).WithArgs(int64(33), date, "note_create").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(regexp.QuoteMeta(testSelectCategoriesSQL)).WithArgs(int64(33), date).
+		WillReturnRows(sqlmock.NewRows([]string{"category"}))
+	mock.ExpectQuery(regexp.QuoteMeta(testSelectTasksSQL)).WithArgs(int64(33), date).
+		WillReturnRows(sqlmock.NewRows([]string{"task_id"}).AddRow("note_create"))
+
+	dupReq := httptest.NewRequest(http.MethodPost, "/daily-brightness/task", bytes.NewBufferString(`{"task_id":"note_create"}`))
+	dupReq = dupReq.WithContext(middleware.SetUser(dupReq.Context(), user))
+	dupRec := httptest.NewRecorder()
+	handler.CompleteTask(dupRec, dupReq)
+	if dupRec.Code != http.StatusOK {
+		t.Fatalf("duplicate CompleteTask status = %d: %s", dupRec.Code, dupRec.Body.String())
+	}
+	var dupResp dailyBrightnessSnapshot
+	if err := json.NewDecoder(bytes.NewReader(dupRec.Body.Bytes())).Decode(&dupResp); err != nil {
+		t.Fatal(err)
+	}
+	if dupResp.CompletedCount != 1 || dupResp.NewlyCompleted || dupResp.ShouldCelebrate {
+		t.Fatalf("duplicate CompleteTask inflated response: %+v", dupResp)
+	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

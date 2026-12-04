@@ -10,13 +10,24 @@ import {
 } from "superwall/hooks";
 import { Button } from "@/components/Button";
 import { classifyIntroOffer, PlanSelector, type PlanId } from "@/components/PlanSelector";
-import penIcon from "@/assets/icons/Pen--Streamline-Stickies.svg";
-import educationIcon from "@/assets/icons/Education-Degree--Streamline-Stickies.svg";
-import summaryIcon from "@/assets/icons/Library-Research--Streamline-Stickies.svg";
-import flashcardsIcon from "@/assets/icons/Drawer-Inbox--Streamline-Stickies.svg";
+import { SkeemeBackdrop } from "@/components/SkeemeBackdrop";
 
 const TERMS_URL = "https://skeeme.com/terms";
 const PRIVACY_URL = "https://skeeme.com/privacy";
+
+function FeatureCheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
+      <path
+        d="M4.2 10.4L8.1 14.3L16 6"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export default function Plans() {
   const { restore, openUrl } = useActions();
@@ -47,93 +58,102 @@ export default function Plans() {
           : t("gates.default.cta");
 
   const benefits = [
-    { icon: penIcon, title: t("benefits.notesTitle") },
-    { icon: educationIcon, title: t("benefits.practiceTitle") },
-    { icon: summaryIcon, title: t("benefits.summariesTitle") },
-    { icon: flashcardsIcon, title: t("benefits.flowTitle") },
+    t("benefits.practiceTitle"),
+    t("benefits.summariesTitle"),
+    t("benefits.notesTitle"),
+    t("benefits.flowTitle"),
   ];
 
   return (
     <main className="sheet-page" data-open={isOpen ? "true" : "false"}>
-      <header className="sheet-hero">
-        <h2>{t("sheet.plansTitle")}</h2>
-      </header>
+      <SkeemeBackdrop compact />
 
-      <section className="benefits-card" aria-label={t("sheet.plansTitle")}>
-        {benefits.map((item) => (
-          <div className="benefit-row" key={item.title}>
-            <img className="benefit-icon" src={item.icon} alt="" aria-hidden="true" draggable={false} />
-            <span className="benefit-title">{item.title}</span>
-          </div>
-        ))}
-      </section>
+      <div className="sheet-content">
+        <section className="glass-card glass-card--sheet glass-card--plans sw-reveal sw-reveal--hero">
+          <header className="sheet-card-header">
+            <h2>{t("sheet.plansTitle")}</h2>
+          </header>
 
-      <section className="sheet-plans-wrap">
-        <PlanSelector selected={selectedPlan} onSelect={setSelectedPlan} compact />
-      </section>
+          <ul className="feature-list" aria-label={t("sheet.plansTitle")}>
+            {benefits.map((label) => (
+              <li className="feature-item" key={label}>
+                <span className="feature-check">
+                  <FeatureCheckIcon />
+                </span>
+                <span className="feature-text">{label}</span>
+              </li>
+            ))}
+          </ul>
 
-      <div className="sheet-actions">
-        {notice ? (
-          <p className="notice" role="status">
-            {notice}
-          </p>
-        ) : null}
+          <PlanSelector selected={selectedPlan} onSelect={setSelectedPlan} compact />
 
-        <Button
-          variant="primary"
-          onClick={async () => {
-            haptics.light();
-            setNotice(undefined);
-            const result = await purchase(selectedPlan);
-            if (result.status === "completed") haptics.success();
-            else if (result.status === "failed") setNotice(t("purchase.failed"));
-          }}
-        >
-          {ctaLabel}
-        </Button>
+          {notice ? (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          ) : null}
 
-        <p className="reassurance">{t("sheet.reassurance")}</p>
-
-        <div className="legal-row">
-          <button
-            type="button"
-            className="link"
+          <Button
+            variant="primary"
+            className="cta-shine"
             onClick={async () => {
               haptics.light();
               setNotice(undefined);
-              const result = await restore();
-              if (result.status === "restored") haptics.success();
-              setNotice(result.status === "restored" ? t("restore.restored") : t("restore.failed"));
+              const result = await purchase(selectedPlan);
+              if (result.status === "completed") haptics.success();
+              else if (result.status === "failed") setNotice(t("purchase.failed"));
             }}
           >
-            {t("sheet.restore")}
-          </button>
-          <span className="legal-dot" aria-hidden="true">
-            ·
-          </span>
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              haptics.light();
-              openUrl(TERMS_URL);
-            }}
-          >
-            {t("sheet.terms")}
-          </button>
-          <span className="legal-dot" aria-hidden="true">
-            ·
-          </span>
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              haptics.light();
-              openUrl(PRIVACY_URL);
-            }}
-          >
-            {t("sheet.privacy")}
-          </button>
+            {ctaLabel}
+          </Button>
+        </section>
+
+        <div className="sheet-footer sw-reveal sw-reveal--d1">
+          <p className="reassurance">{t("sheet.reassurance")}</p>
+
+          <div className="legal-row">
+            <button
+              type="button"
+              className="link"
+              onClick={async () => {
+                haptics.light();
+                setNotice(undefined);
+                const result = await restore();
+                if (result.status === "restored") haptics.success();
+                setNotice(
+                  result.status === "restored" ? t("restore.restored") : t("restore.failed"),
+                );
+              }}
+            >
+              {t("sheet.restore")}
+            </button>
+            <span className="legal-dot" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                haptics.light();
+                openUrl(TERMS_URL);
+              }}
+            >
+              {t("sheet.terms")}
+            </button>
+            <span className="legal-dot" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                haptics.light();
+                openUrl(PRIVACY_URL);
+              }}
+            >
+              {t("sheet.privacy")}
+            </button>
+          </div>
         </div>
       </div>
     </main>

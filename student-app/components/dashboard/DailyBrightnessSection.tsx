@@ -8,17 +8,24 @@ import { ArrowRight } from 'lucide-react-native';
 import PenIcon from '@/assets/icons/streamline-stickies-duo/Pen--Streamline-Stickies.svg';
 import EducationDegreeIcon from '@/assets/icons/streamline-stickies-duo/Education-Degree--Streamline-Stickies.svg';
 import LibraryResearchIcon from '@/assets/icons/streamline-stickies-duo/Library-Research--Streamline-Stickies.svg';
+import DrawerInboxIcon from '@/assets/icons/streamline-stickies-duo/Drawer-Inbox--Streamline-Stickies.svg';
 import ValidationIcon from '@/assets/icons/streamline-stickies-duo/Validation-1--Streamline-Stickies.svg';
 import { api, apiStandard } from '@/lib/api';
 import { DAILY_BRIGHTNESS_QUERY_KEY } from '@/lib/dailyBrightness';
 import {
     dashboardMascotMode,
     normalizeDailyBrightnessSnapshot,
-    orderedDailyBrightnessCategories,
     skeemyGlowWhisper,
     type DailyBrightnessCategory,
     type DailyBrightnessSnapshot,
 } from '@/lib/dailyBrightnessModel';
+import {
+    getLocalDateKey,
+    getOrSelectDailyGlowTasks,
+    type DailyGlowBucket,
+    type DailyGlowTask,
+} from '@/lib/dailyGlowTasks';
+import { isProUser } from '@/lib/plan';
 import { getStoredNotes } from '@/lib/notesService';
 import { getStoredSummaries } from '@/lib/summaryService';
 import { getSavedDecks, getSavedQuizzes } from '@/lib/offlineSaved';
@@ -31,12 +38,13 @@ import { haptics } from '@/lib/haptics';
 import { useDashboardTheme, type DashboardTheme } from './dashboardTokens';
 
 const ACTIVITY_META: Record<
-    DailyBrightnessCategory,
+    DailyGlowBucket,
     { label: string; icon: ComponentType<{ width?: number; height?: number }> }
 > = {
-    notes: { label: 'Study a note', icon: PenIcon },
+    notes: { label: 'Create a note', icon: PenIcon },
+    summaries: { label: 'Generate an AI summary', icon: LibraryResearchIcon },
     quizzes: { label: 'Complete a quiz', icon: EducationDegreeIcon },
-    flashcards: { label: 'Review flashcards', icon: LibraryResearchIcon },
+    flashcards: { label: 'Review flashcards', icon: DrawerInboxIcon },
 };
 
 interface RecentResumeItem {
@@ -90,9 +98,9 @@ async function loadLatestResumeItem(token: string | null): Promise<RecentResumeI
             const pointsCount = Array.isArray(latest.keyPoints) ? latest.keyPoints.length : 0;
             candidates.push({
                 title: formatTopicTitle(latest.title || 'Study summary'),
-                subtitle: pointsCount > 0 ? `Notes · ${pointsCount} key points` : 'Notes · Recently saved',
-                category: 'notes',
-                route: '/(drawer)/summary',
+                subtitle: pointsCount > 0 ? `Summary · ${pointsCount} key points` : 'Summary · Recently saved',
+                category: 'summaries',
+                route: `/(drawer)/summary?summaryId=${encodeURIComponent(latest.id)}`,
                 timestamp: latest.createdAt || 0,
             });
         }
@@ -188,9 +196,13 @@ export function DailyBrightnessSection() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const token = useAuthStore((state) => state.token);
-    const userName = useAuthStore((state) => state.user?.name);
+    const user = useAuthStore((state) => state.user);
+    const isGuest = useAuthStore((state) => state.isGuest);
+    const userName = user?.name;
     const showCreateHint = useCreateHintStore((state) => state.showCreateHint);
     const [resumeItem, setResumeItem] = useState<RecentResumeItem | null>(null);
+    const [dailyTasks, setDailyTasks] = useState<DailyGlowTask[]>([]);
+    const [localCompletedTaskIds, setLocalCompletedTaskIds] = useState<string[]>([]);
 
     const { data, refetch } = useQuery({
         queryKey: DAILY_BRIGHTNESS_QUERY_KEY,
@@ -203,7 +215,54 @@ export function DailyBrightnessSection() {
         enabled: !!token,
     });
 
-    const count = Math.min(3, Math.max(0, data?.completed_count ?? 0));
+    const loadDailyTasks = useCallback(async () => {
+        const userId = user?.id ? String(user.id) : isGuest ? 'guest' : 'anon';
+        const dateKey = getLocalDateKey();
+        const isPro = isProUser(user, isGuest);
+        const [notes, summaries, quizzes, decks] = await Promise.all([
+            getStoredNotes().catch(() => []),
+            getStoredSummaries().catch(() => []),
+            getSavedQuizzes().catch(() => []),
+            getSavedDecks().catch(() => []),
+        ]);
+        const result = await getOrSelectDailyGlowTasks({
+            userId,
+            dateKey,
+            isPro,
+            noteCount: notes.length,
+            summaryCount: summaries.length,
+            quizCount: quizzes.length,
+            deckCount: decks.length,
+        });
+        setDailyTasks(result.tasks);
+        setLocalCompletedTaskIds(result.completedTaskIds);
+    }, [user, isGuest]);
+
+    const completedTaskIdSet = useMemo(() => {
+        const set = new Set<string>(localCompletedTaskIds);
+        for (const id of data?.completed_task_ids ?? []) {
+            set.add(id);
+        }
+        return set;
+    }, [localCompletedTaskIds, data?.completed_task_ids]);
+
+    const isTaskDone = useCallback(
+        (task: DailyGlowTask) => completedTaskIdSet.has(task.id),
+        [completedTaskIdSet],
+    );
+
+    const orderedTasks = useMemo(() => {
+        if (dailyTasks.length === 0) return [];
+        const done = dailyTasks.filter((t) => isTaskDone(t));
+        const pending = dailyTasks.filter((t) => !isTaskDone(t));
+        return [...done, ...pending];
+    }, [dailyTasks, isTaskDone]);
+
+    const taskDoneCount = orderedTasks.filter((t) => isTaskDone(t)).length;
+    const count = Math.min(
+        3,
+        orderedTasks.length > 0 ? taskDoneCount : Math.max(0, data?.completed_count ?? 0),
+    );
     const firstName = userName ? userName.trim().split(/\s+/)[0] : undefined;
     const whisper = skeemyGlowWhisper(count, firstName);
 
@@ -224,8 +283,9 @@ export function DailyBrightnessSection() {
         useCallback(() => {
             setMascotSyncToken((n) => n + 1);
             if (token) void refetch();
+            void loadDailyTasks();
             void loadLatestResumeItem(token).then(setResumeItem);
-        }, [refetch, token]),
+        }, [refetch, token, loadDailyTasks]),
     );
 
     useEffect(() => {
@@ -233,12 +293,11 @@ export function DailyBrightnessSection() {
         const remaining = Date.parse(data.next_reset_at) - Date.now();
         const timer = setTimeout(() => {
             void refetch();
+            void loadDailyTasks();
         }, Math.max(0, remaining + 300));
         return () => clearTimeout(timer);
-    }, [data?.next_reset_at, refetch]);
+    }, [data?.next_reset_at, refetch, loadDailyTasks]);
 
-    const completed = new Set(data?.completed_categories ?? []);
-    const orderedCategories = orderedDailyBrightnessCategories(data?.completed_categories);
     const ResumeIcon = resumeItem ? ACTIVITY_META[resumeItem.category].icon : LibraryResearchIcon;
 
     return (
@@ -276,15 +335,15 @@ export function DailyBrightnessSection() {
                     style={styles.activities}
                     accessibilityLabel={`Daily progress ${count} of 3`}
                 >
-                    {orderedCategories.map((category) => {
-                        const meta = ACTIVITY_META[category];
+                    {orderedTasks.map((task) => {
+                        const meta = ACTIVITY_META[task.bucket];
                         const Icon = meta.icon;
-                        const isComplete = completed.has(category);
+                        const isComplete = isTaskDone(task);
                         return (
                             <Pressable
-                                key={category}
+                                key={task.id}
                                 accessibilityRole="button"
-                                accessibilityLabel={`${meta.label}, ${isComplete ? 'completed' : 'not completed'}`}
+                                accessibilityLabel={`${task.label}, ${isComplete ? 'completed' : 'not completed'}`}
                                 accessibilityHint="Points to the plus button where you can start this activity"
                                 onPress={() => {
                                     void haptics.selectionAsync();
@@ -327,12 +386,13 @@ export function DailyBrightnessSection() {
                                             )}
                                         </Animated.View>
                                         <Text
+                                            numberOfLines={2}
                                             style={[
                                                 styles.activityLabel,
                                                 isComplete && styles.activityLabelComplete,
                                             ]}
                                         >
-                                            {meta.label}
+                                            {task.label}
                                         </Text>
                                     </View>
                                 )}

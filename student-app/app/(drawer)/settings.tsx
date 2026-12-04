@@ -347,7 +347,7 @@ export default function SettingsScreen() {
                                 }
                                 router.push({
                                     pathname: '/paywall' as any,
-                                    params: { feature: 'settings' },
+                                    params: { placement: 'onboarding_trigger', feature: 'settings' },
                                 } as any);
                             }}
                             style={styles.pressableRow}

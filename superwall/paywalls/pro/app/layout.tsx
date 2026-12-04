@@ -11,7 +11,7 @@ export default function Layout({ children }: PropsWithChildren) {
     <div className="shell">
       <button
         type="button"
-        className="chrome-circle chrome-circle--right"
+        className="chrome-circle chrome-circle--left"
         aria-label={t("paywall.close")}
         onClick={() => {
           haptics.light();

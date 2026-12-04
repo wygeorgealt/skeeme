@@ -4,10 +4,11 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-naviga
 import { Stack, useLocalSearchParams, useRouter, useSegments, ErrorBoundaryProps, SplashScreen, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import '../global.css';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import { useUpgradeFlowStore } from '@/store/upgradeFlowStore';
+import { isProUser } from '@/lib/plan';
 import { appStorage } from '@/lib/storage';
 import { QueryProvider, queryClient } from '@/components/QueryProvider';
 import { useStudent } from '@/hooks/useStudent';
@@ -212,37 +213,45 @@ export default function RootLayout() {
 
   const storeTheme = useAuthStore((s) => s.theme);
   const pendingPostSignupPaywall = useUpgradeFlowStore((s) => s.pendingPostSignupPaywall);
+  const postSignupPaywallInFlightRef = useRef<string | null>(null);
 
   // Show onboarding_trigger paywall once right after a new free user completes save-study-plan signup
   useEffect(() => {
-    if (!pendingPostSignupPaywall || !user || isGuest || !onboardingComplete) return;
+    if (!user) {
+      postSignupPaywallInFlightRef.current = null;
+      return;
+    }
+    if (!pendingPostSignupPaywall || isGuest || !onboardingComplete) return;
     if (segments[0] !== '(drawer)') return;
 
-    const isFreeUser =
-      !user.is_premium && (!user.plan_name || user.plan_name === 'free');
-    if (!isFreeUser) {
+    if (isProUser(user, isGuest)) {
       useUpgradeFlowStore.getState().consumePostSignupPaywall();
       return;
     }
 
-    let cancelled = false;
+    const userId = String(user.id);
+    if (postSignupPaywallInFlightRef.current === userId) return;
+    postSignupPaywallInFlightRef.current = userId;
+
     const storageKey = `post_signup_paywall_shown_${user.id}`;
     void (async () => {
-      const alreadyShown = await appStorage.getItem(storageKey);
-      if (cancelled) return;
-      if (!useUpgradeFlowStore.getState().consumePostSignupPaywall()) return;
-      if (alreadyShown) return;
-      await appStorage.setItem(storageKey, 'true');
-      if (cancelled) return;
-      router.push({
-        pathname: '/paywall' as any,
-        params: { fromOnboarding: 'true' },
-      });
+      try {
+        const alreadyShown = await appStorage.getItem(storageKey);
+        if (!useUpgradeFlowStore.getState().consumePostSignupPaywall()) {
+          return;
+        }
+        if (alreadyShown) {
+          return;
+        }
+        await appStorage.setItem(storageKey, 'true');
+        router.push({
+          pathname: '/paywall' as any,
+          params: { fromOnboarding: 'true' },
+        });
+      } finally {
+        postSignupPaywallInFlightRef.current = null;
+      }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [pendingPostSignupPaywall, user, isGuest, onboardingComplete, segments, router]);
   const effectiveScheme = useColorScheme();
   const isDark = effectiveScheme === 'dark';

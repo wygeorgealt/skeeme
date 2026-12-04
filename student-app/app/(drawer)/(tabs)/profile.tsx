@@ -417,7 +417,7 @@ export default function ProfileScreen() {
                             void haptics.selectionAsync();
                             router.push({
                                 pathname: '/paywall' as any,
-                                params: { feature: 'profile_banner' },
+                                params: { placement: 'upgrade_trigger', feature: 'profile_banner' },
                             } as any);
                         }}
                         style={styles.upgradeBanner}

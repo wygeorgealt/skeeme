@@ -46,6 +46,7 @@ import { streamFlashcardGenerate } from '@/lib/aiStream';
 import { haptics } from '@/lib/haptics';
 import { markGenerationSuccess } from '@/lib/storeReview';
 import { celebrateDailyBrightnessCompletion } from '@/lib/dailyBrightness';
+import { recordDailyGlowEvent } from '@/lib/dailyGlowTasks';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestWalkthroughStore } from '@/store/guestWalkthroughStore';
 import type { Flashcard as Card } from '@/types';
@@ -218,10 +219,16 @@ export default function FlashcardDeckDetailScreen() {
 
             try {
                 await saveGeneratedFlashcards(parsed);
+                const createdFromNote = Boolean(noteContentRef.current);
                 noteContentRef.current = null;
                 queryClient.invalidateQueries({ queryKey: ['deck', id] });
                 await refetch();
                 markGenerationSuccess('flashcard').catch(() => {});
+                void recordDailyGlowEvent({
+                    type: 'flashcard_deck_created',
+                    fromNote: createdFromNote,
+                    fromFile: Boolean(extraction_id),
+                });
                 if (useAuthStore.getState().isGuest) {
                     void useGuestWalkthroughStore.getState().advanceTo('trial_used');
                 }
@@ -510,6 +517,12 @@ export default function FlashcardDeckDetailScreen() {
                 true,
             );
             await saveFlashcardSession();
+            void recordDailyGlowEvent({
+                type: 'flashcards_reviewed',
+                cardCount: cards.length,
+                knownCount: cards.length,
+                fromHistory: autoStart !== 'true',
+            });
             setIsComplete(true);
             return;
         }

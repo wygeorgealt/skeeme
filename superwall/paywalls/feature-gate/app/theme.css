@@ -7,6 +7,7 @@
 }
 
 .sheet-shell {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -26,14 +27,25 @@
 }
 
 .sheet-page {
+  position: relative;
   display: flex;
   min-height: 100%;
   flex-direction: column;
-  gap: 14px;
   width: 100%;
-  max-width: 30rem;
+  overflow-x: hidden;
+}
+
+.sheet-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 28rem;
   margin: 0 auto;
-  padding: 26px var(--space-5) 0;
+  padding: 24px var(--space-4) var(--space-2);
 }
 
 .sheet-hero {
@@ -41,13 +53,12 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: var(--space-2);
 }
 
 .feature-icon-badge {
   display: flex;
-  width: 68px;
-  height: 68px;
+  width: 62px;
+  height: 62px;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-lg);
@@ -58,20 +69,58 @@
 
 .feature-icon-img {
   display: block;
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   object-fit: contain;
+}
+
+.glass-card--plans {
+  margin-top: var(--space-6);
+}
+
+.sheet-card-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
 }
 
 .sheet-body {
   max-width: 34ch;
-  font-size: var(--text-sm);
-  line-height: 1.46;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
   color: var(--color-fg-secondary);
 }
 
-.sheet-plans-wrap {
-  padding-top: var(--space-2);
+.feature-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feature-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.feature-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-cobalt);
+  flex-shrink: 0;
+}
+
+.feature-text {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  color: var(--color-fg);
 }
 
 .see-all-btn {
@@ -79,7 +128,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 38px;
+  min-height: 32px;
   border: 0;
   background: transparent;
   padding: var(--space-1) 10px;
@@ -87,7 +136,7 @@
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
   cursor: pointer;
-  transition: transform 180ms var(--ease-out);
+  transition: transform var(--duration-ui) var(--ease-out);
 }
 
 .see-all-btn:active {
@@ -95,63 +144,10 @@
   transition-duration: var(--duration-press);
 }
 
-.sheet-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
+.sheet-footer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
   margin-top: auto;
-  padding: 18px 0 var(--space-2);
-  background: linear-gradient(to bottom, transparent, var(--color-bg) 22px, var(--color-bg) 100%);
-}
-
-.benefits-card {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--color-card-shadow);
-  padding: var(--space-1) var(--space-4);
-}
-
-.benefit-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 12px 0;
-}
-
-.benefit-row + .benefit-row {
-  border-top: 1px solid var(--color-border);
-}
-
-.benefit-icon {
-  display: block;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.benefit-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.benefit-title {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-snug);
-  color: var(--color-fg);
-}
-
-.benefit-body {
-  font-size: var(--text-xs);
-  line-height: 1.32;
-  color: var(--color-fg-secondary);
+  padding-bottom: var(--space-1);
 }

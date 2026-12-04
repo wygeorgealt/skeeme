@@ -1,6 +1,6 @@
 # Skeeme Core Project Memory
 
-Last compiled: 2026-12-02
+Last compiled: 2026-12-03
 
 This is the project handoff document for future agents and contributors. It records
 the main architecture, durable product/engineering decisions, completed work known
@@ -40,7 +40,7 @@ the mobile UI look like the website.
 | Path | Role | Notes |
 |---|---|---|
 | [`student-app/`](./student-app/) | Student mobile app | Expo / React Native; primary client. Start with [`student-app/README.md`](./student-app/README.md). |
-| [`superwall/`](./superwall/) | Code-first Superwall paywalls | React mini-app surfaces (`paywalls/pro` fullscreen & `paywalls/feature-gate` drawer) pushed via `superwall` CLI to iOS app `47457`. |
+| [`superwall/`](./superwall/) | Code-first Superwall paywalls | React mini-app surfaces (`paywalls/pro` fullscreen, `paywalls/onboarding-trial` fullscreen, `paywalls/feature-gate` drawer) pushed via `superwall` CLI to iOS app `47457`. |
 | [`skeeme-go/`](./skeeme-go/) | Primary API backend | Go service, deployed at `https://skeeme.brimble.app`; start with [`skeeme-go/README.md`](./skeeme-go/README.md). |
 | [`ai-service/`](./ai-service/) | Separate Node/Express AI service | Contains scan, quiz, and flashcard routes. Its current production role relative to the Go API must be verified before changing routing. |
 | [`web/`](./web/) | Public website | Static Firebase Hosting site with a Firebase Functions contact endpoint. |
@@ -662,6 +662,88 @@ is pre-existing rather than silently broadening scope.
 Add one short dated entry after each engineering task. Include the user goal,
 important files/areas changed, exact validation performed, and any remaining
 action. Do not include unrelated personal information or secrets.
+
+### 2026-12-04 — Add MIT License Across Repository
+
+- **MIT License (`LICENSE`, `README.md`, `package.json` manifests):** Added the OSI MIT License at the repo root (`Copyright (c) 2026 Skeeme`), added a `## License` section linking `./LICENSE` in `README.md`, and set `"license": "MIT"` in `student-app/package.json`, `ai-service/package.json`, `superwall/package.json`, `web/functions/package.json`, `skeeme-logger/package.json` (updated from `ISC`), and `skeeme-logger/frontend/package.json`.
+- **Validation:** Parsed all 6 updated `package.json` files via Node (`JSON.parse`) confirming `license === "MIT"` and ran `git diff --check` cleanly.
+
+### 2026-12-03 — SemVer + Interactive iOS Ship Version Bumper
+
+- **Interactive SemVer version bumper (`student-app/scripts/bump-version.js`, `student-app/package.json`):** Updated `bump-version.js` to support `build` (keeps `X.Y.Z`, bumps iOS `buildNumber` +1 and Android `versionCode` +1), `patch` (`X.Y.(Z+1)` + build +1), `minor` (`X.(Y+1).0` + build +1), `major` (`(X+1).0.0` + build +1), `--dry-run`, and `--interactive` TTY prompt (canceling on `q`/`SIGINT` so chained `&& eas build` aborts safely). Added `bump:build`, `bump:patch`, `bump:minor`, `bump:major` scripts and wired `ship:ios` to `node ./scripts/bump-version.js --interactive` while keeping `ios` (`expo run:ios`) unchanged for local dev.
+- **Validation:** Verified `node student-app/scripts/bump-version.js --dry-run` across `build`, `patch`, `minor`, and `major` from `2.0.7` (iOS Build `11`) and confirmed `git diff --check` passed cleanly.
+
+### 2026-12-03 — Fix Floating Yearly SAVE 50% Badge Positioning
+
+- **Yearly badge positioning & 50% copy (`superwall/components/PlanSelector.tsx`, `superwall/design/base.css`):** Removed `cta-shine` from `.plan-badge.plan-badge--right` so `.cta-shine`'s `position: relative` no longer overrides `.plan-badge`'s `position: absolute; top: -11px; right: 14px;` floating pill alignment; standardized `annualBadge` to `SAVE 50%` across `pro` and `feature-gate` with subtle badge elevation shadow. Confirmed `pendingPostSignupPaywall` post-onboarding walkthrough trigger in `student-app/app/_layout.tsx` remains intact.
+- **Validation & publish:** `npm --prefix superwall run typecheck` passed with 0 errors; `git diff --check` passed cleanly; `cd superwall && npx superwall push` & `npx superwall promote --no-interactive` pushed and promoted `feature-gate` (`296450` v12), `onboarding-trial` (`300227` v7), and `pro` (`296451` v14) live.
+
+### 2026-12-03 — Update CTA Wording on Free-Trial & Pro Upgrade Paywalls
+
+- **Free trial CTA (`superwall/paywalls/onboarding-trial/messages/en.ts`, `superwall/paywalls/onboarding-trial/app/index.tsx`):** Updated the primary button label to localized `Try for $0.00` (`Try for {price}` formatted via `Intl.NumberFormat` when `currencyCode` is available, `Try for free` fallback) when free-trial eligible, and `Continue` when ineligible.
+- **Upgrade to Pro CTA (`superwall/paywalls/pro/messages/en.ts`, `superwall/paywalls/pro/app/index.tsx`):** Updated the primary button label to `Start my free trial` when free-trial eligible, `Upgrade to Pro` when the Yearly (`annual`) plan is selected, and `Continue` on standard monthly without trial.
+- **Validation & publish:** `npm --prefix superwall run typecheck` passed with 0 errors; `git diff --check` passed cleanly; `cd superwall && npx superwall push` & `npx superwall promote --no-interactive` pushed and promoted `onboarding-trial` (`300227` v6) and `pro` (`296451` v13) live (`feature-gate` remains live at v11).
+
+### 2026-12-03 — Superwall Template Paywall Rebuilds (286310 & 35716) & Apple Notes Scrolling Fix
+
+- **Shared `286310` backdrop & plan cards (`superwall/components/SkeemeBackdrop.tsx`, `superwall/components/PlanSelector.tsx`, `superwall/design/base.css`):** Built `SkeemeBackdrop` (tilted Skeeme Stickies SVG + Skeemy squircle mosaic behind light/dark vignette) and updated `PlanSelector` to match Template `286310` stacked cards with right-aligned floating badges (`SAVE {percent}%`, `{trial} FREE`), `$0 today` + `Then {price}/month` on Monthly when trial eligible, `{price}/month` breakdown on Yearly, and clean Cobalt selection rings.
+- **Paywalls rebuilt (`superwall/paywalls/pro/`, `superwall/paywalls/onboarding-trial/`, `superwall/paywalls/feature-gate/`):**
+  - Rebuilt `pro` (`296451`) from Template `286310` (`chrome-circle--left` top-left `×`, central `.glass-card` with 2-line headline, 4-row check list, `PlanSelector`, Skeeme Gold `.cta-shine` button, and footer legal/auto-renew copy).
+  - Rebuilt `onboarding-trial` (`300227`) from Template `35716` (light/dark canvas, centered `Skeeme Pro` wordmark + top-right `×`, bold 2-line headline, 3-step continuous Cobalt pill-track timeline with Unlock / Bell / Star icons and live `trialPeriodEndDate`, elevated bottom sheet with price summary + Skeeme Gold CTA + legal links).
+  - Aligned `feature-gate` (`296450`, `app/index.tsx`, `app/plans.tsx`, `app/theme.css`, `messages/en.ts`) with Template `286310` using `<SkeemeBackdrop compact />`, `.glass-card--sheet`, `286310` checkmarks on `plans.tsx`, and Skeeme Gold CTA.
+- **Apple Notes scrolling & cursor-under-keyboard fix (`student-app/app/(drawer)/notes/[id].tsx`):** Added `scrollEnabled={false}` on the main multiline `TextInput` and `titleInput` so `UITextView` expands inside the outer `ScrollView` without nested scroll trapping; switched `ScrollView` from `keyboardDismissMode="on-drag"` + forced `Keyboard.dismiss()` on drag to `keyboardDismissMode="interactive"` on iOS so users can scroll while typing; tracked `isTypingNearEndRef`, `scrollViewportHeightRef`, and `prevContentHeightRef` to auto-scroll cleanly above the keyboard + floating dock pill (`paddingBottom: 140` while keyboard open) on `onContentSizeChange` and `keyboardWillShow` / `keyboardDidShow`.
+- **Validation & publish:** `npm --prefix superwall run typecheck` passed with 0 errors; `student-app/node_modules/.bin/tsc -p student-app/tsconfig.json --noEmit` reported 0 new errors in `notes/[id].tsx` (only pre-existing `titleInputRef` React 19 `TextInputType` ref error); `git diff --check` passed cleanly; `cd superwall && npx superwall push` & `npx superwall promote --no-interactive` pushed and promoted `pro` (`296451` v12), `onboarding-trial` (`300227` v5), and `feature-gate` (`296450` v11) live.
+
+### 2026-12-03 — Update expo-superwall to 1.9.1 & Route Settings/Profile Upgrade Paywalls
+
+- **SDK update (`student-app/package.json`, `student-app/package-lock.json`):** Updated `expo-superwall` from `^1.9.0` to `^1.9.1` (and updated `allowScripts` for `expo-superwall@1.9.1`), verified installed via `npm --prefix student-app ls expo-superwall`.
+- **Removed app-open paywall (`student-app/app/_layout.tsx`):** Removed both the cold-launch and `AppState` background-to-foreground automatic `onboarding_trigger` paywall triggers while keeping the one-time `pendingPostSignupPaywall` onboarding trigger intact.
+- **Paywall routing (`student-app/app/(drawer)/settings.tsx`, `student-app/app/(drawer)/(tabs)/profile.tsx`):** Routed Settings' "Upgrade to Pro" button to `{ placement: 'onboarding_trigger', feature: 'settings' }` (free-trial paywall) and Profile's upgrade banner explicitly to `{ placement: 'upgrade_trigger', feature: 'profile_banner' }` (main `pro` upgrade paywall).
+- **Validation:** `npm --prefix student-app ls expo-superwall` confirmed `expo-superwall@1.9.1`; `student-app/node_modules/.bin/tsc -p student-app/tsconfig.json --noEmit` reported 0 errors in `_layout.tsx`, `settings.tsx`, `profile.tsx`, and `lib/monetization.tsx`; `git diff --check` passed cleanly.
+- **Remaining:** Run `npx pod-install` / rebuild native iOS/EAS dev client so native `SuperwallKit` pods match `expo-superwall@1.9.1`.
+
+### 2026-12-03 — Skeeme Kinetic Glow UI Upgrade Across Upgrade & Free-Trial Paywalls
+
+- **Shared tokens, motion & hero component (`superwall/design/tokens.css`, `superwall/design/base.css`, `superwall/components/KineticHero.tsx`):** Added light/dark tokens (`--color-on-cobalt`, `--color-emerald`, `--color-emerald-soft`, `--color-orbit-stroke`, `--color-orbit-gold`, `--color-hero-wash`, `--color-sheen`, `--ease-arrival`), upgraded `.sw-reveal` + `.sw-reveal--hero`, added GPU-only specular CTA/badge sheen (`.cta-shine`), orbital rotation, floating icon medallions/chips, pulse bars, and emerald beacon animations (all paused until `[data-open="true"]` and neutralized under `prefers-reduced-motion: reduce`), and built `KineticHero` with `"crest"` and `"pulse"` variants using Skeeme Stickies SVG assets + `SkeemyMascot`.
+- **Upgraded paywalls (`superwall/paywalls/pro/`, `superwall/paywalls/onboarding-trial/`):** Wired `<KineticHero variant="crest" />` and specular `.cta-shine` onto `pro`'s `SAVE {percent}%` badge + Gold primary CTA while keeping `$0 today` / `Then {price}/month` and discounted `{price}/year` pricing intact; wired `<KineticHero variant="pulse" />`, emerald `.beacon-ring` behind `Free Trial Enabled`, glowing `Due Today` dot, and tactile `.cta-cobalt.cta-shine` button onto `onboarding-trial`; replaced hardcoded colors/spaces in both `theme.css` files with design tokens.
+- **Validation & publish:** `impeccable detect --json` returned `[]` (0 findings) across all changed UI files; `npm --prefix superwall run typecheck` passed with 0 errors; `git diff --check` passed cleanly; `cd superwall && npx superwall push` & `npx superwall promote --no-interactive` pushed and promoted all 3 paywalls live (`pro` `296451` v11, `onboarding-trial` `300227` v4, `feature-gate` `296450` v10).
+
+### 2026-12-03 — Pro Paywall Pricing Display: Remove Per-Week, Show $0 Today (Monthly) & Discounted Yearly
+
+- **Plan card copy & pricing (`superwall/paywalls/pro/app/index.tsx`, `superwall/paywalls/pro/messages/en.ts`):** Removed all `weeklyPrice` / `/week` formatting from both plan cards. Updated the Monthly card to display localized `$0 today` (`Intl.NumberFormat` whole currency) + `Then {price}/month` when free-trial eligible (and `{price}/month` otherwise), and updated the Yearly card to show the discounted annual price (`{price}/year`) paired with the crossed-out 12-month price (`$83.88` at `$6.99/mo`) and `{price}/mo` equivalent.
+- **Validation & publish:** `npm --prefix superwall run typecheck` passed with 0 errors; `git diff --check` passed cleanly; `cd superwall && npx superwall push` pushed `pro` (`296451` v10) and `npx superwall promote --no-interactive` promoted v10 live.
+
+### 2026-12-03 — Free Trial Paywall Redesign & App-Open Trigger for Free Users
+
+- **Free trial paywall redesign (`superwall/paywalls/onboarding-trial/`):** Rebuilt `Skeeme Onboarding Trial` (`300227`) in `app/layout.tsx`, `app/index.tsx`, `app/theme.css`, and `messages/en.ts` with top-left `×` close + top-right `Restore` controls, soft cobalt hero wash with subtle bars, Skeemy mascot, and floating `Notes` / `Quizzes` pills, 2-line centered headline (`Study Smarter, Ace Every Exam`), `Skeeme Pro` perks + dynamic terms card, cobalt-bordered `Free Trial Enabled` status pill with verified badge, 2-row `Due Today` (`{trial} free` / `$0.00`) → `Due {trialEndDate}` billing timeline, full-width cobalt `Try For Free` CTA, and bottom `Privacy | Terms` · `No payment now` · `Cancel anytime` bar across light and dark modes.
+- **App-open paywall trigger (`student-app/app/_layout.tsx`):** Added cold-launch (post-splash, deduplicated alongside `pendingPostSignupPaywall`) and `AppState` `background -> active` triggers so authenticated free (`!isGuest && onboardingComplete && !isProUser`) users automatically see the `onboarding_trigger` paywall whenever opening or returning to the app on `(drawer)` (ignores transient `'inactive'` states from iOS system sheets and debounces within 3 seconds).
+- **Validation & publish:** `npm --prefix superwall run typecheck` passed with 0 errors; `student-app/node_modules/.bin/tsc -p student-app/tsconfig.json --noEmit` reported 0 errors in `student-app/app/_layout.tsx`; `git diff --check` passed cleanly; `cd superwall && npx superwall push` pushed `onboarding-trial` (`300227` v3) and `npx superwall promote --no-interactive` promoted v3 live.
+
+### 2026-12-03 — Pro Paywall Redesign, Trial & Yearly Discount Fix, and Superwall Live Publish
+
+- **Trial & savings detection fixes (`superwall/components/PlanSelector.tsx`, `superwall/paywalls/pro/config.ts`, `superwall/paywalls/feature-gate/config.ts`):**
+  - Reordered `products` in `pro/config.ts` and `feature-gate/config.ts` to declare `monthly` (`com.skeeme.app.pro_monthly`) before `annual` (`com.skeeme.app.pro_yearly`) while keeping `"annual"` selected by default in React state, because Superwall evaluates the paywall-level `template_substitutions_prefix` (`freeTrial`) on the primary product and `pro_monthly` is the product carrying the 7-day free trial.
+  - Added `parseNumericPrice` (supporting comma decimals and formatted currency fallback) and exported `computeYearlySavingsPercent`, updated `classifyIntroOffer` to fall back to `trialPeriodWeeks * 7` and formatted day strings (`"7 days"`) when `trialPeriodText` is absent, and updated dashboard iOS product records (`687602` at `$6.99/mo` + 7-day trial, `687603` at `$24.99/yr`) via `superwall products update`.
+- **Main Upgrade Paywall redesign (`superwall/paywalls/pro/app/index.tsx`, `superwall/paywalls/pro/app/theme.css`, `superwall/paywalls/pro/messages/en.ts`):** Rebuilt `Skeeme Upgrade` with a celebratory laurel + Skeemy crest and `PRO` ribbon, `Upgrade to Skeeme Pro` headline with zero subtexts, side-by-side 2-column Monthly and Yearly plan cards (dynamic `{trial} FREE` gold badge on Monthly, dynamic `SAVE {percent}%` / intro offer pill on Yearly, per-week/month breakdown + `Billed .../year` or `/month`), a continuous highlighted `FREE` vs `PRO` comparison table (`AI Study Notes`, `Unlimited Quizzes`, `Unlimited Flashcards`, `Unlimited Summaries`, `Photos, PDFs & 30 Qs`), full-width primary CTA, and `Privacy · Restore · Terms` footer links across light and dark themes.
+- **Validation & publish:** `npm --prefix superwall run typecheck` passed with 0 errors; `git diff --check` passed cleanly; `cd superwall && npx superwall push` pushed `feature-gate` (`296450` v9), `onboarding-trial` (`300227` v2), and `pro` (`296451` v9); `cd superwall && npx superwall promote --no-interactive` promoted all 3 paywalls live (`feature-gate` v9, `onboarding-trial` v2, `pro` v9).
+- **Remaining:** Submit `Skeeme Pro Monthly` (`6829431632`) in App Store Connect (**Add for Review**) with the app release, and if testing introductory trials on a Sandbox/TestFlight Apple ID that previously subscribed in `Skeeme Plans`, clear Sandbox Purchase History in iOS Settings → Developer.
+
+### 2026-12-03 — Upgrade Notes checklists to interactive tappable circles
+
+- **Interactive checklists (`student-app/app/(drawer)/notes/[id].tsx`):** Added `parseChecklistBlocks` and `renderTextWithChecklists` to parse `☐ ` / `☑ ` lines into interactive rows with a tappable `22×22` circle (filled `T.primary` with white checkmark and strikethrough text when checked), automatic Return continuation to a new checklist circle, clean exit on empty Return/Backspace, and trailing paragraph continuation while preserving plain `☐ `/`☑ ` line persistence.
+- Validation: `cd student-app && ./node_modules/.bin/tsc --noEmit` reported 0 new errors in `notes/[id].tsx` (only the pre-existing `titleInputRef` React 19 `TextInputType` ref error); `git diff --check` passed cleanly.
+
+### 2026-12-02 — Fix Notes Apple-Notes-style keyboard-only accessory (+ right, tools pill above keyboard)
+
+- **Keyboard-only accessory & onboarding walkthrough dock (`student-app/app/(drawer)/notes/[id].tsx`):** Tracked live `keyboardHeight` from `Keyboard.addListener` (`e.endCoordinates.height`) so `position: 'absolute'` keyboard accessories (`bottom: keyboardHeight + 12`) sit directly above the top edge of the keyboard rather than behind it inside `KeyboardAvoidingView`. Updated `hideSub` (`keyboardWillHide` / `keyboardDidHide`) to reset `keyboardHeight`, `dockOpen`, and `formatMenuOpen` when the keyboard closes; kept the compact default `Image | Doc` `<Glass>` pill at the bottom left alongside `Save` during `isGuestWalkthroughActive && !isKeyboardOpen` so the guest onboarding flow keeps its upload affordance without clipping `Save`, while normal note editing leaves only `Save` at the bottom and renders the right-aligned `52×52` `+` (`Plus 24`) → `54pt` `Image | Doc | List | Draw | ×` tools pill (`22–23px` icons, `15pt` labels) exclusively while the keyboard is open.
+- Validation: `cd student-app && ./node_modules/.bin/tsc --noEmit` reported 0 new errors in `notes/[id].tsx` (only the pre-existing `titleInputRef` React 19 `TextInputType` ref error); `git diff --check` passed cleanly.
+
+### 2026-12-02 — Engineering Review Hardening: Offline Summary Tombstones, Daily Glow Guards & Upgrade Count Preservation
+
+- **Summary offline availability & deletion sync (`student-app/lib/summaryService.ts`, `skeeme-go/internal/handlers/summary_test.go`):** Added pending-deletion tombstones (`skeeme_ai_summaries_deleted_v1`), offline checks, automatic retry of queued deletions and local-only summary uploads on reconnect so deleted summaries never resurrect and offline summaries always remain readable and sync cleanly. Added Go unit tests (`TestSummaryHandlerSaveListDelete`) verifying `Save`, `List`, and user-scoped `Delete`.
+- **Daily Glow stability, Pro filtering & tap-inflation protection (`student-app/lib/dailyGlowTasks.ts`, `student-app/components/dashboard/DailyBrightnessSection.tsx`, `skeeme-go/internal/handlers/daily_brightness_test.go`):** Updated `getOrSelectDailyGlowTasks` to preserve valid slots in place rather than reshuffling all 3 tasks; enforced `!isPro && task.proOnly` filtering during event matching; serialized `recordDailyGlowEvent` through a promise queue so rapid double-taps cannot race or inflate counts; removed category-wide completion fallback in `DailyBrightnessSection` so specific tasks only tick off on exact matches; added Go idempotency assertions verifying duplicate `POST /daily-brightness/task` requests never inflate `CompletedCount`.
+- **Spark count preservation across upgrade return (`student-app/app/(drawer)/notes/[id].tsx`):** Stored `useFocusEffect` upgrade-return handlers in refs with an unmount-only timer ref and checked live `useAuthStore.getState()` entitlement inside `handleTransformNote` so returning from `/paywall` preserves the user's chosen `15` / `20` / `30` count without timer self-cancellation or clamping.
+- Validation: `cd skeeme-go && go test ./...` passed across all packages; `cd skeeme-go && go build ./cmd/api` succeeded; `cd student-app && ./node_modules/.bin/tsc --noEmit` reported 0 errors in `summaryService.ts`, `dailyGlowTasks.ts`, `DailyBrightnessSection.tsx`, and only the pre-existing `titleInputRef` React 19 error in `notes/[id].tsx`; Node check verified 50 unique tasks (2 `proOnly`); `git diff --check` passed cleanly.
 
 ### 2026-12-02 — TestFlight Day 6 Batch 3: Summaries Persistence, Saved History & 50-Task Smart Daily Glow
 
